@@ -2,6 +2,7 @@
 
 #include "game/Log.h"
 
+#include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <string>
@@ -71,8 +72,24 @@ bool SaveBalance(const Settings &balance)
     CopyBalance(g_settings, balance);
 
     std::string text;
+    bool opened = false;
     if (std::ifstream file(kIniPath, std::ios::binary); file)
+    {
+        opened = true;
         text.assign((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+    }
+    // There and not read whole (locked by another program, say): written
+    // from what was read it would keep [Balance] alone and lose the rest of
+    // the file. Missing altogether, [Balance] alone is all there is to keep.
+    std::error_code missing;
+    const auto size = std::filesystem::file_size(kIniPath, missing);
+    if (!missing && (!opened || text.size() != size))
+    {
+        log::warn("settings: {} could not be read whole ({} of {} bytes) -- the menu's balance is NOT written, so "
+                  "as not to lose the rest of it; it holds until a save is loaded",
+                  kIniPath, opened ? text.size() : 0, size);
+        return false;
+    }
     const std::string fresh = WithBalance(text, g_settings);
     std::ofstream out(kIniPath, std::ios::binary | std::ios::trunc);
     if (out)
