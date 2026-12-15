@@ -186,7 +186,8 @@ void __stdcall RenderCompatibility()
 }
 
 // The numbers of a raise, as the ini's [Balance] has them: moved here, they
-// are written to the ini and taken by the mod (game/Settings.h, SaveBalance).
+// are written to the menu's balance file, FollowerHelpUp_Balance.ini, and
+// taken by the mod (game/Settings.h, SaveBalance).
 // What is being dragged is kept apart until the slider is let go, so that a
 // drag is one write.
 Settings g_balanceEdit;
@@ -301,7 +302,7 @@ void __stdcall RenderBalance()
                   "under {:.0f}%, rest {:.1f} s, {}, the fallen player waits {:.1f} s{}",
                   b.holdSeconds, b.raiseHealthPercent, b.staminaCostPercent, b.coverPercent, b.retreatHealthPercent,
                   b.restSeconds, b.oncePerFight ? "once a fight" : "as often as they fall", b.fallWaitSeconds,
-                  wrote ? "" : " (NOT written to the ini)");
+                  wrote ? "" : " (NOT written to FollowerHelpUp_Balance.ini)");
     }
 }
 

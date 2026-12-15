@@ -199,7 +199,11 @@ constexpr Entry kEntries[] = {
 
 Settings ParseSettings(std::string_view iniText, std::vector<std::string> &notes)
 {
-    Settings settings;
+    return ParseSettingsOver(Settings{}, iniText, notes);
+}
+
+Settings ParseSettingsOver(Settings settings, std::string_view iniText, std::vector<std::string> &notes)
+{
 
     // Notepad's "UTF-8 with BOM" puts three bytes in front of the first line.
     if (iniText.starts_with("\xEF\xBB\xBF"))
@@ -265,7 +269,7 @@ Settings ParseSettings(std::string_view iniText, std::vector<std::string> &notes
 
         std::string why;
         if (!entry->read(settings, value, why, notes))
-            notes.push_back(std::format("line {}: [{}] {} = {} -- {}; the default stands", lineNumber, section,
+            notes.push_back(std::format("line {}: [{}] {} = {} -- {}; the value before it stands", lineNumber, section,
                                         entry->key, value, why));
     }
 

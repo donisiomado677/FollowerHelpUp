@@ -307,3 +307,29 @@ TEST_CASE("settings: the probe's run order is read from [Probe] -- 0 to 4, anyth
     REQUIRE(notes.size() == 2);
     REQUIRE(AnyNoteNames(notes, "RunOrder"));
 }
+
+// The menu's balance lives in a file of its own, read over the shipped one:
+// an update that replaces FollowerHelpUp.ini does not take it away.
+TEST_CASE("settings: a second file read over the first changes only what it says")
+{
+    std::vector<std::string> notes;
+    const Settings base =
+        ParseSettings("[Balance]\nHoldSeconds = 2\nCoverPercent = 80\n[Probe]\nRunOrder = 1\n", notes);
+    const Settings over = ParseSettingsOver(base, "[Balance]\nCoverPercent = 100\nOncePerFight = false\n", notes);
+    REQUIRE(notes.empty());
+    REQUIRE(over.coverPercent == 100.0f);
+    REQUIRE(!over.oncePerFight);
+    REQUIRE(over.holdSeconds == 2.0);
+    REQUIRE(over.runOrder == 1);
+    REQUIRE(ParseSettingsOver(base, "", notes) == base);
+}
+
+TEST_CASE("settings: a value the second file gets wrong leaves the first file's, with a note")
+{
+    std::vector<std::string> notes;
+    const Settings base = ParseSettings("[Balance]\nHoldSeconds = 2\n", notes);
+    const Settings over = ParseSettingsOver(base, "[Balance]\nHoldSeconds = soon\n", notes);
+    REQUIRE(over.holdSeconds == 2.0);
+    REQUIRE(notes.size() == 1);
+    REQUIRE(AnyNoteNames(notes, "HoldSeconds"));
+}
