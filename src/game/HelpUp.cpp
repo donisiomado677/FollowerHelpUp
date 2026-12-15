@@ -514,8 +514,8 @@ bool WantsRunOrder()
 }
 
 // An order stands while the player is down and the helper is on their way
-// to them, holding by them (the order keeps them counted in the fight), or
-// resting after a run given up. It ends when they help someone else, fall,
+// to them, or resting after a run given up. By them, it ends: they fight
+// while they hold (counted in the fight through the player's own combat). It ends when they help someone else, fall,
 // leave, or are neither sent nor resting once the look has chosen. Resting
 // within reach of the player, the rest is cut: the hold begins next look.
 void SweepRunOrders(RE::PlayerCharacter *player, double now)
@@ -541,6 +541,8 @@ void SweepRunOrders(RE::PlayerCharacter *player, double now)
             {
                 if (attempt->targetId != player->GetFormID())
                     why = "helping someone else";
+                else if (!attempt->state.walking)
+                    why = "by the player -- back to the fight";
             }
             else if (!Resting(id, now))
                 why = "not sent again";
@@ -568,7 +570,12 @@ bool Step(Attempt &attempt, double now)
     HelpUpSeen seen;
     // Dismissed on the way counts as gone: they are nobody's helper now.
     seen.helperAble = helper && !Down(helper) && helper->Is3DLoaded() && (InParty(helper) || (helper->IsPlayerRef() && PlayerInControl()));
-    seen.helperInCombat = helper && (InFight(helper) || helper->IsPlayerRef());
+    // By the fallen player, the fight is the player's too: a helper whose
+    // order ended on arrival is out of combat until the engine draws them
+    // back in, and the hold must not end as a fight over meanwhile.
+    seen.helperInCombat = helper && (InFight(helper) || helper->IsPlayerRef() ||
+                                     (!attempt.state.walking && target && target->IsPlayerRef() &&
+                                      target->IsInCombat()));
     seen.helperKnocked = Knocked(helper);
     seen.helperLeavesWhenAway = helper && helper->IsPlayerRef();
     seen.targetPresent = target && !target->IsDead() && target->Is3DLoaded();
@@ -604,6 +611,11 @@ bool Step(Attempt &attempt, double now)
     attempt.ownHeld += (std::max)(0.0, attempt.state.held - heldBefore);
     attempt.over = end != HelpUpEnd::None;
     TrackAi(attempt.ai, helper, target, seen.distance, attempt.state.walking);
+    // Arrived by the player under an order: the order ends here and they
+    // fight again while they hold (asked by the user 2026-12-15: kept out of
+    // combat by them, they stood and took the blows until the player stood).
+    if (helper && !attempt.state.walking && end == HelpUpEnd::None && UnderRunOrder(helper))
+        EndRunOrder(attempt.helperId, "by the player -- back to the fight");
     if (target && target->IsPlayerRef() && !attempt.state.walking && seen.helperAble)
         NoteHelperReached(now);
     DownSince *fall = FallOf(attempt.targetId);
