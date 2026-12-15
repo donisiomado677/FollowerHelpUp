@@ -6,6 +6,7 @@
 #include "game/PlayTime.h"
 
 #include <algorithm>
+#include <cmath>
 #include <atomic>
 #include <chrono>
 #include <mutex>
@@ -207,6 +208,36 @@ std::string MindEffects(RE::Actor *actor)
     return said.empty() ? "none" : said;
 }
 
+// Where they are against the fallen (stability-9: under the order, followers
+// aimed at the player first ran away from them, and the player, held down
+// with the camera locked, cannot see why): both positions, the height
+// difference, both cells, and how far their facing is turned from the way
+// to the fallen (0 straight at them, 180 straight away).
+std::string WhereLine(RE::Actor *actor, RE::Actor *fallen)
+{
+    const RE::NiPoint3 at = actor->GetPosition();
+    const auto *cell = actor->GetParentCell();
+    std::string said = fmt::format("at {:.0f} {:.0f} {:.0f} in {:08X}", at.x, at.y, at.z, cell ? cell->GetFormID() : 0u);
+    if (!fallen)
+        return said;
+    const RE::NiPoint3 to = fallen->GetPosition();
+    const auto *fallenCell = fallen->GetParentCell();
+    const float dx = to.x - at.x;
+    const float dy = to.y - at.y;
+    // Skyrim's heading: 0 is north (+y), clockwise; the way to the fallen in
+    // the same terms, and the difference folded into 0..180.
+    constexpr float kPi = 3.14159265f;
+    const float way = std::atan2(dx, dy);
+    float off = std::fabs(actor->GetAngleZ() - way) * 180.0f / kPi;
+    off = std::fmod(off, 360.0f);
+    if (off > 180.0f)
+        off = 360.0f - off;
+    return fmt::format("{}; the fallen at {:.0f} {:.0f} {:.0f} in {:08X}, height difference {:.0f}, flat {:.0f}; facing "
+                       "{:.0f} deg off the way to them",
+                       said, to.x, to.y, to.z, fallenCell ? fallenCell->GetFormID() : 0u, to.z - at.z,
+                       std::sqrt(dx * dx + dy * dy), off);
+}
+
 // One line of everything the combat AI shows of them.
 std::string AiLine(RE::Actor *actor, RE::Actor *fallen, const Enemies &enemies)
 {
@@ -233,7 +264,7 @@ std::string AiLine(RE::Actor *actor, RE::Actor *fallen, const Enemies &enemies)
         "{:.2f} (names unverified); health {:.0f}%, stamina {:.0f}%, magicka {:.0f}%; in combat {}, target {}; "
         "enemies on them {}, near them {}, near the fallen {}; group fleeing {} fighting {}; blocking {}, attacking {} (attack "
         "state {}); moving {}, running {}, sprinting {}, knock state {}; package {:08X} ({}) aimed at {}, step {}; "
-        "{}; effects: {}",
+        "{}; effects: {}; {}",
         state ? (state->isFleeing ? "true" : "false") : "unknown",
         values ? values->GetActorValue(RE::ActorValue::kConfidence) : -1.0f,
         values ? values->GetPermanentActorValue(RE::ActorValue::kConfidence) : -1.0f,
@@ -245,7 +276,7 @@ std::string AiLine(RE::Actor *actor, RE::Actor *fallen, const Enemies &enemies)
         actor->IsBlocking(), actor->IsAttacking(),
         actor->AsActorState() ? static_cast<int>(actor->AsActorState()->GetAttackState()) : -1,
         actor->IsMoving(), motion && motion->IsRunning(), motion && motion->IsSprinting(),
-        motion ? static_cast<int>(motion->GetKnockState()) : -1, package ? package->GetFormID() : 0u, FileOf(package), aimed, step, StyleOf(actor, combat), MindEffects(actor));
+        motion ? static_cast<int>(motion->GetKnockState()) : -1, package ? package->GetFormID() : 0u, FileOf(package), aimed, step, StyleOf(actor, combat), MindEffects(actor), WhereLine(actor, fallen));
 }
 
 // Every follower in a fight: a flee turning on or off is said with the
