@@ -140,6 +140,7 @@ if(FHU_PLUGIN)
             src/game/Save.cpp
             src/game/Settings.cpp
             src/game/State.cpp
+            src/game/PlayerHeal.cpp
             src/game/Tick.cpp
             src/game/Watch.cpp
     )

@@ -16,6 +16,7 @@
 #include "game/Settings.h"
 #include "game/State.h"
 #include "game/PlayTime.h"
+#include "game/PlayerHeal.h"
 #include "game/Watch.h"
 
 #include <algorithm>
@@ -882,6 +883,26 @@ bool TickHelpUps(double now, const std::vector<RE::Actor *> &followers)
     const bool anyoneDown = ChooseAndBegin(now, followers);
     // The player's own fall (game/OwnFall.h): its wait, and a fight won
     // while they lay there stands them up as a helper would, unpaid.
+    // A follower's healing spell on the player down by the own fall: the
+    // spell is the help, whatever it healed (game/PlayerHeal.h). Unpaid in
+    // stamina -- the spell cost its magicka -- and not their one raise of
+    // the fight.
+    if (player && PlayerDownByOwnFall())
+        if (const auto heal = TakeHealOnPlayer())
+        {
+            RE::Actor *healer = RE::TESForm::LookupByID<RE::Actor>(heal->casterId);
+            const Paid paid = RaiseUp(nullptr, player);
+            log::info("own fall: {}'s {} stands the player up -- health {:.0f} -> {:.0f} (stands at {:.0f}), up {}",
+                      healer ? NameAndId(healer) : fmt::format("{:08X}", heal->casterId), heal->effect,
+                      paid.healthBefore, paid.healthBefore + paid.health, paid.threshold, paid.stood);
+            if (paid.stood)
+            {
+                FinishHelpUpRing(player->GetFormID());
+                WatchAfterStand(player, "the player, healed up by a follower");
+                if (healer)
+                    RE::SendHUDMessage::ShowHUDMessage(fmt::format("{} heals you up", NameOf(healer)).c_str());
+            }
+        }
     if (player)
     {
         OwnFallLook look;

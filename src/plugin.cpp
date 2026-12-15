@@ -19,6 +19,7 @@
 #include "game/State.h"
 #include "game/Tick.h"
 #include "game/Watch.h"
+#include "game/PlayerHeal.h"
 
 namespace
 {
@@ -30,6 +31,7 @@ void OnMessage(SKSE::MessagingInterface::Message *message)
     case SKSE::MessagingInterface::kDataLoaded:
         fhu::log::info("data loaded");
         fhu::game::InstallTick();
+        fhu::game::InstallPlayerHeal();
         fhu::game::InstallMenu();
         fhu::game::InstallHelpUpRings();
         fhu::game::InstallPlayerPulse();
@@ -62,6 +64,7 @@ void OnMessage(SKSE::MessagingInterface::Message *message)
         fhu::game::OrphanAllAreas();
         fhu::game::OwnFallBeforeLoad();
         fhu::game::ForgetWatches();
+        fhu::game::ForgetHealOnPlayer();
         break;
     }
 
