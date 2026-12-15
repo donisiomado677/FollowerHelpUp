@@ -102,7 +102,7 @@ std::string WordSays(std::uint64_t word)
         return "the player (pointer)";
     if (low != 0 && low == player->GetHandle().native_handle())
         return "the player (handle)";
-    if (word == 0x14)
+    if (low == 0x14)
         return "the player (form id)";
     if (low != 0)
         if (const auto ref = RE::TESObjectREFR::LookupByHandle(low))
@@ -110,16 +110,17 @@ std::string WordSays(std::uint64_t word)
     return "not the player";
 }
 
-// Every input of a package, for the log: its name in the template's map,
-// the engine's type name, and its value -- a float as a number, a single
-// reference's target as the type and what its word stands for.
+// The inputs of a DefaultFollowPlayerRun copy, for the log, by their place
+// in the file (single reference, two floats, three bools) and their name in
+// the template's map; no virtual of the input objects is called. The
+// target: its PackageTarget's type and what its word stands for.
 std::string Inputs(RE::TESCustomPackageData *data)
 {
     std::string said;
     for (std::uint16_t i = 0; data && data->data.data && i < data->data.dataSize; ++i)
     {
-        auto *input = data->data.data[i];
-        if (!input)
+        auto *bytes = reinterpret_cast<std::byte *>(data->data.data[i]);
+        if (!bytes)
             continue;
         const std::int8_t uid = data->data.uids ? data->data.uids[i] : -1;
         std::string name = "?";
@@ -127,12 +128,8 @@ std::string Inputs(RE::TESCustomPackageData *data)
             for (const auto &entry : data->nameMap->nameMap)
                 if (entry.uid == uid)
                     name = entry.name.c_str();
-        const std::string type = input->GetTypeName().c_str();
         std::string value;
-        auto *bytes = reinterpret_cast<std::byte *>(input);
-        if (type == "Float")
-            value = fmt::format("{:.0f}", *reinterpret_cast<float *>(bytes + 0x10));
-        else if (type == "SingleRef" || type == "TargetSelector")
+        if (i == 0)
         {
             if (auto *target = *reinterpret_cast<RE::PackageTarget **>(bytes + 0x10))
             {
@@ -144,7 +141,9 @@ std::string Inputs(RE::TESCustomPackageData *data)
             else
                 value = "no target";
         }
-        said += fmt::format("{}[{} {} {}{}{}]", said.empty() ? "" : " ", i, name, type, value.empty() ? "" : ": ",
+        else if (i == 1 || i == 2)
+            value = fmt::format("{:.0f}", *reinterpret_cast<float *>(bytes + 0x10));
+        said += fmt::format("{}[{} {} (uid {}){}{}]", said.empty() ? "" : " ", i, name, uid, value.empty() ? "" : ": ",
                             value);
     }
     return said;
