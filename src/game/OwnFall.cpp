@@ -348,6 +348,7 @@ void KeepHold(RE::PlayerCharacter *player, bool down)
 void LetDie(RE::PlayerCharacter *player, const char *why)
 {
     log::info("own fall: {} -- the player dies", why);
+    NotePlayerKilledBy(why);
     g_dying = true;
     LetGo(player, why);
     TakeFlagOff(why);

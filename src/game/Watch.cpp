@@ -158,9 +158,10 @@ std::string StyleOf(RE::Actor *actor, const RE::CombatController *combat)
         return "style none";
     const auto *base = actor->GetActorBase();
     const RE::TESCombatStyle *own = base ? base->combatStyle : nullptr;
-    const char *whose = style == own ? "the record's"
-                        : style == RE::TESForm::LookupByID<RE::TESCombatStyle>(style->GetFormID()) ? "another record"
-                                                                                                   : "a copy";
+    // A copy first: Follower Tactics puts its copy on the record too.
+    const char *whose = style != RE::TESForm::LookupByID<RE::TESCombatStyle>(style->GetFormID()) ? "a copy"
+                        : style == own                                                           ? "the record's"
+                                                                                                 : "another record";
     const auto &g = style->generalData;
     const auto &c = style->closeRangeData;
     return fmt::format("style {:08X} ({}) offensive {:.2f} defensive {:.2f} avoid threat {:.2f} circle {:.2f} "
@@ -294,6 +295,7 @@ struct FallTally
     int byHeal{0};
     int byWin{0};
     int died{0};
+    int diedWaiting{0};
     int other{0};
     int lost{0};
     // The fall now, if any.
@@ -302,19 +304,32 @@ struct FallTally
     int sent{0};
     double reached{-1.0};
     std::string upBy;
+    std::string killedBy;
 };
 FallTally g_tally;
 
 void CloseFall(const std::string &outcome, int &counter, double now)
 {
     ++counter;
-    log::info("tally: player fall {} -- {} after {:.1f} s down; helpers set out {}, first by them {}; so far {} fall(s): "
-              "a helper {}, a heal {}, a fight won {}, died {}, other {}, cut by a load {}",
-              g_tally.falls, outcome, now - g_tally.since, g_tally.sent,
+    log::info("tally: player fall {} -- {}{}; helpers set out {}, first by them {}; so far {} fall(s): a helper {}, "
+              "a heal {}, a fight won {}, died {} (of them nobody in time {}), other {}, cut by a load {}; "
+              "help came in time {} of {}",
+              g_tally.falls, outcome, now >= 0.0 ? fmt::format(" after {:.1f} s down", now - g_tally.since) : "",
+              g_tally.sent,
               g_tally.reached >= 0.0 ? fmt::format("after {:.1f} s", g_tally.reached - g_tally.since) : "never",
-              g_tally.falls, g_tally.byHelper, g_tally.byHeal, g_tally.byWin, g_tally.died, g_tally.other,
-              g_tally.lost);
+              g_tally.falls, g_tally.byHelper, g_tally.byHeal, g_tally.byWin, g_tally.died, g_tally.diedWaiting,
+              g_tally.other, g_tally.lost, g_tally.byHelper, g_tally.byHelper + g_tally.diedWaiting);
     g_tally.open = false;
+}
+
+// `now` below zero: not known (a load closes it).
+void CloseDeath(double now)
+{
+    const bool waiting = g_tally.killedBy.starts_with("nobody stood by them");
+    if (waiting)
+        ++g_tally.diedWaiting;
+    CloseFall("DIED (" + (g_tally.killedBy.empty() ? std::string{"not by the own fall"} : g_tally.killedBy) + ")",
+              g_tally.died, now);
 }
 
 } // namespace
@@ -358,6 +373,7 @@ void NotePlayerFall(bool down, bool dead, double now)
         g_tally.sent = 0;
         g_tally.reached = -1.0;
         g_tally.upBy.clear();
+        g_tally.killedBy.clear();
         g_tally.open = true;
         g_tally.since = now;
         log::info("tally: player fall {} begins", g_tally.falls);
@@ -366,7 +382,7 @@ void NotePlayerFall(bool down, bool dead, double now)
     if (!g_tally.open || down)
         return;
     if (dead)
-        CloseFall("DIED", g_tally.died, now);
+        CloseDeath(now);
     else if (g_tally.upBy.starts_with("a helper"))
         CloseFall("up by " + g_tally.upBy, g_tally.byHelper, now);
     else if (g_tally.upBy.starts_with("a heal"))
@@ -381,6 +397,12 @@ void NotePlayerUpBy(const std::string &how)
 {
     if (g_tally.open && g_tally.upBy.empty())
         g_tally.upBy = how;
+}
+
+void NotePlayerKilledBy(const std::string &why)
+{
+    if (g_tally.open && g_tally.killedBy.empty())
+        g_tally.killedBy = why;
 }
 
 void NoteHelperSent()
@@ -447,7 +469,9 @@ void ForgetWatches()
     g_dumpAsked = false;
     g_fights.clear();
     g_nextFleeLook = g_lastFleeLook = 0.0;
-    if (g_tally.open)
+    if (g_tally.open && !g_tally.killedBy.empty())
+        CloseDeath(-1.0);
+    else if (g_tally.open)
     {
         ++g_tally.lost;
         g_tally.open = false;

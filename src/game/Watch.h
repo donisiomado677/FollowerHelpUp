@@ -64,6 +64,8 @@ std::string AiSummary(const AiTrack &track);
 // `NoteHelperReached` when a helper set out to them and got there. Game thread.
 void NotePlayerFall(bool down, bool dead, double now);
 void NotePlayerUpBy(const std::string &how);
+// The own fall's rule that killed them (game/OwnFall.cpp).
+void NotePlayerKilledBy(const std::string &why);
 void NoteHelperSent();
 void NoteHelperReached(double now);
 
