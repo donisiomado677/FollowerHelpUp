@@ -37,6 +37,10 @@ void EndAllHelpUps(const char *why);
 // let go, so that no save holds the flag; the next step keeps them again.
 void LetFallenStandBeforeSave();
 
+// The player down as the mod counts it: the engine's bleedout, or a
+// death-alternative mod's. Game thread.
+[[nodiscard]] bool PlayerCountsAsDown();
+
 // Forget everything: a game loaded or begun. The handles mean nothing in it.
 void ResetHelpUps();
 

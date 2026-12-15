@@ -110,10 +110,17 @@ const char *CastingName(RE::MagicSystem::CastingType type)
     }
 }
 
+// The first of a cast's effects names it: a spell's own heal comes first and
+// a perk's extra effect on the same cast after it (seen 2026-12-15: Heal
+// Other stood the player up and was named "Mercy Restore Health - Level 2").
+// A pending one still fresh is kept.
 void Pend(std::optional<HealOnPlayer> &slot, double &at, std::uint32_t casterId, const std::string &effect)
 {
+    const double now = SteadySeconds();
+    if (slot && now - at <= kHealKeptSeconds)
+        return;
     slot = HealOnPlayer{casterId, effect};
-    at = SteadySeconds();
+    at = now;
 }
 
 bool OnDownedPlayer(RE::TESObjectREFR *target)

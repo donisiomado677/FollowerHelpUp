@@ -1003,6 +1003,11 @@ void LetFallenStandBeforeSave()
         KeepDown(attempt, attempt.target.get().get(), false);
 }
 
+bool PlayerCountsAsDown()
+{
+    return BleedingOut(RE::PlayerCharacter::GetSingleton());
+}
+
 void ResetHelpUps()
 {
     HideAllHelpUpRings();

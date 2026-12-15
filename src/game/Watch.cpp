@@ -1,7 +1,9 @@
 #include "game/Watch.h"
 
 #include "game/Log.h"
+#include "game/HelpUp.h"
 #include "game/Party.h"
+#include "game/PlayTime.h"
 
 #include <algorithm>
 #include <atomic>
@@ -90,6 +92,7 @@ void SayState(RE::Actor *actor, const std::string &tag)
 // Within this of someone counts as near them, for the enemy counts.
 constexpr float kNearEnemy = 600.0f;
 // How often every follower in a fight is looked at for a flee turning on or off.
+constexpr double kFallLookEvery = 0.1;
 constexpr double kFleeLookEvery = 0.25;
 
 float Share(RE::Actor *actor, RE::ActorValue av)
@@ -216,8 +219,8 @@ std::string AiLine(RE::Actor *actor, RE::Actor *fallen, const Enemies &enemies)
     return fmt::format(
         "fleeing {}, confidence {:.0f} (own {:.0f}), aggression {:.0f}, flee data: confidence modifier {:.2f} threat "
         "{:.2f} (names unverified); health {:.0f}%, stamina {:.0f}%, magicka {:.0f}%; in combat {}, target {}; "
-        "enemies on them {}, near them {}, near the fallen {}; group fleeing {} fighting {}; package {:08X} ({}); "
-        "{}; effects: {}",
+        "enemies on them {}, near them {}, near the fallen {}; group fleeing {} fighting {}; blocking {}, attacking {} (attack "
+        "state {}); package {:08X} ({}); {}; effects: {}",
         state ? (state->isFleeing ? "true" : "false") : "unknown",
         values ? values->GetActorValue(RE::ActorValue::kConfidence) : -1.0f,
         values ? values->GetPermanentActorValue(RE::ActorValue::kConfidence) : -1.0f,
@@ -226,6 +229,8 @@ std::string AiLine(RE::Actor *actor, RE::Actor *fallen, const Enemies &enemies)
         Share(actor, RE::ActorValue::kMagicka), actor->IsInCombat(), target ? NameAndId(target.get()) : "none",
         enemies.onActor, enemies.nearActor, fallen ? std::to_string(enemies.nearFallen) : std::string{"-"},
         group ? static_cast<int>(group->fleeCount) : -1, group ? static_cast<int>(group->fightCount) : -1,
+        actor->IsBlocking(), actor->IsAttacking(),
+        actor->AsActorState() ? static_cast<int>(actor->AsActorState()->GetAttackState()) : -1,
         package ? package->GetFormID() : 0u, FileOf(package), StyleOf(actor, combat), MindEffects(actor));
 }
 
@@ -444,6 +449,15 @@ void StepWatches()
     }
     const double now = SteadySeconds();
     LookAtFights(now);
+    // The tally's falls, looked at here as well as at the end of each look:
+    // a fall a heal ends within one look was never counted (2026-12-15).
+    static double fallLookedAt = 0.0;
+    if (now - fallLookedAt >= kFallLookEvery)
+    {
+        fallLookedAt = now;
+        if (auto *player = RE::PlayerCharacter::GetSingleton())
+            NotePlayerFall(PlayerCountsAsDown(), player->IsDead(), ReadPlayTime().seconds);
+    }
     std::vector<std::pair<RE::ActorHandle, std::string>> due;
     {
         std::scoped_lock guard{g_lock};
