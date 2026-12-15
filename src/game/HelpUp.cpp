@@ -510,7 +510,7 @@ bool g_playerRunStalled = false;
 bool WantsRunOrder()
 {
     const int mode = CurrentSettings().runOrder;
-    return mode == 2 || ((mode == 1 || mode == 3) && g_playerRunStalled);
+    return mode >= 2 || (mode == 1 && g_playerRunStalled);
 }
 
 // An order stands while the player is down and the helper is on their way
@@ -581,8 +581,13 @@ bool Step(Attempt &attempt, double now)
     // (found reading it, 2026-12-13: one who had stepped away was still
     // covered), and never to one who is down themself -- restoring health is
     // what stands someone up.
+    // Under an order to run to the player that takes them out of the fight
+    // ([Probe] RunOrder 3 and 4) they do not fight back on the way: covered
+    // on the way too.
+    const bool coveredOnTheWay = attempt.state.walking && CoversOnTheWay(helper);
     Stat health = ReadStat(helper, RE::ActorValue::kHealth);
-    if (seen.helperAble && !attempt.state.walking && attempt.lastHealth >= 0.0f && !(seen.distance > g_style.reach))
+    if (seen.helperAble && attempt.lastHealth >= 0.0f &&
+        ((!attempt.state.walking && !(seen.distance > g_style.reach)) || coveredOnTheWay))
     {
         const float back = ShieldRefund(attempt.lastHealth, health.current, g_style.shield);
         if (auto *owner = helper->AsActorValueOwner(); owner && back > 0.0f)
@@ -605,7 +610,7 @@ bool Step(Attempt &attempt, double now)
     if (fall)
         fall->heldNext = (std::max)(fall->heldNext, attempt.state.held);
     // From the step they arrive on, what they have is what is counted from.
-    attempt.lastHealth = attempt.state.walking ? -1.0f : health.current;
+    attempt.lastHealth = attempt.state.walking && !CoversOnTheWay(helper) ? -1.0f : health.current;
     // Gold on both while it adds up; fading on a knock, a step away, or the
     // end. On the fallen for as long as anyone holds by them.
     const bool glowing = end == HelpUpEnd::None && HoldGlows(attempt.state);
@@ -711,12 +716,12 @@ void Begin(RE::Actor *helper, RE::Actor *target, float distance, double now)
     attempt.lastDistance = distance;
     DownSince *fall = FallOf(attempt.targetId);
     attempt.state = BeginHelpUp(now, g_style, distance, /*run*/ true, kApproachMaxSeconds, fall ? fall->held : 0.0);
-    // Begun by them already: covered from this moment.
-    if (!attempt.state.walking)
-        attempt.lastHealth = ReadStat(helper, RE::ActorValue::kHealth).current;
-
     if (attempt.state.walking && target->IsPlayerRef() && WantsRunOrder())
         OrderRunToPlayer(helper);
+    // Begun by them already, or on the way under a covering order: covered
+    // from this moment.
+    if (!attempt.state.walking || CoversOnTheWay(helper))
+        attempt.lastHealth = ReadStat(helper, RE::ActorValue::kHealth).current;
     // An order is a way over of its own, area or not.
     const bool held = DrawInCombat(helper, target, kHoldRadius) || UnderRunOrder(helper);
     if (attempt.state.walking && !held)

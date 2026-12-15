@@ -5,6 +5,7 @@
 #include "game/HelpUpRing.h"
 #include "game/Log.h"
 #include "game/OwnFall.h"
+#include "game/RunOrder.h"
 #include "game/Watch.h"
 
 #include <atomic>
@@ -31,6 +32,10 @@ struct PlayerUpdate
         ProjectHelpUpRings();
         KeepOwnFallFlag();
         StepWatches();
+        // [Probe] RunOrder 3 and 4: back in combat is undone the same frame,
+        // not at the next look half a second later. Nothing when no order
+        // stands.
+        KeepOrderedOutOfCombat();
     }
     static inline REL::Relocation<decltype(Thunk)> original;
 };

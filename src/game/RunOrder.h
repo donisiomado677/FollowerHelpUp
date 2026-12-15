@@ -34,7 +34,8 @@ namespace fhu::game
 {
 
 // Order `helper` to run to the player. True when the order stands (made now
-// or already standing). Game thread.
+// or already standing). [Probe] RunOrder 4 gives no package: the order is
+// only their combat ended and kept ended. Game thread.
 bool OrderRunToPlayer(RE::Actor *helper);
 
 // Whether `helper` is under an order now. Game thread.
@@ -50,8 +51,14 @@ bool OrderRunToPlayer(RE::Actor *helper);
 // there is none. Game thread.
 void EndRunOrder(std::uint32_t helperId, const char *why);
 
-// [Probe] RunOrder 3: every helper under an order who is in combat is taken
-// out of it again, and the log counts it. Each look. Game thread.
+// [Probe] RunOrder 3 and 4: whether `helper` is under an order that takes
+// them out of the fight, and so is covered on the way (a share of the
+// damage given back, as by the fallen). Game thread.
+[[nodiscard]] bool CoversOnTheWay(const RE::Actor *helper);
+
+// [Probe] RunOrder 3 and 4: every helper under an order who is in combat is
+// taken out of it again, and the log counts it. Every frame, from the
+// player's update, and each look. Game thread.
 void KeepOrderedOutOfCombat();
 
 // Before a save and before a load: every order taken back. Game thread.
