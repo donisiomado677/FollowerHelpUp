@@ -1,6 +1,9 @@
 #pragma once
 // A follower's healing spell on the player down by the own fall stands them
-// up, as a helper's raise would -- the spell is the help, whatever it heals.
+// up, as a helper's raise would -- the spell is the help, so long as it is
+// meant to heal: one that gives a tenth of their health or more in all, and
+// is cast, not an ability, perk or aura (those trickle a few points on the
+// party every few seconds). Followers are left to the engine.
 // Seen in play 2026-12-15: Lydia's Heal Other left her hand seven times at
 // the downed player and their health did not move once (-30 before and
 // after), while the same spell stood Jenassa up. So every hit and every
