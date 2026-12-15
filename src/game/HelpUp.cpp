@@ -514,9 +514,11 @@ bool WantsRunOrder()
 }
 
 // An order stands while the player is down and the helper is on their way
-// to them, or resting after a run given up; it ends when they are by the
-// player (the hold is the helper's own), help someone else, fall, or leave.
-void SweepRunOrders(RE::PlayerCharacter *player)
+// to them, holding by them (the order keeps them counted in the fight), or
+// resting after a run given up. It ends when they help someone else, fall,
+// leave, or are neither sent nor resting once the look has chosen. Resting
+// within reach of the player, the rest is cut: the hold begins next look.
+void SweepRunOrders(RE::PlayerCharacter *player, double now)
 {
     const bool playerDown = player && BleedingOut(player);
     if (!playerDown)
@@ -533,14 +535,21 @@ void SweepRunOrders(RE::PlayerCharacter *player)
         else if (Down(helper))
             why = "down themself";
         else
-            for (const Attempt &a : g_attempts)
-                if (a.helperId == id && !a.over)
-                {
-                    if (a.targetId != player->GetFormID())
-                        why = "helping someone else";
-                    else if (!a.state.walking)
-                        why = "by the player";
-                }
+        {
+            const auto attempt = std::ranges::find_if(g_attempts, [id](const Attempt &a) { return a.helperId == id && !a.over; });
+            if (attempt != g_attempts.end())
+            {
+                if (attempt->targetId != player->GetFormID())
+                    why = "helping someone else";
+            }
+            else if (!Resting(id, now))
+                why = "not sent again";
+            else if (!(DistanceBetween(helper, player) > g_style.reach))
+            {
+                std::erase_if(g_rests, [id](const Rest &r) { return r.helperId == id; });
+                log::info("order: {} is by the player while resting -- the rest is cut", NameAndId(helper));
+            }
+        }
         if (why)
             EndRunOrder(id, why);
     }
@@ -1010,10 +1019,10 @@ bool TickHelpUps(double now, const std::vector<RE::Actor *> &followers)
                           paid.health, ReadStat(player, RE::ActorValue::kHealth).current, paid.threshold);
         }
     }
-    SweepRunOrders(player);
+    SweepRunOrders(player, now);
     if (player)
         NotePlayerFall(BleedingOut(player), player->IsDead(), now);
-    return anyoneDown || !g_attempts.empty() || !g_rests.empty() || !g_raised.empty();
+    return anyoneDown || !g_attempts.empty() || !g_rests.empty() || !g_raised.empty() || RunOrderCount() > 0;
 }
 
 void EndAllHelpUps(const char *why)

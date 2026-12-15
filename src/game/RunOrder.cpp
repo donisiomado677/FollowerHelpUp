@@ -186,63 +186,99 @@ Made *PackageFor(RE::Actor *helper)
     return &g_made.back();
 }
 
-// The array the engine walks first for them: the one holding the package
-// they run now, or else the fullest.
-RE::BSTArray<RE::TESPackage *> *FrontArray(RE::Actor *actor, std::string &said)
+using Packages = RE::BSTArray<RE::TESPackage *>;
+
+// Their alias package arrays, as the engine keeps them on the actor. The
+// arrays are the engine's: changed under the extra data's write lock only.
+template <class Each> void ForEachArray(RE::ExtraAliasInstanceArray &extra, Each each)
 {
-    auto *extra = actor->extraList.GetByType<RE::ExtraAliasInstanceArray>();
-    if (!extra)
-    {
-        said = "no alias";
-        return nullptr;
-    }
-    const RE::TESPackage *running = actor->GetCurrentPackage();
-    RE::BSTArray<RE::TESPackage *> *fullest = nullptr;
-    std::string fullestName;
-    for (const RE::BGSRefAliasInstanceData *instance : extra->aliases)
-    {
-        if (!instance || !instance->instancedPackages)
-            continue;
-        auto *packages = const_cast<RE::BSTArray<RE::TESPackage *> *>(instance->instancedPackages);
-        const std::string name = fmt::format("{:08X} alias {}", instance->quest ? instance->quest->GetFormID() : 0u,
-                                             instance->alias ? instance->alias->aliasID : 0u);
-        if (running && std::ranges::find(*packages, running) != packages->end())
-        {
-            said = name + ", holds the running package";
-            return packages;
-        }
-        if (!fullest || packages->size() > fullest->size())
-        {
-            fullest = packages;
-            fullestName = name;
-        }
-    }
-    said = fullest ? fullestName + ", the fullest" : "no package array";
-    return fullest;
+    for (const RE::BGSRefAliasInstanceData *instance : extra.aliases)
+        if (instance && instance->instancedPackages)
+            each(*instance, *const_cast<Packages *>(instance->instancedPackages));
 }
 
-// Out of every array of theirs, wherever it went.
+std::string NameOfArray(const RE::BGSRefAliasInstanceData &instance)
+{
+    return fmt::format("{:08X} alias {}", instance.quest ? instance.quest->GetFormID() : 0u,
+                       instance.alias ? instance.alias->aliasID : 0u);
+}
+
+// Every array of theirs, for the log: whose, how long, and which holds the
+// package they run now.
+std::string Arrays(RE::ExtraAliasInstanceArray &extra, const RE::TESPackage *running)
+{
+    std::string said;
+    ForEachArray(extra, [&](const RE::BGSRefAliasInstanceData &instance, Packages &packages) {
+        const bool holds = running && std::ranges::find(packages, running) != packages.end();
+        said += fmt::format("{}[{}: {} entries{}]", said.empty() ? "" : " ", NameOfArray(instance), packages.size(),
+                            holds ? ", holds the running package" : "");
+    });
+    return said.empty() ? std::string{"none"} : said;
+}
+
+// Out of every array of theirs, wherever it went. Under the lock.
+int TakeOutLocked(RE::ExtraAliasInstanceArray &extra, const RE::TESPackage *package)
+{
+    int taken = 0;
+    ForEachArray(extra, [&](const RE::BGSRefAliasInstanceData &, Packages &packages) {
+        for (auto it = packages.begin(); it != packages.end();)
+            if (*it == package)
+            {
+                it = packages.erase(it);
+                ++taken;
+            }
+            else
+                ++it;
+    });
+    return taken;
+}
+
 int TakeOut(RE::Actor *actor, const RE::TESPackage *package)
 {
     auto *extra = actor ? actor->extraList.GetByType<RE::ExtraAliasInstanceArray>() : nullptr;
     if (!extra)
         return 0;
-    int taken = 0;
-    for (const RE::BGSRefAliasInstanceData *instance : extra->aliases)
-    {
-        if (!instance || !instance->instancedPackages)
-            continue;
-        auto *packages = const_cast<RE::BSTArray<RE::TESPackage *> *>(instance->instancedPackages);
-        for (auto it = packages->begin(); it != packages->end();)
-            if (*it == package)
-            {
-                it = packages->erase(it);
-                ++taken;
-            }
-            else
-                ++it;
-    }
-    return taken;
+    RE::BSWriteLockGuard guard{extra->lock};
+    return TakeOutLocked(*extra, package);
+}
+
+// First in the array holding the package they run now, or else the
+// fullest; with `everywhere`, first in every array. Under the lock. What
+// was done, for the log; empty when there was nowhere to put it.
+std::string PutFirst(RE::ExtraAliasInstanceArray &extra, RE::TESPackage *package, const RE::TESPackage *running,
+                     bool everywhere)
+{
+    TakeOutLocked(extra, package);
+    Packages *chosen = nullptr;
+    bool chosenHolds = false;
+    std::string name;
+    int put = 0;
+    ForEachArray(extra, [&](const RE::BGSRefAliasInstanceData &instance, Packages &packages) {
+        if (everywhere)
+        {
+            packages.insert(packages.begin(), package);
+            ++put;
+            return;
+        }
+        const bool holds = running && std::ranges::find(packages, running) != packages.end();
+        if (holds && !chosenHolds)
+        {
+            chosen = &packages;
+            chosenHolds = true;
+            name = NameOfArray(instance) + ", holds the running package";
+        }
+        else if (!chosenHolds && (!chosen || packages.size() > chosen->size()))
+        {
+            chosen = &packages;
+            name = NameOfArray(instance) + ", the fullest";
+        }
+    });
+    if (everywhere)
+        return put ? fmt::format("all {} arrays", put) : std::string{};
+    if (!chosen)
+        return {};
+    chosen->insert(chosen->begin(), package);
+    return name;
 }
 
 std::string RunningOf(RE::Actor *actor)
@@ -281,22 +317,45 @@ bool OrderRunToPlayer(RE::Actor *helper)
         g_refused.push_back(helper->GetFormID());
         return false;
     }
-    std::string where;
-    RE::BSTArray<RE::TESPackage *> *packages = FrontArray(helper, where);
-    if (!packages)
+    auto *extra = helper->extraList.GetByType<RE::ExtraAliasInstanceArray>();
+    if (!extra)
     {
-        log::info("order: {} has no alias package array ({}) -- no order", NameAndId(helper), where);
+        log::info("order: {} fills no alias -- no order", NameAndId(helper));
         g_refused.push_back(helper->GetFormID());
         return false;
     }
-    const std::string before = RunningOf(helper);
+    RE::TESPackage *before = helper->GetCurrentPackage();
+    std::string where, arrays;
+    {
+        RE::BSWriteLockGuard guard{extra->lock};
+        arrays = Arrays(*extra, before);
+        where = PutFirst(*extra, made->package, before, false);
+    }
+    if (where.empty())
+    {
+        log::info("order: {} has no alias package array ({}) -- no order", NameAndId(helper), arrays);
+        g_refused.push_back(helper->GetFormID());
+        return false;
+    }
     made->condition->data.functionData.params[0] = helper;
-    TakeOut(helper, made->package);
-    packages->insert(packages->begin(), made->package);
     helper->EvaluatePackage(true, false);
     g_standing.push_back({made->helperId, helper->GetHandle(), made->package});
-    log::info("order: {} runs to the player -- package {:08X} first in {} ({} entries); running {} before, {} now",
-              NameAndId(helper), made->package->GetFormID(), where, packages->size(), before, RunningOf(helper));
+    log::info("order: {} runs to the player -- package {:08X} first in {}; running {} before, {} now; arrays: {}",
+              NameAndId(helper), made->package->GetFormID(), where,
+              before ? fmt::format("{:08X}", before->GetFormID()) : std::string{"none"}, RunningOf(helper), arrays);
+    // Not taken from the one array: the running package comes from
+    // elsewhere in their walk. First in all of them, then; the condition
+    // passes for this helper alone wherever it lies.
+    if (helper->GetCurrentPackage() != made->package)
+    {
+        {
+            RE::BSWriteLockGuard guard{extra->lock};
+            where = PutFirst(*extra, made->package, nullptr, true);
+        }
+        helper->EvaluatePackage(true, false);
+        log::info("order: {} did not take it -- now first in {}; running {} now", NameAndId(helper), where,
+                  RunningOf(helper));
+    }
     return true;
 }
 

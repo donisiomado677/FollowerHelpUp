@@ -386,7 +386,9 @@ void NotePlayerFall(bool down, bool dead, double now)
     }
     if (!g_tally.open || down)
         return;
-    if (dead)
+    // Let die by a rule of ours: a death, even when this look comes before
+    // the engine says so.
+    if (dead || !g_tally.killedBy.empty())
         CloseDeath(now);
     else if (g_tally.upBy.starts_with("a helper"))
         CloseFall("up by " + g_tally.upBy, g_tally.byHelper, now);
