@@ -72,6 +72,9 @@ struct Attempt
     // there is no such step yet. And how much was given back in all.
     float lastHealth = -1.0f;
     float shielded = 0.0f;
+    // How long this helper stood by the fallen: their own share of the ring,
+    // which is the fallen's and may have been filled by another before them.
+    double ownHeld = 0.0;
     // The gold on each of them while the moment by them adds up (game/Glow.h).
     HoldGlow helperGlow;
     HoldGlow targetGlow;
@@ -465,7 +468,7 @@ void Report(const Attempt &attempt, RE::Actor *helper, RE::Actor *target, HelpUp
     }
     log::info("help: {} -> {}: {} in {:.2f} s, {:.1f} s of it by them; knocked {}, out of reach {}{}{}",
               NameOrId(helper, attempt.helperId), NameOrId(target, attempt.targetId), what,
-              now - attempt.state.startedAt, attempt.state.held, attempt.state.knocks, attempt.state.strays,
+              now - attempt.state.startedAt, attempt.ownHeld, attempt.state.knocks, attempt.state.strays,
               attempt.shielded > 0.0f ? fmt::format("; {:.0f} health given back to the helper", attempt.shielded)
                                       : std::string{},
               state);
@@ -525,7 +528,9 @@ bool Step(Attempt &attempt, double now)
     }
     seen.helperHealthShare = health.max > 0.0f ? health.current / health.max : 1.0f;
 
+    const double heldBefore = attempt.state.held;
     const HelpUpEnd end = AdvanceHelpUp(attempt.state, seen, now, g_style);
+    attempt.ownHeld += (std::max)(0.0, attempt.state.held - heldBefore);
     attempt.over = end != HelpUpEnd::None;
     DownSince *fall = FallOf(attempt.targetId);
     if (fall)
@@ -556,7 +561,7 @@ bool Step(Attempt &attempt, double now)
     // Let go too hurt to go on: red, once.
     if (const Glow glow = GlowFor(end); glow != Glow::None && helper && !helper->IsPlayerRef() &&
                                         g_glows.ShouldGlow(attempt.targetId, attempt.helperId, glow, now))
-        FlashGlow(helper, glow);
+        FlashGlow(helper, glow, ToString(end));
     Paid paid;
     bool failed = RestsAfter(end);
     if (end == HelpUpEnd::Raised && target)
@@ -660,12 +665,21 @@ bool ChooseAndBegin(double now, const std::vector<RE::Actor *> &followers)
     static bool saidPlayerBleeding = false;
     if (auto *player = RE::PlayerCharacter::GetSingleton())
     {
-        const bool engineBleeding = player->IsBleedingOut() || ShadowOfSkyrimHolds();
+        // Through the actor's state: on the actor itself it reads the wrong
+        // memory on 1.6.629 and later (2026-12-14).
+        const auto *state = player->AsActorState();
+        const bool engineBleedout = state && state->IsBleedingOut();
+        const bool engineBleeding = engineBleedout || ShadowOfSkyrimHolds();
         if (engineBleeding && !saidPlayerBleeding)
             log::debug("player: held down -- engine bleedout {}, Shadow of Skyrim holds {}, followers help you up {}, "
                       "counted as down {}, health {:.0f}",
-                      player->IsBleedingOut(), ShadowOfSkyrimHolds(), CurrentDistances().helpPlayer,
+                      engineBleedout, ShadowOfSkyrimHolds(), CurrentDistances().helpPlayer,
                       BleedingOut(player), ReadStat(player, RE::ActorValue::kHealth).current);
+        // Shadow of Skyrim's quest as the player goes down: whether it reads
+        // enabled then too (it is asked with IsRunning(), see PlayerDown.h).
+        if (engineBleeding && !saidPlayerBleeding)
+            if (const std::string sos = ShadowOfSkyrimQuestState(); !sos.empty())
+                log::info("player: down -- {}", sos);
         saidPlayerBleeding = engineBleeding;
     }
     std::vector<RE::Actor *> maybeDown = followers;
@@ -789,7 +803,7 @@ bool ChooseAndBegin(double now, const std::vector<RE::Actor *> &followers)
             const NoHelp why = WhyNoHelp(helper, i, one.id, g_style.reach, one.first);
             // Too tired or too hurt to come: a glow on them, once (core/Glow.h).
             if (!able[h]->IsPlayerRef() && g_glows.ShouldGlow(one.id, helper.id, GlowFor(why), now))
-                FlashGlow(able[h], GlowFor(why));
+                FlashGlow(able[h], GlowFor(why), ToString(why));
             // Free to help, and sent to someone else who is down.
             const char *words = why == NoHelp::None ? "went to someone else" : ToString(why);
             std::string numbers;

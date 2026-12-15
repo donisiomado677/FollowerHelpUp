@@ -1,4 +1,7 @@
 #pragma once
+
+#include <string>
+
 // The player down instead of dead. Vanilla Skyrim has no such state: a
 // death-alternative mod puts the player down, each its own way, and stands
 // them up its own way (read 2026-12-12; D:\paratruper\knowledge\mods\player-bleedout-mods).
@@ -55,6 +58,11 @@ void HoldPlayerDownClock();
 [[nodiscard]] bool ShadowOfSkyrimHolds();
 // Its quest runs: the mod is switched on.
 [[nodiscard]] bool ShadowOfSkyrimRunning();
+// What its quest's state reads, for the log: empty when the mod is not
+// loaded. ShadowOfSkyrimRunning() asks CommonLib's IsRunning(), which says
+// yes for a stopped quest too; whether its quest is enabled whenever it
+// holds the player is to be seen in play before asking that instead.
+[[nodiscard]] std::string ShadowOfSkyrimQuestState();
 
 // Ask the source that has the player down to stand them up, with this share
 // of their maximum health. False when no source has them down. Game thread.

@@ -49,9 +49,10 @@ struct GlowShader
 [[nodiscard]] bool GlowOn();
 void SetGlowOn(bool on);
 
-// Plays the glow on `actor` for a moment, if the switch is on.
+// Plays the glow on `actor` for a moment, if the switch is on; `why` is
+// what the log says of it (green is both too tired and resting).
 // Game thread. Never on the player.
-void FlashGlow(RE::Actor *actor, Glow glow);
+void FlashGlow(RE::Actor *actor, Glow glow, const char *why = nullptr);
 
 // The gold of a help up on `actor` (the helper or the one they raise): kept
 // on while `on`, started again if it ended (a save ends it), and let fade

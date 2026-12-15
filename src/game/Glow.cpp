@@ -210,9 +210,9 @@ const char *Words(Glow glow)
     switch (glow)
     {
     case Glow::Tired:
-        return "green, too tired";
+        return "green";
     case Glow::Hurt:
-        return "red, too hurt";
+        return "red";
     case Glow::Lifting:
         return "gold, helping up";
     default:
@@ -232,7 +232,7 @@ void SetGlowOn(bool on)
     g_on.store(on);
 }
 
-void FlashGlow(RE::Actor *actor, Glow glow)
+void FlashGlow(RE::Actor *actor, Glow glow, const char *why)
 {
     if (!g_on.load() || !actor || actor->IsPlayerRef() || !actor->Is3DLoaded())
         return;
@@ -246,7 +246,7 @@ void FlashGlow(RE::Actor *actor, Glow glow)
         return;
     }
     actor->ApplyEffectShader(shader, kGlowSeconds);
-    log::info("glow: {} {} ({})", NameAndId(actor), Words(glow), chosen->name);
+    log::info("glow: {} {}{}{} ({})", NameAndId(actor), Words(glow), why ? ": " : "", why ? why : "", chosen->name);
 }
 
 // Every gold of ours on `actor`, found among the game's shader effects: the
