@@ -8,6 +8,8 @@
 // nothing, fight after fight. The log is to show whether the game's state
 // and the animation's part ways there.
 
+#include <string>
+
 namespace RE
 {
 class Actor;
@@ -30,5 +32,39 @@ void StepWatches();
 
 // A load: nothing is watched any more. Any thread.
 void ForgetWatches();
+
+// A diagnostic (stability-6, 2026-12-15): the combat AI of a helper on the
+// way to the fallen and by them, to find what turns their flee on (seen
+// 2026-12-13: Lydia "fleeing" at 67-77% health, moving away from the fallen
+// player) and to measure a combat style changed in Follower Tactics against
+// another. Lines start with "ai:"; the player's falls are counted in lines
+// that start with "tally:".
+
+// What is kept of one attempt for its summary.
+struct AiTrack
+{
+    int ticks{0};
+    int fleeTicks{0};
+    int walkTicks{0};
+    float minDistance{-1.0f};
+    float maxDistance{0.0f};
+    int mostOnHelper{0};
+    bool lastFleeing{false};
+};
+
+// One tick of an attempt: a line of the helper's AI state, and the counts.
+// Game thread.
+void TrackAi(AiTrack &track, RE::Actor *helper, RE::Actor *fallen, float distance, bool walking);
+
+// The attempt's counts, for its end line.
+std::string AiSummary(const AiTrack &track);
+
+// The player's fall, counted: called every tick with whether they are down;
+// `NotePlayerUpBy` says what stood them up, `NoteHelperSent` and
+// `NoteHelperReached` when a helper set out to them and got there. Game thread.
+void NotePlayerFall(bool down, bool dead, double now);
+void NotePlayerUpBy(const std::string &how);
+void NoteHelperSent();
+void NoteHelperReached(double now);
 
 } // namespace fhu::game

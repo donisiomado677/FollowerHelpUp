@@ -3,6 +3,7 @@
 #include "game/Log.h"
 #include "game/Party.h"
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <mutex>
@@ -84,7 +85,315 @@ void SayState(RE::Actor *actor, const std::string &tag)
               Variables(actor));
 }
 
+// --- The combat AI (stability-6) ---
+
+// Within this of someone counts as near them, for the enemy counts.
+constexpr float kNearEnemy = 600.0f;
+// How often every follower in a fight is looked at for a flee turning on or off.
+constexpr double kFleeLookEvery = 0.25;
+
+float Share(RE::Actor *actor, RE::ActorValue av)
+{
+    auto *owner = actor ? actor->AsActorValueOwner() : nullptr;
+    if (!owner)
+        return 0.0f;
+    const float current = owner->GetActorValue(av);
+    const float max = current - actor->GetActorValueModifier(RE::ACTOR_VALUE_MODIFIER::kDamage, av);
+    return max > 0.0f ? current / max * 100.0f : 0.0f;
+}
+
+const char *FileOf(const RE::TESForm *form)
+{
+    const RE::TESFile *file = form ? form->GetFile(0) : nullptr;
+    return file ? file->GetFilename().data() : "-";
+}
+
+bool Fleeing(RE::Actor *actor)
+{
+    const auto *combat = actor ? actor->GetActorRuntimeData().combatController : nullptr;
+    return combat && combat->state && combat->state->isFleeing;
+}
+
+struct Enemies
+{
+    int onActor{0};
+    int nearActor{0};
+    int nearFallen{0};
+};
+
+// Those in a fight with the party (their target is the player or one of the
+// party): how many have `actor` as their target, how many are near them, and
+// near the fallen.
+Enemies CountEnemies(RE::Actor *actor, RE::Actor *fallen)
+{
+    Enemies seen;
+    const auto *lists = RE::ProcessLists::GetSingleton();
+    if (!lists || !actor)
+        return seen;
+    for (const RE::ActorHandle &handle : lists->highActorHandles)
+    {
+        const auto other = handle.get();
+        RE::Actor *one = other.get();
+        if (!one || one == actor || one->IsPlayerRef() || one->IsDead() || InParty(one) || !one->IsInCombat())
+            continue;
+        const auto target = one->GetActorRuntimeData().currentCombatTarget.get();
+        if (!target || !(target->IsPlayerRef() || InParty(target.get())))
+            continue;
+        if (target.get() == actor)
+            ++seen.onActor;
+        if (one->GetPosition().GetDistance(actor->GetPosition()) <= kNearEnemy)
+            ++seen.nearActor;
+        if (fallen && one->GetPosition().GetDistance(fallen->GetPosition()) <= kNearEnemy)
+            ++seen.nearFallen;
+    }
+    return seen;
+}
+
+// The style the combat AI uses now, and whether it is the record's own or a
+// copy (Follower Tactics gives a follower a copy carrying the record's id).
+std::string StyleOf(RE::Actor *actor, const RE::CombatController *combat)
+{
+    const RE::TESCombatStyle *style = combat ? combat->combatStyle : nullptr;
+    if (!style)
+        return "style none";
+    const auto *base = actor->GetActorBase();
+    const RE::TESCombatStyle *own = base ? base->combatStyle : nullptr;
+    const char *whose = style == own ? "the record's"
+                        : style == RE::TESForm::LookupByID<RE::TESCombatStyle>(style->GetFormID()) ? "another record"
+                                                                                                   : "a copy";
+    const auto &g = style->generalData;
+    const auto &c = style->closeRangeData;
+    return fmt::format("style {:08X} ({}) offensive {:.2f} defensive {:.2f} avoid threat {:.2f} circle {:.2f} "
+                       "fallback {:.2f} flank {:.2f} melee {:.2f} magic {:.2f} ranged {:.2f}",
+                       style->GetFormID(), whose, g.offensiveMult, g.defensiveMult, g.avoidThreatChance, c.circleMult,
+                       c.fallbackMult, c.flankDistanceMult, g.meleeScoreMult, g.magicScoreMult, g.rangedScoreMult);
+}
+
+// Effects on them that make one flee, calm down or rage, and any that change
+// their Confidence or Aggression: a fear potion or spell, for one.
+std::string MindEffects(RE::Actor *actor)
+{
+    auto *target = actor ? actor->AsMagicTarget() : nullptr;
+    auto *list = target ? target->GetActiveEffectList() : nullptr;
+    if (!list)
+        return "unread";
+    std::string said;
+    using A = RE::EffectSetting::Archetype;
+    for (RE::ActiveEffect *active : *list)
+    {
+        const RE::EffectSetting *effect = active ? active->GetBaseObject() : nullptr;
+        if (!effect)
+            continue;
+        const A kind = effect->GetArchetype();
+        const bool mind = kind == A::kDemoralize || kind == A::kCalm || kind == A::kFrenzy || kind == A::kTurnUndead ||
+                          kind == A::kParalysis;
+        const bool value = effect->data.primaryAV == RE::ActorValue::kConfidence ||
+                           effect->data.primaryAV == RE::ActorValue::kAggression ||
+                           effect->data.secondaryAV == RE::ActorValue::kConfidence;
+        if (!mind && !value)
+            continue;
+        const auto caster = active->caster.get();
+        const char *name = effect->GetFullName();
+        said += fmt::format("{}{} ({:08X} {}, archetype {}, from {}, magnitude {:.0f}, {:.1f} s left{})",
+                            said.empty() ? "" : ", ", name && name[0] ? name : "unnamed", effect->GetFormID(),
+                            FileOf(effect), static_cast<int>(kind), caster ? NameAndId(caster.get()) : "nobody",
+                            active->magnitude, active->duration > 0.0f ? active->duration - active->elapsedSeconds : -1.0f,
+                            active->flags.any(RE::ActiveEffect::Flag::kInactive) ? ", inactive" : "");
+    }
+    return said.empty() ? "none" : said;
+}
+
+// One line of everything the combat AI shows of them.
+std::string AiLine(RE::Actor *actor, RE::Actor *fallen, const Enemies &enemies)
+{
+    const auto *combat = actor->GetActorRuntimeData().combatController;
+    const auto *state = combat ? combat->state : nullptr;
+    const auto *group = combat ? combat->combatGroup : nullptr;
+    auto *values = actor->AsActorValueOwner();
+    const auto target = actor->GetActorRuntimeData().currentCombatTarget.get();
+    const RE::TESPackage *package = actor->GetCurrentPackage();
+    return fmt::format(
+        "fleeing {}, confidence {:.0f} (own {:.0f}), aggression {:.0f}, flee data: confidence modifier {:.2f} threat "
+        "{:.2f} (names unverified); health {:.0f}%, stamina {:.0f}%, magicka {:.0f}%; in combat {}, target {}; "
+        "enemies on them {}, near them {}, near the fallen {}; group fleeing {} fighting {}; package {:08X} ({}); "
+        "{}; effects: {}",
+        state ? (state->isFleeing ? "true" : "false") : "unknown",
+        values ? values->GetActorValue(RE::ActorValue::kConfidence) : -1.0f,
+        values ? values->GetPermanentActorValue(RE::ActorValue::kConfidence) : -1.0f,
+        values ? values->GetActorValue(RE::ActorValue::kAggression) : -1.0f, state ? state->confidenceModifier : 0.0f,
+        state ? state->threatValue : 0.0f, Share(actor, RE::ActorValue::kHealth), Share(actor, RE::ActorValue::kStamina),
+        Share(actor, RE::ActorValue::kMagicka), actor->IsInCombat(), target ? NameAndId(target.get()) : "none",
+        enemies.onActor, enemies.nearActor, fallen ? std::to_string(enemies.nearFallen) : std::string{"-"},
+        group ? static_cast<int>(group->fleeCount) : -1, group ? static_cast<int>(group->fightCount) : -1,
+        package ? package->GetFormID() : 0u, FileOf(package), StyleOf(actor, combat), MindEffects(actor));
+}
+
+// Every follower in a fight: a flee turning on or off is said with the
+// whole line, and each one's time in the fight and fleeing is summed when
+// they leave it. Help up or not: what a style does in any fight.
+struct FightSeen
+{
+    std::uint32_t id{0};
+    bool fleeing{false};
+    double inFight{0.0};
+    double fled{0.0};
+    int flees{0};
+};
+std::vector<FightSeen> g_fights;
+double g_nextFleeLook{0.0};
+double g_lastFleeLook{0.0};
+
+void LookAtFights(double now)
+{
+    if (now < g_nextFleeLook)
+        return;
+    const double step = g_lastFleeLook > 0.0 ? (std::min)(now - g_lastFleeLook, 1.0) : 0.0;
+    g_lastFleeLook = now;
+    g_nextFleeLook = now + kFleeLookEvery;
+    for (RE::Actor *follower : PartyNearby())
+    {
+        const std::uint32_t id = follower->GetFormID();
+        auto seen = std::ranges::find(g_fights, id, &FightSeen::id);
+        if (!follower->IsInCombat())
+        {
+            if (seen != g_fights.end())
+            {
+                log::info("ai: {} out of the fight -- {:.1f} s in it, fled {:.1f} s ({:.0f}%), began fleeing {} time(s)",
+                          NameAndId(follower), seen->inFight, seen->fled,
+                          seen->inFight > 0.0 ? seen->fled / seen->inFight * 100.0 : 0.0, seen->flees);
+                g_fights.erase(seen);
+            }
+            continue;
+        }
+        if (seen == g_fights.end())
+        {
+            seen = g_fights.insert(g_fights.end(), {id});
+            const auto *combat = follower->GetActorRuntimeData().combatController;
+            log::info("ai: {} in a fight -- {}", NameAndId(follower), StyleOf(follower, combat));
+        }
+        const bool fleeing = Fleeing(follower);
+        seen->inFight += step;
+        if (seen->fleeing)
+            seen->fled += step;
+        if (fleeing != seen->fleeing)
+        {
+            if (fleeing)
+                ++seen->flees;
+            log::info("ai: {} {} fleeing -- {}", NameAndId(follower), fleeing ? "BEGAN" : "stopped",
+                      AiLine(follower, nullptr, CountEnemies(follower, nullptr)));
+            seen->fleeing = fleeing;
+        }
+    }
+}
+
+// The player's falls, counted over the session.
+struct FallTally
+{
+    int falls{0};
+    int byHelper{0};
+    int byHeal{0};
+    int byWin{0};
+    int died{0};
+    int other{0};
+    int lost{0};
+    // The fall now, if any.
+    bool open{false};
+    double since{0.0};
+    int sent{0};
+    double reached{-1.0};
+    std::string upBy;
+};
+FallTally g_tally;
+
+void CloseFall(const std::string &outcome, int &counter, double now)
+{
+    ++counter;
+    log::info("tally: player fall {} -- {} after {:.1f} s down; helpers set out {}, first by them {}; so far {} fall(s): "
+              "a helper {}, a heal {}, a fight won {}, died {}, other {}, cut by a load {}",
+              g_tally.falls, outcome, now - g_tally.since, g_tally.sent,
+              g_tally.reached >= 0.0 ? fmt::format("after {:.1f} s", g_tally.reached - g_tally.since) : "never",
+              g_tally.falls, g_tally.byHelper, g_tally.byHeal, g_tally.byWin, g_tally.died, g_tally.other,
+              g_tally.lost);
+    g_tally.open = false;
+}
+
 } // namespace
+
+void TrackAi(AiTrack &track, RE::Actor *helper, RE::Actor *fallen, float distance, bool walking)
+{
+    if (!helper || helper->IsPlayerRef())
+        return;
+    const Enemies enemies = CountEnemies(helper, fallen);
+    const bool fleeing = Fleeing(helper);
+    ++track.ticks;
+    if (fleeing)
+        ++track.fleeTicks;
+    if (walking)
+        ++track.walkTicks;
+    track.minDistance = track.minDistance < 0.0f ? distance : (std::min)(track.minDistance, distance);
+    track.maxDistance = (std::max)(track.maxDistance, distance);
+    track.mostOnHelper = (std::max)(track.mostOnHelper, enemies.onActor);
+    log::info("ai: {} -> {} {} {:.0f} away{} -- {}", NameAndId(helper), NameAndId(fallen),
+              walking ? "on the way," : "by them,", distance,
+              fleeing != track.lastFleeing ? (fleeing ? " [FLEE ON]" : " [flee off]") : "",
+              AiLine(helper, fallen, enemies));
+    track.lastFleeing = fleeing;
+}
+
+std::string AiSummary(const AiTrack &track)
+{
+    if (track.ticks == 0)
+        return {};
+    return fmt::format("; ai over {} tick(s): fleeing {}, on the way {}, distance {:.0f} to {:.0f}, most enemies on "
+                       "the helper {}",
+                       track.ticks, track.fleeTicks, track.walkTicks, track.minDistance, track.maxDistance,
+                       track.mostOnHelper);
+}
+
+void NotePlayerFall(bool down, bool dead, double now)
+{
+    if (down && !g_tally.open)
+    {
+        ++g_tally.falls;
+        g_tally.sent = 0;
+        g_tally.reached = -1.0;
+        g_tally.upBy.clear();
+        g_tally.open = true;
+        g_tally.since = now;
+        log::info("tally: player fall {} begins", g_tally.falls);
+        return;
+    }
+    if (!g_tally.open || down)
+        return;
+    if (dead)
+        CloseFall("DIED", g_tally.died, now);
+    else if (g_tally.upBy.starts_with("a helper"))
+        CloseFall("up by " + g_tally.upBy, g_tally.byHelper, now);
+    else if (g_tally.upBy.starts_with("a heal"))
+        CloseFall("up by " + g_tally.upBy, g_tally.byHeal, now);
+    else if (g_tally.upBy.starts_with("the fight won"))
+        CloseFall("up by " + g_tally.upBy, g_tally.byWin, now);
+    else
+        CloseFall("up some other way (a defeat mod, the engine, the console)", g_tally.other, now);
+}
+
+void NotePlayerUpBy(const std::string &how)
+{
+    if (g_tally.open && g_tally.upBy.empty())
+        g_tally.upBy = how;
+}
+
+void NoteHelperSent()
+{
+    if (g_tally.open)
+        ++g_tally.sent;
+}
+
+void NoteHelperReached(double now)
+{
+    if (g_tally.open && g_tally.reached < 0.0)
+        g_tally.reached = now;
+}
 
 void WatchAfterStand(RE::Actor *actor, const char *why)
 {
@@ -112,6 +421,7 @@ void StepWatches()
             SayState(follower, "asked from the menu");
     }
     const double now = SteadySeconds();
+    LookAtFights(now);
     std::vector<std::pair<RE::ActorHandle, std::string>> due;
     {
         std::scoped_lock guard{g_lock};
@@ -135,6 +445,15 @@ void ForgetWatches()
     std::scoped_lock guard{g_lock};
     g_watched.clear();
     g_dumpAsked = false;
+    g_fights.clear();
+    g_nextFleeLook = g_lastFleeLook = 0.0;
+    if (g_tally.open)
+    {
+        ++g_tally.lost;
+        g_tally.open = false;
+        log::info("tally: player fall {} cut by a load (a death's reload, or a save loaded while down)",
+                  g_tally.falls);
+    }
 }
 
 } // namespace fhu::game
