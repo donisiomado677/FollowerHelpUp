@@ -945,6 +945,14 @@ void EndAllHelpUps(const char *why)
 
 void ApplyBalance()
 {
+    // "Once a fight" switched off: those already raised in this fight may
+    // be helped up again at once, not only from the next fight on. Nothing
+    // of a help up under way rests on this list, so it waits for no one.
+    if (!CurrentSettings().oncePerFight && !g_raised.empty())
+    {
+        log::info("balance: once a fight is off -- {} raised this fight may be helped up again", g_raised.size());
+        g_raised.clear();
+    }
     if (g_attempts.empty())
         TakeBalance();
     else if (!g_balancePending)
