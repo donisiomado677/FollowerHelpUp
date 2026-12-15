@@ -60,8 +60,9 @@ void LoadSettings()
     }
     for (const std::string &note : notes)
         log::warn("settings: {}", note);
-    log::info("settings: the mod is {}, log level {}, default run distance {:.0f}",
-              fresh.enabled ? "on" : "OFF (Enabled = false)", fresh.logLevel, fresh.defaultRunDistance);
+    log::info("settings: the mod is {}, log level {}, default run distance {:.0f}, probe RunOrder {}",
+              fresh.enabled ? "on" : "OFF (Enabled = false)", fresh.logLevel, fresh.defaultRunDistance,
+              fresh.runOrder);
 
     g_settings = std::move(fresh);
     log::SetLevel(LevelOf(g_settings.logLevel));

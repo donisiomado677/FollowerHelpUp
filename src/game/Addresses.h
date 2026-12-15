@@ -33,4 +33,11 @@ inline constexpr REL::RelocationID kCombatAreaReferenceCtor{0, 44462};
 // executable by us.
 inline constexpr std::size_t kPlayerUpdateSlot = 0xAD;
 
+// TESPackage::CreatePackage(type): a new package with the data object its
+// type needs. The ids are CommonLibSSE-NG's (TESPackage.h); its declaration
+// takes PACKAGE_PROCEDURE_TYPE, whose kPackage is 46, where the engine takes
+// the record's PKDT type, kPackage 18 (Follower Tactics' notes: given 46 the
+// package comes back with no data). RunOrder.cpp calls it with 18.
+inline constexpr REL::RelocationID kCreatePackage{28732, 29496};
+
 } // namespace fhu::game::addr

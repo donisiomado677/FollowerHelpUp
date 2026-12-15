@@ -142,6 +142,7 @@ if(FHU_PLUGIN)
             src/game/State.cpp
             src/game/PlayerHeal.cpp
             src/game/Tick.cpp
+            src/game/RunOrder.cpp
             src/game/Watch.cpp
     )
     fhu_own_target(FollowerHelpUp)

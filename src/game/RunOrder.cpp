@@ -1,0 +1,341 @@
+#include "game/RunOrder.h"
+
+#include "game/Addresses.h"
+#include "game/Log.h"
+#include "game/Party.h"
+
+#include <algorithm>
+#include <cstring>
+#include <string>
+#include <vector>
+
+namespace fhu::game
+{
+namespace
+{
+
+// Skyrim.esm's DefaultFollowPlayerRun: Follow template (00019B2C), target
+// the player (a single reference, 00000014), radii 128 and 512, Run. Read
+// from the file 2026-12-15.
+constexpr RE::FormID kSourcePackage = 0x0004B040;
+constexpr RE::FormID kFollowTemplate = 0x00019B2C;
+constexpr float kSourceNear = 128.0f;
+constexpr float kSourceFar = 512.0f;
+// Ours: close enough that where the follow stops is inside the reach (200).
+constexpr float kNear = 64.0f;
+constexpr float kFar = 128.0f;
+
+// Our packages' ids: a range of our own, high above where a save's created
+// objects begin (FF000800) and below Follower Tactics' (FF3F0800 up).
+constexpr RE::FormID kFirstId = 0xFF3E0800;
+constexpr RE::FormID kLastId = 0xFF3E0FFF;
+
+// One package per helper, made the first time they are ordered and kept for
+// the session; its condition's parameter is the helper while the order
+// stands and null otherwise.
+struct Made
+{
+    std::uint32_t helperId{0};
+    RE::TESPackage *package{nullptr};
+    RE::TESConditionItem *condition{nullptr};
+};
+std::vector<Made> g_made;
+
+struct Standing
+{
+    std::uint32_t helperId{0};
+    RE::ActorHandle helper;
+    RE::TESPackage *package{nullptr};
+};
+std::vector<Standing> g_standing;
+
+// Helpers no order is given to this session, each said once: the package
+// could not be made for them, or they have no alias array to put it in.
+std::vector<std::uint32_t> g_refused;
+
+RE::TESPackage *CreatePackage()
+{
+    using func_t = RE::TESPackage *(*)(RE::PACKAGE_TYPE);
+    static REL::Relocation<func_t> func{addr::kCreatePackage};
+    return func(RE::PACKAGE_TYPE::kPackage);
+}
+
+// A free id of our range, checked against the forms in memory and against
+// what the loaded save holds, and the form moved onto it.
+bool GiveOurId(RE::TESForm *form)
+{
+    static RE::FormID next = kFirstId;
+    auto *save = RE::BGSSaveLoadGame::GetSingleton();
+    while (next <= kLastId && (RE::TESForm::LookupByID(next) || (save && save->IsFormIDInUse(next))))
+        ++next;
+    if (next > kLastId)
+        return false;
+    const RE::FormID id = next++;
+    form->SetFormID(id, false);
+    return form->GetFormID() == id && RE::TESForm::LookupByID(id) == form;
+}
+
+// The input `index` of a copied package, as its data object.
+std::byte *Input(RE::TESCustomPackageData *data, std::uint16_t index)
+{
+    if (!data || !data->data.data || index >= data->data.dataSize)
+        return nullptr;
+    return reinterpret_cast<std::byte *>(data->data.data[index]);
+}
+
+float *FloatOf(std::byte *input)
+{
+    return input ? reinterpret_cast<float *>(input + 0x10) : nullptr;
+}
+
+// The package for `helper`, made now if they have none.
+Made *PackageFor(RE::Actor *helper)
+{
+    const std::uint32_t id = helper->GetFormID();
+    if (const auto found = std::ranges::find(g_made, id, &Made::helperId); found != g_made.end())
+        return &*found;
+
+    auto *source = RE::TESForm::LookupByID<RE::TESPackage>(kSourcePackage);
+    auto *sourceData = source ? skyrim_cast<RE::TESCustomPackageData *>(source->data) : nullptr;
+    if (!sourceData || !sourceData->templateParent || sourceData->templateParent->GetFormID() != kFollowTemplate)
+    {
+        log::warn("order: Skyrim.esm's DefaultFollowPlayerRun ({:08X}) is not the package it should be -- no order",
+                  kSourcePackage);
+        return nullptr;
+    }
+    RE::TESPackage *package = CreatePackage();
+    auto *data = package ? skyrim_cast<RE::TESCustomPackageData *>(package->data) : nullptr;
+    if (!data)
+    {
+        log::warn("order: the engine made no package (or one without data) -- no order");
+        return nullptr;
+    }
+    // The engine's own copy: the inputs made anew and given the source's
+    // values, the template link, its name map, the procedure tree.
+    package->data->Copy(source->data, package);
+    if (data->data.dataSize != sourceData->data.dataSize || data->templateParent != sourceData->templateParent ||
+        !data->nameMap)
+    {
+        log::warn("order: the copy of {:08X} is incomplete ({} of {} inputs, template {}, name map {}) -- no order",
+                  kSourcePackage, data->data.dataSize, sourceData->data.dataSize,
+                  data->templateParent == sourceData->templateParent ? "same" : "OTHER",
+                  data->nameMap ? "present" : "ABSENT");
+        return nullptr;
+    }
+
+    // The source's own flags (its preferred speed, Run; weapons drawn; no
+    // combat alert), and the one that matters: the combat AI cannot take
+    // the helper back for the fight while the package passes.
+    package->packData.packFlags = source->packData.packFlags;
+    package->packData.packFlags.set(RE::PACKAGE_DATA::GeneralFlag::kIgnoreCombat);
+    package->packData.interruptOverrideType = static_cast<RE::PACK_INTERRUPT_TARGET>(0);
+    package->packData.maxSpeed = RE::PACKAGE_DATA::PreferredSpeed::kRun;
+    package->packData.foBehaviorFlags = RE::PACKAGE_DATA::InterruptFlag::kNone;
+    package->packData.packageSpecificFlags = 0;
+    package->combatStyle = nullptr;
+    package->ownerQuest = nullptr;
+
+    // The follow radii: inputs 1 and 2 of the source, in the file's order
+    // (target, two floats, three bools). Taken only when both read as the
+    // file's numbers, then written and read back.
+    constexpr std::uint16_t nearAt = 1, farAt = 2;
+    float *nearValue = data->data.dataSize > farAt ? FloatOf(Input(data, nearAt)) : nullptr;
+    float *farValue = data->data.dataSize > farAt ? FloatOf(Input(data, farAt)) : nullptr;
+    if (!nearValue || !farValue || *nearValue != kSourceNear || *farValue != kSourceFar)
+    {
+        log::warn("order: inputs 1 and 2 of the copy are not the follow radii {:.0f} and {:.0f} -- no order",
+                  kSourceNear, kSourceFar);
+        return nullptr;
+    }
+    *nearValue = kNear;
+    *farValue = kFar;
+    const float nearNow = *nearValue;
+    const float farNow = *farValue;
+    // The target input's payload, for the log only: the word 0x10 into it,
+    // not followed.
+    std::string target = "unread";
+    if (std::byte *first = Input(data, 0))
+    {
+        std::uint64_t raw = 0;
+        std::memcpy(&raw, first + 0x10, sizeof(raw));
+        target = fmt::format("{:016X}", raw);
+    }
+
+    // GetIsReference(<the helper>) == 1 on the one running it: a pointer
+    // compare in the engine, false for everyone while the parameter is null.
+    auto *condition = new RE::TESConditionItem();
+    condition->next = nullptr;
+    condition->data.functionData.function = RE::FUNCTION_DATA::FunctionID::kGetIsReference;
+    condition->data.functionData.params[0] = nullptr;
+    condition->data.functionData.params[1] = nullptr;
+    condition->data.comparisonValue.f = 1.0f;
+    condition->data.flags.opCode = RE::CONDITION_ITEM_DATA::OpCode::kEqualTo;
+    condition->data.object = RE::CONDITIONITEMOBJECT::kSelf;
+    package->packConditions.head = condition;
+
+    if (!GiveOurId(package))
+    {
+        log::warn("order: no free id for the package -- no order");
+        return nullptr;
+    }
+    log::info("order: package {:08X} made for {} -- copy of {:08X}, {} inputs, radii {:.0f}/{:.0f} (inputs {}, {}), "
+              "target {}, flags {:08X}",
+              package->GetFormID(), NameAndId(helper), kSourcePackage, data->data.dataSize, nearNow, farNow, nearAt,
+              farAt, target, package->packData.packFlags.underlying());
+    g_made.push_back({id, package, condition});
+    return &g_made.back();
+}
+
+// The array the engine walks first for them: the one holding the package
+// they run now, or else the fullest.
+RE::BSTArray<RE::TESPackage *> *FrontArray(RE::Actor *actor, std::string &said)
+{
+    auto *extra = actor->extraList.GetByType<RE::ExtraAliasInstanceArray>();
+    if (!extra)
+    {
+        said = "no alias";
+        return nullptr;
+    }
+    const RE::TESPackage *running = actor->GetCurrentPackage();
+    RE::BSTArray<RE::TESPackage *> *fullest = nullptr;
+    std::string fullestName;
+    for (const RE::BGSRefAliasInstanceData *instance : extra->aliases)
+    {
+        if (!instance || !instance->instancedPackages)
+            continue;
+        auto *packages = const_cast<RE::BSTArray<RE::TESPackage *> *>(instance->instancedPackages);
+        const std::string name = fmt::format("{:08X} alias {}", instance->quest ? instance->quest->GetFormID() : 0u,
+                                             instance->alias ? instance->alias->aliasID : 0u);
+        if (running && std::ranges::find(*packages, running) != packages->end())
+        {
+            said = name + ", holds the running package";
+            return packages;
+        }
+        if (!fullest || packages->size() > fullest->size())
+        {
+            fullest = packages;
+            fullestName = name;
+        }
+    }
+    said = fullest ? fullestName + ", the fullest" : "no package array";
+    return fullest;
+}
+
+// Out of every array of theirs, wherever it went.
+int TakeOut(RE::Actor *actor, const RE::TESPackage *package)
+{
+    auto *extra = actor ? actor->extraList.GetByType<RE::ExtraAliasInstanceArray>() : nullptr;
+    if (!extra)
+        return 0;
+    int taken = 0;
+    for (const RE::BGSRefAliasInstanceData *instance : extra->aliases)
+    {
+        if (!instance || !instance->instancedPackages)
+            continue;
+        auto *packages = const_cast<RE::BSTArray<RE::TESPackage *> *>(instance->instancedPackages);
+        for (auto it = packages->begin(); it != packages->end();)
+            if (*it == package)
+            {
+                it = packages->erase(it);
+                ++taken;
+            }
+            else
+                ++it;
+    }
+    return taken;
+}
+
+std::string RunningOf(RE::Actor *actor)
+{
+    const RE::TESPackage *running = actor ? actor->GetCurrentPackage() : nullptr;
+    return running ? fmt::format("{:08X}", running->GetFormID()) : std::string{"none"};
+}
+
+void End(Standing &standing, const char *why)
+{
+    const auto helper = standing.helper.get();
+    const auto made = std::ranges::find(g_made, standing.helperId, &Made::helperId);
+    if (made != g_made.end() && made->condition)
+        made->condition->data.functionData.params[0] = nullptr;
+    const int taken = TakeOut(helper.get(), standing.package);
+    if (helper)
+        helper->EvaluatePackage(true, false);
+    log::info("order: {} let go ({}) -- taken out of {} array(s), now running {}",
+              helper ? NameAndId(helper.get()) : fmt::format("{:08X}", standing.helperId), why, taken,
+              RunningOf(helper.get()));
+}
+
+} // namespace
+
+bool OrderRunToPlayer(RE::Actor *helper)
+{
+    if (!helper || helper->IsPlayerRef())
+        return false;
+    if (UnderRunOrder(helper))
+        return true;
+    if (std::ranges::find(g_refused, helper->GetFormID()) != g_refused.end())
+        return false;
+    Made *made = PackageFor(helper);
+    if (!made)
+    {
+        g_refused.push_back(helper->GetFormID());
+        return false;
+    }
+    std::string where;
+    RE::BSTArray<RE::TESPackage *> *packages = FrontArray(helper, where);
+    if (!packages)
+    {
+        log::info("order: {} has no alias package array ({}) -- no order", NameAndId(helper), where);
+        g_refused.push_back(helper->GetFormID());
+        return false;
+    }
+    const std::string before = RunningOf(helper);
+    made->condition->data.functionData.params[0] = helper;
+    TakeOut(helper, made->package);
+    packages->insert(packages->begin(), made->package);
+    helper->EvaluatePackage(true, false);
+    g_standing.push_back({made->helperId, helper->GetHandle(), made->package});
+    log::info("order: {} runs to the player -- package {:08X} first in {} ({} entries); running {} before, {} now",
+              NameAndId(helper), made->package->GetFormID(), where, packages->size(), before, RunningOf(helper));
+    return true;
+}
+
+bool UnderRunOrder(const RE::Actor *helper)
+{
+    return helper && std::ranges::any_of(g_standing, [id = helper->GetFormID()](const Standing &s) {
+               return s.helperId == id;
+           });
+}
+
+bool InFight(RE::Actor *actor)
+{
+    return actor && (actor->IsInCombat() || UnderRunOrder(actor));
+}
+
+void EndRunOrder(std::uint32_t helperId, const char *why)
+{
+    const auto found = std::ranges::find(g_standing, helperId, &Standing::helperId);
+    if (found == g_standing.end())
+        return;
+    End(*found, why);
+    g_standing.erase(found);
+}
+
+void EndAllRunOrders(const char *why)
+{
+    for (Standing &standing : g_standing)
+        End(standing, why);
+    g_standing.clear();
+}
+
+std::size_t RunOrderCount()
+{
+    return g_standing.size();
+}
+
+std::uint32_t RunOrderHelperAt(std::size_t index)
+{
+    return index < g_standing.size() ? g_standing[index].helperId : 0;
+}
+
+} // namespace fhu::game

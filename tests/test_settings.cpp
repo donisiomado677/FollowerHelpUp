@@ -291,3 +291,16 @@ TEST_CASE("settings: copying the balance takes all of [Balance] and nothing else
     expected.defaultRunDistance = 512.0f;
     REQUIRE(to == expected);
 }
+
+TEST_CASE("settings: the probe's run order is read from [Probe] -- 0, 1 or 2, anything else noted")
+{
+    std::vector<std::string> notes;
+    REQUIRE(ParseSettings("", notes).runOrder == 1);
+    REQUIRE(ParseSettings("[Probe]\nRunOrder = 0\n", notes).runOrder == 0);
+    REQUIRE(ParseSettings("[Probe]\nRunOrder = 2\n", notes).runOrder == 2);
+    REQUIRE(notes.empty());
+    REQUIRE(ParseSettings("[Probe]\nRunOrder = 3\n", notes).runOrder == 1);
+    REQUIRE(ParseSettings("[Probe]\nRunOrder = 0.5\n", notes).runOrder == 1);
+    REQUIRE(notes.size() == 2);
+    REQUIRE(AnyNoteNames(notes, "RunOrder"));
+}

@@ -17,6 +17,7 @@
 #include "game/State.h"
 #include "game/PlayTime.h"
 #include "game/PlayerHeal.h"
+#include "game/RunOrder.h"
 #include "game/Watch.h"
 
 #include <algorithm>
@@ -501,6 +502,50 @@ void EndAlongside(Attempt &attempt, double now)
     Report(attempt, helper.get(), target.get(), HelpUpEnd::AlreadyUp, now, Paid{});
 }
 
+// [Probe] RunOrder (game/RunOrder.h): a helper has been stuck on the way to
+// the fallen player this fall.
+bool g_playerRunStalled = false;
+
+// Whether a run to the fallen player is ordered now.
+bool WantsRunOrder()
+{
+    const int mode = CurrentSettings().runOrder;
+    return mode == 2 || (mode == 1 && g_playerRunStalled);
+}
+
+// An order stands while the player is down and the helper is on their way
+// to them, or resting after a run given up; it ends when they are by the
+// player (the hold is the helper's own), help someone else, fall, or leave.
+void SweepRunOrders(RE::PlayerCharacter *player)
+{
+    const bool playerDown = player && BleedingOut(player);
+    if (!playerDown)
+        g_playerRunStalled = false;
+    for (std::size_t i = RunOrderCount(); i-- > 0;)
+    {
+        const std::uint32_t id = RunOrderHelperAt(i);
+        RE::Actor *helper = RE::TESForm::LookupByID<RE::Actor>(id);
+        const char *why = nullptr;
+        if (!playerDown)
+            why = player && player->IsDead() ? "the player died" : "the player is up";
+        else if (!helper || !helper->Is3DLoaded() || !InParty(helper))
+            why = "gone from the party";
+        else if (Down(helper))
+            why = "down themself";
+        else
+            for (const Attempt &a : g_attempts)
+                if (a.helperId == id && !a.over)
+                {
+                    if (a.targetId != player->GetFormID())
+                        why = "helping someone else";
+                    else if (!a.state.walking)
+                        why = "by the player";
+                }
+        if (why)
+            EndRunOrder(id, why);
+    }
+}
+
 // One step of one attempt: true when it is over. Every way out of it lets
 // the helper's area go.
 bool Step(Attempt &attempt, double now)
@@ -513,7 +558,7 @@ bool Step(Attempt &attempt, double now)
     HelpUpSeen seen;
     // Dismissed on the way counts as gone: they are nobody's helper now.
     seen.helperAble = helper && !Down(helper) && helper->Is3DLoaded() && (InParty(helper) || (helper->IsPlayerRef() && PlayerInControl()));
-    seen.helperInCombat = helper && (helper->IsInCombat() || helper->IsPlayerRef());
+    seen.helperInCombat = helper && (InFight(helper) || helper->IsPlayerRef());
     seen.helperKnocked = Knocked(helper);
     seen.helperLeavesWhenAway = helper && helper->IsPlayerRef();
     seen.targetPresent = target && !target->IsDead() && target->Is3DLoaded();
@@ -567,11 +612,22 @@ bool Step(Attempt &attempt, double now)
         // Kept aimed: put back if anything turned it off.
         if (helper && target)
             DrawInCombat(helper, target, kHoldRadius);
+        if (attempt.state.walking && helper && target && target->IsPlayerRef() && WantsRunOrder())
+            OrderRunToPlayer(helper);
         PresentHelpUpProgress(attempt, now);
         return false;
     }
     if (helper)
         ReleaseDraw(helper);
+    // Stuck on the way to the fallen player: from now on this fall, the run
+    // to them is an order (game/RunOrder.h). Given at once, so the rest that
+    // follows a run given up is spent on the way.
+    if (end == HelpUpEnd::Unreached && helper && target && target->IsPlayerRef())
+    {
+        g_playerRunStalled = true;
+        if (WantsRunOrder())
+            OrderRunToPlayer(helper);
+    }
     // Let go too hurt to go on: red, once.
     if (const Glow glow = GlowFor(end); glow != Glow::None && helper && !helper->IsPlayerRef() &&
                                         g_glows.ShouldGlow(attempt.targetId, attempt.helperId, glow, now))
@@ -649,7 +705,10 @@ void Begin(RE::Actor *helper, RE::Actor *target, float distance, double now)
     if (!attempt.state.walking)
         attempt.lastHealth = ReadStat(helper, RE::ActorValue::kHealth).current;
 
-    const bool held = DrawInCombat(helper, target, kHoldRadius);
+    if (attempt.state.walking && target->IsPlayerRef() && WantsRunOrder())
+        OrderRunToPlayer(helper);
+    // An order is a way over of its own, area or not.
+    const bool held = DrawInCombat(helper, target, kHoldRadius) || UnderRunOrder(helper);
     if (attempt.state.walking && !held)
     {
         log::debug("help: {} cannot be drawn to {} ({:.0f} away) -- not begun", NameAndId(helper), NameAndId(target),
@@ -774,7 +833,7 @@ bool ChooseAndBegin(double now, const std::vector<RE::Actor *> &followers)
         const Stat stamina = ReadStat(actor, RE::ActorValue::kStamina);
         HelperSeen seen;
         seen.id = id;
-        seen.inCombat = actor->IsInCombat();
+        seen.inCombat = InFight(actor);
         seen.busy = IsHelpingUp(id);
         seen.resting = Resting(id, now);
         seen.stamina = stamina.current;
@@ -863,7 +922,7 @@ bool TickHelpUps(double now, const std::vector<RE::Actor *> &followers)
     // too, and their raise was forgotten mid-fight (seen 2026-12-12).
     auto *player = RE::PlayerCharacter::GetSingleton();
     const bool partyFighting = (player && player->IsInCombat()) ||
-                               std::ranges::any_of(followers, [](RE::Actor *a) { return a && a->IsInCombat(); });
+                               std::ranges::any_of(followers, [](RE::Actor *a) { return InFight(a); });
     std::erase_if(g_raised, [now, partyFighting](Raised &r) {
         auto *actor = RE::TESForm::LookupByID<RE::Actor>(r.targetId);
         if (!actor || actor->IsDead())
@@ -932,7 +991,7 @@ bool TickHelpUps(double now, const std::vector<RE::Actor *> &followers)
             std::ranges::any_of(followers, [](RE::Actor *a) { return a && a->Is3DLoaded() && BleedingOut(a); });
         const bool anyFighting = std::ranges::any_of(followers, [player](RE::Actor *a) {
             return a && a->Is3DLoaded() && !Down(a) &&
-                   (a->IsInCombat() || IsNearPlayer(player->GetPosition().GetDistance(a->GetPosition())));
+                   (InFight(a) || IsNearPlayer(player->GetPosition().GetDistance(a->GetPosition())));
         });
         look.partyDown = anyBleeding && !anyFighting;
         look.threshold = ThresholdOf(player);
@@ -951,6 +1010,7 @@ bool TickHelpUps(double now, const std::vector<RE::Actor *> &followers)
                           paid.health, ReadStat(player, RE::ActorValue::kHealth).current, paid.threshold);
         }
     }
+    SweepRunOrders(player);
     if (player)
         NotePlayerFall(BleedingOut(player), player->IsDead(), now);
     return anyoneDown || !g_attempts.empty() || !g_rests.empty() || !g_raised.empty();
@@ -1018,6 +1078,7 @@ void ResetHelpUps()
     g_unhelped.clear();
     g_downSince.clear();
     g_glows.Clear();
+    g_playerRunStalled = false;
 }
 
 } // namespace fhu::game

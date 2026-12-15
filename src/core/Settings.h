@@ -52,6 +52,12 @@ struct Settings
     // before they die after all (core/OwnFall.h).
     double fallWaitSeconds{20.0};
 
+    // [Probe] -- a test of stability-7 (game/RunOrder.h): whether a helper
+    // on the way to the fallen player is ordered there by a package the
+    // combat AI cannot overrule. 0 never, 1 once a helper has stalled on the
+    // way this fall, 2 on every run to the player.
+    int runOrder{1};
+
     friend bool operator==(const Settings &, const Settings &) = default;
 };
 

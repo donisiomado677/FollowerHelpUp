@@ -83,6 +83,16 @@ namespace
     return true;
 }
 
+// One of a few whole numbers, `least` to `most`.
+[[nodiscard]] bool Choice(int &into, std::string_view value, int least, int most, std::string &why)
+{
+    const auto number = ReadNumber(value);
+    if (!number || *number != static_cast<int>(*number) || *number < least || *number > most)
+        return why = std::format("expected a whole number from {} to {}", least, most), false;
+    into = static_cast<int>(*number);
+    return true;
+}
+
 // A number of the balance: one outside its range is brought to the nearest
 // end of it and said so, and still counts as read.
 template <class T>
@@ -168,6 +178,11 @@ constexpr Entry kEntries[] = {
          return Held(s.fallWaitSeconds, v, 5.0, 60.0, why, n, "FallWaitSeconds");
      },
      [](const Settings &s) { return Said(s.fallWaitSeconds); }},
+
+    {"Probe", "RunOrder",
+     [](Settings &s, std::string_view v, std::string &why, std::vector<std::string> &) {
+         return Choice(s.runOrder, v, 0, 2, why);
+     }},
 };
 
 // The section's name as the table spells it, or nothing for one it does not
