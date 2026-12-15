@@ -55,7 +55,8 @@ struct Settings
     // [Probe] -- a test of stability-7 (game/RunOrder.h): whether a helper
     // on the way to the fallen player is ordered there by a package the
     // combat AI cannot overrule. 0 never, 1 once a helper has stalled on the
-    // way this fall, 2 on every run to the player.
+    // way this fall, 2 on every run to the player, 3 as 1 and the helper's
+    // combat is ended whenever they are in it under the order.
     int runOrder{1};
 
     friend bool operator==(const Settings &, const Settings &) = default;

@@ -3,6 +3,7 @@
 #include "game/Addresses.h"
 #include "game/Log.h"
 #include "game/Party.h"
+#include "game/Settings.h"
 
 #include <algorithm>
 #include <cstring>
@@ -46,6 +47,7 @@ struct Standing
     std::uint32_t helperId{0};
     RE::ActorHandle helper;
     RE::TESPackage *package{nullptr};
+    int combatStops{0}; // RunOrder 3: times taken out of combat under it
 };
 std::vector<Standing> g_standing;
 
@@ -86,6 +88,66 @@ std::byte *Input(RE::TESCustomPackageData *data, std::uint16_t index)
 float *FloatOf(std::byte *input)
 {
     return input ? reinterpret_cast<float *>(input + 0x10) : nullptr;
+}
+
+// What a reference-like word stands for, by comparing it with the player:
+// as a form pointer, as a handle, as a form id. Nothing is followed.
+std::string WordSays(std::uint64_t word)
+{
+    auto *player = RE::PlayerCharacter::GetSingleton();
+    if (!player)
+        return "?";
+    const auto low = static_cast<std::uint32_t>(word);
+    if (word == reinterpret_cast<std::uint64_t>(player))
+        return "the player (pointer)";
+    if (low != 0 && low == player->GetHandle().native_handle())
+        return "the player (handle)";
+    if (word == 0x14)
+        return "the player (form id)";
+    if (low != 0)
+        if (const auto ref = RE::TESObjectREFR::LookupByHandle(low))
+            return fmt::format("handle of {:08X}", ref->GetFormID());
+    return "not the player";
+}
+
+// Every input of a package, for the log: its name in the template's map,
+// the engine's type name, and its value -- a float as a number, a single
+// reference's target as the type and what its word stands for.
+std::string Inputs(RE::TESCustomPackageData *data)
+{
+    std::string said;
+    for (std::uint16_t i = 0; data && data->data.data && i < data->data.dataSize; ++i)
+    {
+        auto *input = data->data.data[i];
+        if (!input)
+            continue;
+        const std::int8_t uid = data->data.uids ? data->data.uids[i] : -1;
+        std::string name = "?";
+        if (data->nameMap)
+            for (const auto &entry : data->nameMap->nameMap)
+                if (entry.uid == uid)
+                    name = entry.name.c_str();
+        const std::string type = input->GetTypeName().c_str();
+        std::string value;
+        auto *bytes = reinterpret_cast<std::byte *>(input);
+        if (type == "Float")
+            value = fmt::format("{:.0f}", *reinterpret_cast<float *>(bytes + 0x10));
+        else if (type == "SingleRef" || type == "TargetSelector")
+        {
+            if (auto *target = *reinterpret_cast<RE::PackageTarget **>(bytes + 0x10))
+            {
+                std::uint64_t word = 0;
+                std::memcpy(&word, reinterpret_cast<std::byte *>(target) + 0x08, sizeof(word));
+                value = fmt::format("target type {}, word {:016X} = {}, value {}", static_cast<int>(target->targType),
+                                    word, WordSays(word), target->value);
+            }
+            else
+                value = "no target";
+        }
+        said += fmt::format("{}[{} {} {}{}{}]", said.empty() ? "" : " ", i, name, type, value.empty() ? "" : ": ",
+                            value);
+    }
+    return said;
 }
 
 // The package for `helper`, made now if they have none.
@@ -151,15 +213,6 @@ Made *PackageFor(RE::Actor *helper)
     *farValue = kFar;
     const float nearNow = *nearValue;
     const float farNow = *farValue;
-    // The target input's payload, for the log only: the word 0x10 into it,
-    // not followed.
-    std::string target = "unread";
-    if (std::byte *first = Input(data, 0))
-    {
-        std::uint64_t raw = 0;
-        std::memcpy(&raw, first + 0x10, sizeof(raw));
-        target = fmt::format("{:016X}", raw);
-    }
 
     // GetIsReference(<the helper>) == 1 on the one running it: a pointer
     // compare in the engine, false for everyone while the parameter is null.
@@ -179,9 +232,11 @@ Made *PackageFor(RE::Actor *helper)
         return nullptr;
     }
     log::info("order: package {:08X} made for {} -- copy of {:08X}, {} inputs, radii {:.0f}/{:.0f} (inputs {}, {}), "
-              "target {}, flags {:08X}",
+              "flags {:08X}",
               package->GetFormID(), NameAndId(helper), kSourcePackage, data->data.dataSize, nearNow, farNow, nearAt,
-              farAt, target, package->packData.packFlags.underlying());
+              farAt, package->packData.packFlags.underlying());
+    log::info("order: inputs of the source {:08X}: {}", kSourcePackage, Inputs(sourceData));
+    log::info("order: inputs of the copy {:08X}: {}", package->GetFormID(), Inputs(data));
     g_made.push_back({id, package, condition});
     return &g_made.back();
 }
@@ -296,9 +351,10 @@ void End(Standing &standing, const char *why)
     const int taken = TakeOut(helper.get(), standing.package);
     if (helper)
         helper->EvaluatePackage(true, false);
-    log::info("order: {} let go ({}) -- taken out of {} array(s), now running {}",
+    log::info("order: {} let go ({}) -- taken out of {} array(s), now running {}; taken out of combat {} time(s) "
+              "under it",
               helper ? NameAndId(helper.get()) : fmt::format("{:08X}", standing.helperId), why, taken,
-              RunningOf(helper.get()));
+              RunningOf(helper.get()), standing.combatStops);
 }
 
 } // namespace
@@ -338,11 +394,21 @@ bool OrderRunToPlayer(RE::Actor *helper)
         return false;
     }
     made->condition->data.functionData.params[0] = helper;
+    // RunOrder 3: out of the fight they are in, so that the package's
+    // IgnoreCombat has nothing to give back to the combat AI.
+    std::string stopped;
+    if (CurrentSettings().runOrder == 3)
+    {
+        const bool was = helper->IsInCombat();
+        helper->StopCombat();
+        stopped = fmt::format("; combat stopped (in combat {} -> {})", was, helper->IsInCombat());
+    }
     helper->EvaluatePackage(true, false);
-    g_standing.push_back({made->helperId, helper->GetHandle(), made->package});
-    log::info("order: {} runs to the player -- package {:08X} first in {}; running {} before, {} now; arrays: {}",
+    g_standing.push_back({made->helperId, helper->GetHandle(), made->package, stopped.empty() ? 0 : 1});
+    log::info("order: {} runs to the player -- package {:08X} first in {}; running {} before, {} now{}; arrays: {}",
               NameAndId(helper), made->package->GetFormID(), where,
-              before ? fmt::format("{:08X}", before->GetFormID()) : std::string{"none"}, RunningOf(helper), arrays);
+              before ? fmt::format("{:08X}", before->GetFormID()) : std::string{"none"}, RunningOf(helper), stopped,
+              arrays);
     // Not taken from the one array: the running package comes from
     // elsewhere in their walk. First in all of them, then; the condition
     // passes for this helper alone wherever it lies.
@@ -378,6 +444,24 @@ void EndRunOrder(std::uint32_t helperId, const char *why)
         return;
     End(*found, why);
     g_standing.erase(found);
+}
+
+void KeepOrderedOutOfCombat()
+{
+    if (CurrentSettings().runOrder != 3)
+        return;
+    for (Standing &standing : g_standing)
+    {
+        const auto helper = standing.helper.get();
+        if (!helper || !helper->IsInCombat())
+            continue;
+        ++standing.combatStops;
+        const auto target = helper->GetActorRuntimeData().currentCombatTarget.get();
+        helper->StopCombat();
+        log::info("order: {} back in combat (target {}) -- stopped again, {} time(s) under this order; in combat now {}",
+                  NameAndId(helper.get()), target ? NameAndId(target.get()) : std::string{"none"},
+                  standing.combatStops, helper->IsInCombat());
+    }
 }
 
 void EndAllRunOrders(const char *why)

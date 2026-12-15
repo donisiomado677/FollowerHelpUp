@@ -510,7 +510,7 @@ bool g_playerRunStalled = false;
 bool WantsRunOrder()
 {
     const int mode = CurrentSettings().runOrder;
-    return mode == 2 || (mode == 1 && g_playerRunStalled);
+    return mode == 2 || ((mode == 1 || mode == 3) && g_playerRunStalled);
 }
 
 // An order stands while the player is down and the helper is on their way
@@ -553,6 +553,7 @@ void SweepRunOrders(RE::PlayerCharacter *player, double now)
         if (why)
             EndRunOrder(id, why);
     }
+    KeepOrderedOutOfCombat();
 }
 
 // One step of one attempt: true when it is over. Every way out of it lets

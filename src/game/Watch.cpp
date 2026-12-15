@@ -216,11 +216,24 @@ std::string AiLine(RE::Actor *actor, RE::Actor *fallen, const Enemies &enemies)
     auto *values = actor->AsActorValueOwner();
     const auto target = actor->GetActorRuntimeData().currentCombatTarget.get();
     const RE::TESPackage *package = actor->GetCurrentPackage();
+    // What the running package is aimed at, as the engine resolved it, and
+    // the step of its procedure (stability-8: under the order, both
+    // followers ran away from the player to one point).
+    std::string aimed = "none";
+    int step = -1;
+    if (auto *process = actor->GetActorRuntimeData().currentProcess)
+    {
+        step = process->currentPackage.currentProcedureIndex;
+        if (const auto at = process->currentPackage.target.get())
+            aimed = at->IsPlayerRef() ? std::string{"the player"} : fmt::format("{:08X}", at->GetFormID());
+    }
+    const auto *motion = actor->AsActorState();
     return fmt::format(
         "fleeing {}, confidence {:.0f} (own {:.0f}), aggression {:.0f}, flee data: confidence modifier {:.2f} threat "
         "{:.2f} (names unverified); health {:.0f}%, stamina {:.0f}%, magicka {:.0f}%; in combat {}, target {}; "
         "enemies on them {}, near them {}, near the fallen {}; group fleeing {} fighting {}; blocking {}, attacking {} (attack "
-        "state {}); package {:08X} ({}); {}; effects: {}",
+        "state {}); moving {}, running {}, sprinting {}, knock state {}; package {:08X} ({}) aimed at {}, step {}; "
+        "{}; effects: {}",
         state ? (state->isFleeing ? "true" : "false") : "unknown",
         values ? values->GetActorValue(RE::ActorValue::kConfidence) : -1.0f,
         values ? values->GetPermanentActorValue(RE::ActorValue::kConfidence) : -1.0f,
@@ -231,7 +244,8 @@ std::string AiLine(RE::Actor *actor, RE::Actor *fallen, const Enemies &enemies)
         group ? static_cast<int>(group->fleeCount) : -1, group ? static_cast<int>(group->fightCount) : -1,
         actor->IsBlocking(), actor->IsAttacking(),
         actor->AsActorState() ? static_cast<int>(actor->AsActorState()->GetAttackState()) : -1,
-        package ? package->GetFormID() : 0u, FileOf(package), StyleOf(actor, combat), MindEffects(actor));
+        actor->IsMoving(), motion && motion->IsRunning(), motion && motion->IsSprinting(),
+        motion ? static_cast<int>(motion->GetKnockState()) : -1, package ? package->GetFormID() : 0u, FileOf(package), aimed, step, StyleOf(actor, combat), MindEffects(actor));
 }
 
 // Every follower in a fight: a flee turning on or off is said with the

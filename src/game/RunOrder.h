@@ -50,6 +50,10 @@ bool OrderRunToPlayer(RE::Actor *helper);
 // there is none. Game thread.
 void EndRunOrder(std::uint32_t helperId, const char *why);
 
+// [Probe] RunOrder 3: every helper under an order who is in combat is taken
+// out of it again, and the log counts it. Each look. Game thread.
+void KeepOrderedOutOfCombat();
+
 // Before a save and before a load: every order taken back. Game thread.
 void EndAllRunOrders(const char *why);
 

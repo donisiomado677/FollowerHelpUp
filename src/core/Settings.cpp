@@ -181,7 +181,7 @@ constexpr Entry kEntries[] = {
 
     {"Probe", "RunOrder",
      [](Settings &s, std::string_view v, std::string &why, std::vector<std::string> &) {
-         return Choice(s.runOrder, v, 0, 2, why);
+         return Choice(s.runOrder, v, 0, 3, why);
      }},
 };
 
