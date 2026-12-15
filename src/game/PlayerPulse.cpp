@@ -5,6 +5,7 @@
 #include "game/HelpUpRing.h"
 #include "game/Log.h"
 #include "game/OwnFall.h"
+#include "game/Watch.h"
 
 #include <atomic>
 #include <chrono>
@@ -29,6 +30,7 @@ struct PlayerUpdate
         g_lastAt.store(now.count(), std::memory_order_relaxed);
         ProjectHelpUpRings();
         KeepOwnFallFlag();
+        StepWatches();
     }
     static inline REL::Relocation<decltype(Thunk)> original;
 };

@@ -141,6 +141,7 @@ if(FHU_PLUGIN)
             src/game/Settings.cpp
             src/game/State.cpp
             src/game/Tick.cpp
+            src/game/Watch.cpp
     )
     fhu_own_target(FollowerHelpUp)
     target_precompile_headers(FollowerHelpUp PRIVATE src/PCH.h)

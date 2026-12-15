@@ -16,6 +16,7 @@
 #include "game/Settings.h"
 #include "game/State.h"
 #include "game/PlayTime.h"
+#include "game/Watch.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -285,6 +286,13 @@ void KeepDown(Attempt &attempt, RE::Actor *target, bool keep)
     }
     else
     {
+        // Already on their feet with our flag still on them (a healing spell
+        // the engine acted on): watched, for the animation (game/Watch.h).
+        if (!BleedingOut(target) && !target->IsDead())
+        {
+            log::info("help: {} stood up while kept down by us -- watched", NameAndId(target));
+            WatchAfterStand(target, "stood up while kept down by us");
+        }
         flags.reset(RE::Actor::BOOL_FLAGS::kNoBleedoutRecovery);
         attempt.keepsDown = false;
     }
@@ -574,6 +582,8 @@ bool Step(Attempt &attempt, double now)
             if (&other != &attempt && other.targetId == attempt.targetId)
                 other.state.held = 0.0;
         paid = RaiseUp(helper, target);
+        if (paid.stood && !target->IsPlayerRef())
+            WatchAfterStand(target, "raised by us");
         if (paid.stood)
         {
             // The ring closes first: the others' ends below leave a closing

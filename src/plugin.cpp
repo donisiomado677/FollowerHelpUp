@@ -18,6 +18,7 @@
 #include "game/Settings.h"
 #include "game/State.h"
 #include "game/Tick.h"
+#include "game/Watch.h"
 
 namespace
 {
@@ -60,6 +61,7 @@ void OnMessage(SKSE::MessagingInterface::Message *message)
         fhu::game::EndAllHelpUps("loading");
         fhu::game::OrphanAllAreas();
         fhu::game::OwnFallBeforeLoad();
+        fhu::game::ForgetWatches();
         break;
     }
 

@@ -6,6 +6,7 @@
 #include "game/PlayerDown.h"
 #include "game/Settings.h"
 #include "game/State.h"
+#include "game/Watch.h"
 
 #include <atomic>
 #include <chrono>
@@ -297,6 +298,10 @@ void KeepHold(RE::PlayerCharacter *player, bool down)
 {
     if (!down)
     {
+        // Up while our hold was still on (a heal the engine acted on before
+        // we saw it): watched, for the animation (game/Watch.h).
+        if (g_holding.load() && !EngineDown(player) && !player->IsDead())
+            WatchAfterStand(player, "the player, up with our hold still on");
         g_healed = false;
         g_standsAt = 1.0e9f;
         LetGo(player, "not down by the own fall");
@@ -532,6 +537,7 @@ void ReleaseOwnFallHold(float standWith)
     g_keepTo = standWith;
     g_keepUntil = SteadySeconds() + kKeepSeconds;
     LetGo(Player(), "raised");
+    WatchAfterStand(Player(), "the player, raised by us");
 }
 
 void OwnFallBeforeLoad()
