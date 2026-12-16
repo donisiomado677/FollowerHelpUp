@@ -61,8 +61,8 @@ void EndRunOrder(std::uint32_t helperId, const char *why);
 [[nodiscard]] bool CoversOnTheWay(const RE::Actor *helper);
 
 // Every helper under an order who is in combat is taken out of it again,
-// and the log counts it. Every frame, from the player's update, and each
-// look. Game thread.
+// and counted for the line that lets them go. Every frame, from the
+// player's update, and each look. Game thread.
 void KeepOrderedOutOfCombat();
 
 // Before a save and before a load: every order taken back. Game thread.

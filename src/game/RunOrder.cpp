@@ -5,7 +5,6 @@
 #include "game/Party.h"
 
 #include <algorithm>
-#include <chrono>
 #include <string>
 #include <vector>
 
@@ -47,7 +46,6 @@ struct Standing
     RE::ActorHandle helper;
     RE::TESPackage *package{nullptr};
     int combatStops{0}; // times taken out of combat under it
-    std::chrono::steady_clock::time_point saidAt{}; // the last "back in combat" line
     bool saidNowhere{false}; // "no array to put it back in" said already
 };
 
@@ -455,22 +453,14 @@ void KeepOrderedOutOfCombat()
 {
     if (g_standing.empty())
         return;
-    const auto now = std::chrono::steady_clock::now();
+    // Counted, not logged: the line that lets them go says how many times.
     for (Standing &standing : g_standing)
     {
         const auto helper = standing.helper.get();
         if (!helper || !helper->IsInCombat())
             continue;
         ++standing.combatStops;
-        const auto target = helper->GetActorRuntimeData().currentCombatTarget.get();
         helper->StopCombat();
-        // Every frame it may happen: said at most twice a second.
-        if (now - standing.saidAt < std::chrono::milliseconds(500))
-            continue;
-        standing.saidAt = now;
-        log::info("order: {} back in combat (target {}) -- stopped again, {} time(s) under this order; in combat now {}",
-                  NameAndId(helper.get()), target ? NameAndId(target.get()) : std::string{"none"},
-                  standing.combatStops, helper->IsInCombat());
     }
 }
 
