@@ -56,10 +56,16 @@ std::string RefName(RE::TESObjectREFR *ref)
 
 // Restores health, and is meant as help: a value modifier (or its dual
 // kind) on health, neither hostile nor detrimental. (A peak value modifier
-// on health raises its most, it heals nothing.)
+// on health raises its most, it heals nothing.) Not one with Recover: that
+// raises the value while it lasts and takes it back, a fortify.
+bool Fortifies(const RE::EffectSetting *effect)
+{
+    return effect && effect->data.flags.any(RE::EffectSetting::EffectSettingData::Flag::kRecover);
+}
+
 bool Heals(const RE::EffectSetting *effect)
 {
-    if (!effect || effect->IsHostile() || effect->IsDetrimental())
+    if (!effect || effect->IsHostile() || effect->IsDetrimental() || Fortifies(effect))
         return false;
     using A = RE::EffectSetting::Archetype;
     switch (effect->GetArchetype())
@@ -206,10 +212,10 @@ public:
         case Verdict::Unread: said = " -- a follower's heal of unknown size: stands them up with a hit of theirs"; break;
         default: if (heals) said = " -- a heal, not a follower's";
         }
-        log::info("player down: effect {} from {} -- archetype {}, value {}, hostile {}, detrimental {}{}{}{}", name,
-                  RefName(caster), effect ? static_cast<int>(effect->GetArchetype()) : -1,
+        log::info("player down: effect {} from {} -- archetype {}, value {}, hostile {}, detrimental {}, recover {}{}{}{}",
+                  name, RefName(caster), effect ? static_cast<int>(effect->GetArchetype()) : -1,
                   effect ? static_cast<int>(effect->data.primaryAV) : -1, effect && effect->IsHostile(),
-                  effect && effect->IsDetrimental(), what.empty() ? "" : "; ", what, said);
+                  effect && effect->IsDetrimental(), Fortifies(effect), what.empty() ? "" : "; ", what, said);
         if (verdict == Verdict::Stands || verdict == Verdict::Unread)
         {
             const double now = SteadySeconds();
