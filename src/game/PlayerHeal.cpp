@@ -142,9 +142,6 @@ public:
     {
         if (!event || !OnDownedPlayer(event->target.get()))
             return RE::BSEventNotifyControl::kContinue;
-        log::info("player down: hit by {} with {}, projectile {}", RefName(event->cause.get()),
-                  FormName(RE::TESForm::LookupByID(event->source), event->source),
-                  FormName(RE::TESForm::LookupByID(event->projectile), event->projectile));
         if (auto *cause = event->cause.get())
         {
             const double now = SteadySeconds();
@@ -210,12 +207,12 @@ public:
         case Verdict::Small: said = " -- a follower's heal, too small to stand them up"; break;
         case Verdict::Constant: said = " -- a follower's ability or perk: does not stand them up"; break;
         case Verdict::Unread: said = " -- a follower's heal of unknown size: stands them up with a hit of theirs"; break;
-        default: if (heals) said = " -- a heal, not a follower's";
+        default: break;
         }
-        log::info("player down: effect {} from {} -- archetype {}, value {}, hostile {}, detrimental {}, recover {}{}{}{}",
-                  name, RefName(caster), effect ? static_cast<int>(effect->GetArchetype()) : -1,
-                  effect ? static_cast<int>(effect->data.primaryAV) : -1, effect && effect->IsHostile(),
-                  effect && effect->IsDetrimental(), Fortifies(effect), what.empty() ? "" : "; ", what, said);
+        // One line for each follower's heal on the downed player, with what
+        // came of it; nothing for anything else that lands on them.
+        if (verdict != Verdict::None)
+            log::info("player down: {} from {} -- {}{}", name, RefName(caster), what, said);
         if (verdict == Verdict::Stands || verdict == Verdict::Unread)
         {
             const double now = SteadySeconds();

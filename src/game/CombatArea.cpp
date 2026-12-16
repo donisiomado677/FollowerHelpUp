@@ -302,22 +302,6 @@ void ReleaseDraw(RE::Actor *actor)
     }
 }
 
-std::string AreaSummary(RE::Actor *actor)
-{
-    if (g_state != State::Ready)
-        return "area: not in use";
-    auto *controller = ControllerOf(actor);
-    if (!controller)
-        return "area: no combat controller";
-    const auto *current = reinterpret_cast<const void *>(controller->GetRuntimeData().currentArea);
-    const Area *ours = OursOn(controller);
-    const char *which = !current ? "none" : current == ours ? "ours" : "the engine's own";
-    if (!ours)
-        return fmt::format("area: none of ours, current {}", which);
-    return fmt::format("area: ours valid {} on {} priority {} radius {:.0f}, current {}", ours->valid, ours->enabled,
-                       ours->priority, ours->radius, which);
-}
-
 void OrphanAllAreas()
 {
     int orphaned = 0;

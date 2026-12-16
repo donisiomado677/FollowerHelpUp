@@ -6,7 +6,6 @@
 #include "game/Log.h"
 #include "game/OwnFall.h"
 #include "game/RunOrder.h"
-#include "game/Watch.h"
 
 #include <atomic>
 #include <chrono>
@@ -31,7 +30,6 @@ struct PlayerUpdate
         g_lastAt.store(now.count(), std::memory_order_relaxed);
         ProjectHelpUpRings();
         KeepOwnFallFlag();
-        StepWatches();
         // A helper under the order back in combat is taken out of it the same
         // frame, not at the next look half a second later. Nothing when no
         // order stands.

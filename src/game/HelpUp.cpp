@@ -18,7 +18,6 @@
 #include "game/PlayTime.h"
 #include "game/PlayerHeal.h"
 #include "game/RunOrder.h"
-#include "game/Watch.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -84,8 +83,6 @@ struct Attempt
     // The fallen follower is kept from standing up by themself while this
     // helper is by them (KeepDown): the flag is ours, set by this attempt.
     bool keepsDown = false;
-    // The helper's combat AI over the attempt (diagnostic, game/Watch.h).
-    AiTrack ai;
     // Ended in this tick's step; taken off the list once all have stepped.
     bool over = false;
 };
@@ -290,13 +287,6 @@ void KeepDown(Attempt &attempt, RE::Actor *target, bool keep)
     }
     else
     {
-        // Already on their feet with our flag still on them (a healing spell
-        // the engine acted on): watched, for the animation (game/Watch.h).
-        if (!BleedingOut(target) && !target->IsDead())
-        {
-            log::info("help: {} stood up while kept down by us -- watched", NameAndId(target));
-            WatchAfterStand(target, "stood up while kept down by us");
-        }
         flags.reset(RE::Actor::BOOL_FLAGS::kNoBleedoutRecovery);
         attempt.keepsDown = false;
     }
@@ -483,7 +473,7 @@ void Report(const Attempt &attempt, RE::Actor *helper, RE::Actor *target, HelpUp
               now - attempt.state.startedAt, attempt.ownHeld, attempt.state.knocks, attempt.state.strays,
               attempt.shielded > 0.0f ? fmt::format("; {:.0f} health given back to the helper", attempt.shielded)
                                       : std::string{},
-              state + AiSummary(attempt.ai));
+              state);
 }
 
 // Another helper raised the one this attempt was for: over, with nothing
@@ -598,14 +588,11 @@ bool Step(Attempt &attempt, double now)
     const HelpUpEnd end = AdvanceHelpUp(attempt.state, seen, now, g_style);
     attempt.ownHeld += (std::max)(0.0, attempt.state.held - heldBefore);
     attempt.over = end != HelpUpEnd::None;
-    TrackAi(attempt.ai, helper, target, seen.distance, attempt.state.walking);
     // Arrived by the player under an order: the order ends here and they
     // fight again while they hold (asked by the user 2026-12-15: kept out of
     // combat by them, they stood and took the blows until the player stood).
     if (helper && !attempt.state.walking && end == HelpUpEnd::None && UnderRunOrder(helper))
         EndRunOrder(attempt.helperId, "by the player -- back to the fight");
-    if (target && target->IsPlayerRef() && !attempt.state.walking && seen.helperAble)
-        NoteHelperReached(now);
     DownSince *fall = FallOf(attempt.targetId);
     if (fall)
         fall->heldNext = (std::max)(fall->heldNext, attempt.state.held);
@@ -659,8 +646,6 @@ bool Step(Attempt &attempt, double now)
             if (&other != &attempt && other.targetId == attempt.targetId)
                 other.state.held = 0.0;
         paid = RaiseUp(helper, target);
-        if (paid.stood && !target->IsPlayerRef())
-            WatchAfterStand(target, "raised by us");
         if (paid.stood)
         {
             // The ring closes first: the others' ends below leave a closing
@@ -674,8 +659,6 @@ bool Step(Attempt &attempt, double now)
                     EndAlongside(other, now);
             if (g_oncePerFight)
                 g_raised.push_back({attempt.targetId, -1.0});
-            if (target->IsPlayerRef())
-                NotePlayerUpBy("a helper, " + (helper ? NameOf(helper) : std::string{"someone"}));
             if (helper)
                 RE::SendHUDMessage::ShowHUDMessage(
                     fmt::format("{} helps {} up", NameOf(helper), NameOf(target)).c_str());
@@ -742,8 +725,6 @@ void Begin(RE::Actor *helper, RE::Actor *target, float distance, double now)
     PresentHelpUpBegin(target);
     // The ring as far as the fallen's time has come already.
     PresentHelpUpProgress(attempt, now);
-    if (target->IsPlayerRef())
-        NoteHelperSent();
     g_attempts.push_back(std::move(attempt));
 }
 
@@ -1027,9 +1008,7 @@ bool TickHelpUps(double now, const std::vector<RE::Actor *> &followers)
                       paid.healthBefore, paid.healthBefore + paid.health, paid.threshold, paid.stood);
             if (paid.stood)
             {
-                NotePlayerUpBy("a heal, " + (healer ? NameOf(healer) : std::string{"someone"}) + "'s " + heal->effect);
                 FinishHelpUpRing(player->GetFormID());
-                WatchAfterStand(player, "the player, healed up by a follower");
                 if (healer)
                     RE::SendHUDMessage::ShowHUDMessage(fmt::format("{} heals you up", NameOf(healer)).c_str());
             }
@@ -1062,8 +1041,6 @@ bool TickHelpUps(double now, const std::vector<RE::Actor *> &followers)
         {
             const Paid paid = RaiseUp(nullptr, player);
             if (paid.stood)
-                NotePlayerUpBy("the fight won");
-            if (paid.stood)
                 log::info("own fall: stood up -- health {:.0f} -> {:.0f} (stands at {:.0f})", paid.healthBefore,
                           paid.healthBefore + paid.health, paid.threshold);
             else
@@ -1073,8 +1050,6 @@ bool TickHelpUps(double now, const std::vector<RE::Actor *> &followers)
         }
     }
     SweepRunOrders(player, now);
-    if (player)
-        NotePlayerFall(BleedingOut(player), player->IsDead(), now);
     return anyoneDown || !g_attempts.empty() || !g_rests.empty() || !g_raised.empty() || RunOrderCount() > 0;
 }
 
@@ -1123,11 +1098,6 @@ void LetFallenStandBeforeSave()
 {
     for (Attempt &attempt : g_attempts)
         KeepDown(attempt, attempt.target.get().get(), false);
-}
-
-bool PlayerCountsAsDown()
-{
-    return BleedingOut(RE::PlayerCharacter::GetSingleton());
 }
 
 void ResetHelpUps()

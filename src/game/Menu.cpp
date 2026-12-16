@@ -10,7 +10,6 @@
 #include "game/Settings.h"
 #include "game/State.h"
 #include "game/Tick.h"
-#include "game/Watch.h"
 
 #include <SKSEMenuFramework.h>
 
@@ -145,16 +144,6 @@ void __stdcall Render()
 
     Im::Separator();
     Note(fmt::format("Followers you have not set use the default: {}.", RunDistanceLabel(iniDistance)));
-
-    // A diagnostic build's button (game/Watch.h): read on the game's thread
-    // once the menu is closed and the player is updated again.
-    Im::Separator();
-    if (Im::Button("Write everyone's state to the log"))
-    {
-        AskStateDump();
-        log::info("menu: everyone's state asked for -- written once the game runs again");
-    }
-    Note("Diagnostic build: press it while a follower acts strangely, then close the menu.");
 }
 
 // The defeat mods found in this load order, and what to set in each. Only

@@ -18,7 +18,6 @@
 #include "game/Settings.h"
 #include "game/State.h"
 #include "game/Tick.h"
-#include "game/Watch.h"
 #include "game/PlayerHeal.h"
 #include "game/RunOrder.h"
 
@@ -67,7 +66,6 @@ void OnMessage(SKSE::MessagingInterface::Message *message)
         fhu::game::EndAllRunOrders("loading");
         fhu::game::OrphanAllAreas();
         fhu::game::OwnFallBeforeLoad();
-        fhu::game::ForgetWatches();
         fhu::game::ForgetHealOnPlayer();
         break;
     }

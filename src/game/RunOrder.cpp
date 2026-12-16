@@ -6,7 +6,6 @@
 
 #include <algorithm>
 #include <chrono>
-#include <cstring>
 #include <string>
 #include <vector>
 
@@ -91,65 +90,6 @@ std::byte *Input(RE::TESCustomPackageData *data, std::uint16_t index)
 float *FloatOf(std::byte *input)
 {
     return input ? reinterpret_cast<float *>(input + 0x10) : nullptr;
-}
-
-// What a reference-like word stands for, by comparing it with the player:
-// as a form pointer, as a handle, as a form id. Nothing is followed.
-std::string WordSays(std::uint64_t word)
-{
-    auto *player = RE::PlayerCharacter::GetSingleton();
-    if (!player)
-        return "?";
-    const auto low = static_cast<std::uint32_t>(word);
-    if (word == reinterpret_cast<std::uint64_t>(player))
-        return "the player (pointer)";
-    if (low != 0 && low == player->GetHandle().native_handle())
-        return "the player (handle)";
-    if (low == 0x14)
-        return "the player (form id)";
-    if (low != 0)
-        if (const auto ref = RE::TESObjectREFR::LookupByHandle(low))
-            return fmt::format("handle of {:08X}", ref->GetFormID());
-    return "not the player";
-}
-
-// The inputs of a DefaultFollowPlayerRun copy, for the log, by their place
-// in the file (single reference, two floats, three bools) and their name in
-// the template's map; no virtual of the input objects is called. The
-// target: its PackageTarget's type and what its word stands for.
-std::string Inputs(RE::TESCustomPackageData *data)
-{
-    std::string said;
-    for (std::uint16_t i = 0; data && data->data.data && i < data->data.dataSize; ++i)
-    {
-        auto *bytes = reinterpret_cast<std::byte *>(data->data.data[i]);
-        if (!bytes)
-            continue;
-        const std::int8_t uid = data->data.uids ? data->data.uids[i] : -1;
-        std::string name = "?";
-        if (data->nameMap)
-            for (const auto &entry : data->nameMap->nameMap)
-                if (entry.uid == uid)
-                    name = entry.name.c_str();
-        std::string value;
-        if (i == 0)
-        {
-            if (auto *target = *reinterpret_cast<RE::PackageTarget **>(bytes + 0x10))
-            {
-                std::uint64_t word = 0;
-                std::memcpy(&word, reinterpret_cast<std::byte *>(target) + 0x08, sizeof(word));
-                value = fmt::format("target type {}, word {:016X} = {}, value {}", static_cast<int>(target->targType),
-                                    word, WordSays(word), target->value);
-            }
-            else
-                value = "no target";
-        }
-        else if (i == 1 || i == 2)
-            value = fmt::format("{:.0f}", *reinterpret_cast<float *>(bytes + 0x10));
-        said += fmt::format("{}[{} {} (uid {}){}{}]", said.empty() ? "" : " ", i, name, uid, value.empty() ? "" : ": ",
-                            value);
-    }
-    return said;
 }
 
 // The package for `helper`, made now if they have none.
@@ -237,8 +177,6 @@ Made *PackageFor(RE::Actor *helper)
               "flags {:08X}",
               package->GetFormID(), NameAndId(helper), kSourcePackage, data->data.dataSize, nearNow, farNow, nearAt,
               farAt, package->packData.packFlags.underlying());
-    log::info("order: inputs of the source {:08X}: {}", kSourcePackage, Inputs(sourceData));
-    log::info("order: inputs of the copy {:08X}: {}", package->GetFormID(), Inputs(data));
     g_made.push_back({id, package, condition});
     return &g_made.back();
 }
@@ -468,10 +406,9 @@ bool OrderRunToPlayer(RE::Actor *helper)
     const std::string stopped = fmt::format("; combat stopped (in combat {} -> {})", was, helper->IsInCombat());
     helper->EvaluatePackage(true, false);
     g_standing.push_back({made->helperId, helper->GetHandle(), made->package, 1});
-    log::info("order: {} runs to the player -- package {:08X} first in {}; running {} before, {} now{}; arrays: {}",
+    log::info("order: {} runs to the player -- package {:08X} first in {}; running {} before, {} now{}",
               NameAndId(helper), made->package->GetFormID(), where,
-              before ? fmt::format("{:08X}", before->GetFormID()) : std::string{"none"}, RunningOf(helper), stopped,
-              arrays);
+              before ? fmt::format("{:08X}", before->GetFormID()) : std::string{"none"}, RunningOf(helper), stopped);
     // Not taken from the one array: the running package comes from
     // elsewhere in their walk. First in all of them, then; the condition
     // passes for this helper alone wherever it lies.
