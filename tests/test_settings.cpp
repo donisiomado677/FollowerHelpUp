@@ -337,6 +337,25 @@ TEST_CASE("settings: the balance file gives the balance alone")
     REQUIRE(over.runOrder == 3);
 }
 
+TEST_CASE("settings: every value the menu writes comes back from the balance file")
+{
+    std::vector<std::string> notes;
+    Settings menu;
+    menu.holdSeconds = 4.0;
+    menu.raiseHealthPercent = 90.0f;
+    menu.staminaCostPercent = 1.0f;
+    menu.coverPercent = 100.0f;
+    menu.retreatHealthPercent = 1.0f;
+    menu.restSeconds = 2.0;
+    menu.oncePerFight = false;
+    menu.fallWaitSeconds = 60.0;
+    const Settings back = ParseBalanceOver(Settings{}, WithBalance("", menu), notes);
+    REQUIRE(notes.empty());
+    Settings expected;
+    CopyBalance(expected, menu);
+    REQUIRE(back == expected);
+}
+
 TEST_CASE("settings: a value the second file gets wrong leaves the first file's, with a note")
 {
     std::vector<std::string> notes;
