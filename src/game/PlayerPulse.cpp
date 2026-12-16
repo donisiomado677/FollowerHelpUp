@@ -6,6 +6,7 @@
 #include "game/Log.h"
 #include "game/OwnFall.h"
 #include "game/RunOrder.h"
+#include "game/ShieldRun.h"
 #include "game/Watch.h"
 
 #include <atomic>
@@ -36,6 +37,8 @@ struct PlayerUpdate
         // not at the next look half a second later. Nothing when no order
         // stands.
         KeepOrderedOutOfCombat();
+        // [Probe] ShieldRun: the block raised with a sprint, lowered after.
+        KeepShieldRuns();
     }
     static inline REL::Relocation<decltype(Thunk)> original;
 };

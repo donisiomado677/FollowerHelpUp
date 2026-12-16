@@ -99,9 +99,10 @@ void LoadSettings()
         for (const std::string &note : notes)
             log::warn("settings: {}: {}", kBalancePath, note);
     }
-    log::info("settings: the mod is {}, log level {}, default run distance {:.0f}, probe RunOrder {}",
+    log::info("settings: the mod is {}, log level {}, default run distance {:.0f}, probe RunOrder {}, "
+              "AreaRearm {}, ShieldRun {}",
               fresh.enabled ? "on" : "OFF (Enabled = false)", fresh.logLevel, fresh.defaultRunDistance,
-              fresh.runOrder);
+              fresh.runOrder, fresh.areaRearm, fresh.shieldRun);
 
     g_settings = std::move(fresh);
     log::SetLevel(LevelOf(g_settings.logLevel));

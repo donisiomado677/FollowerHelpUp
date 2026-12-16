@@ -21,6 +21,7 @@
 #include "game/Watch.h"
 #include "game/PlayerHeal.h"
 #include "game/RunOrder.h"
+#include "game/ShieldRun.h"
 
 namespace
 {
@@ -52,6 +53,7 @@ void OnMessage(SKSE::MessagingInterface::Message *message)
         fhu::game::OrphanAllAreas();
         // No order of ours in a save: the next look gives it back.
         fhu::game::EndAllRunOrders("a save");
+        fhu::game::EndAllShieldRuns("a save");
         fhu::game::LetFallenStandBeforeSave();
         fhu::game::OwnFallBeforeSave();
         fhu::game::ForgetGlowsBeforeSave();
@@ -65,6 +67,7 @@ void OnMessage(SKSE::MessagingInterface::Message *message)
         const auto lock = fhu::game::LockState();
         fhu::game::EndAllHelpUps("loading");
         fhu::game::EndAllRunOrders("loading");
+        fhu::game::EndAllShieldRuns("loading");
         fhu::game::OrphanAllAreas();
         fhu::game::OwnFallBeforeLoad();
         fhu::game::ForgetWatches();

@@ -1,9 +1,12 @@
 // Our own code, first written in our fork of Follower Tactics (branch helpup-prompt).
 #include "game/CombatArea.h"
 
+#include "core/Rearm.h"
 #include "game/Addresses.h"
 #include "game/Log.h"
 #include "game/Party.h"
+#include "game/PlayTime.h"
+#include "game/Settings.h"
 
 #include <algorithm>
 #include <cstddef>
@@ -76,6 +79,19 @@ std::once_flag g_read;
 // Everyone an area of ours was made on, by handle: who to visit before a
 // save (OrphanAllAreas). Game thread.
 std::vector<RE::ActorHandle> g_drawn;
+
+// stability-14: each helper's area as last seen during a run -- whether the
+// engine still counted it -- and [Probe] AreaRearm's state (core/Rearm.h).
+// A run starts when the area is aimed while it was off, on another
+// controller, or never seen. Game thread.
+struct Looked
+{
+    std::uint32_t id{0};
+    const RE::CombatController *controller{nullptr};
+    bool lastValid{true};
+    RearmState rearm;
+};
+std::vector<Looked> g_looked;
 
 void ReadOnce()
 {
@@ -197,6 +213,59 @@ RE::CombatController *ControllerOf(RE::Actor *actor)
     return actor ? actor->GetActorRuntimeData().combatController : nullptr;
 }
 
+// One look at `actor`'s area of ours, just aimed (stability-14): the log is
+// told when the engine gives it up, and [Probe] AreaRearm puts it back.
+void LookAt(RE::Actor *actor, RE::CombatController *controller, Area &area, RE::TESObjectREFR *centre,
+            bool runStart)
+{
+    const std::uint32_t id = actor->GetFormID();
+    auto looked = std::ranges::find(g_looked, id, &Looked::id);
+    if (looked == g_looked.end())
+    {
+        looked = g_looked.insert(g_looked.end(), Looked{id});
+        runStart = true;
+    }
+    if (looked->controller != controller)
+    {
+        if (looked->controller)
+            log::info("area: {} is in a new fight of the engine's (another combat controller)", NameAndId(actor));
+        looked->controller = controller;
+        runStart = true;
+    }
+    const float distance = actor->GetPosition().GetDistance(centre->GetPosition());
+    auto *centreActor = centre->As<RE::Actor>();
+    const std::string toWhom = centreActor ? NameAndId(centreActor) : fmt::format("{:08X}", centre->GetFormID());
+    const bool rearmOn = CurrentSettings().areaRearm == 1;
+    if (!rearmOn)
+    {
+        if (runStart && !area.valid)
+            log::info("area: {}'s pull toward {} was given up by the game before this run began ({:.0f} away) -- "
+                      "left off ([Probe] AreaRearm 0)",
+                      NameAndId(actor), toWhom, distance);
+        else if (!runStart && looked->lastValid && !area.valid)
+            log::info("area: {}'s pull toward {} GIVEN UP by the game as out of reach ({:.0f} away) -- left off "
+                      "([Probe] AreaRearm 0)",
+                      NameAndId(actor), toWhom, distance);
+        looked->lastValid = area.valid;
+        return;
+    }
+    const RearmStep step = StepRearm(looked->rearm, RearmSeen{runStart, area.valid, ReadPlayTime().seconds, distance});
+    if (step.dropped)
+        log::info("area: {}'s pull toward {} GIVEN UP by the game as out of reach ({:.0f} away){}", NameAndId(actor),
+                  toWhom, distance, step.gaveUp ? "" : " -- to be put back");
+    if (step.gaveUp)
+        log::info("area: {}'s pull left off for this run (no nearer since it was put back, or put back {} times)",
+                  NameAndId(actor), looked->rearm.timedRearms);
+    if (step.rearm)
+    {
+        area.valid = true;
+        area.updatedAt = 0.0f; // the next update re-centres it
+        log::info("area: {}'s pull toward {} put back ({:.0f} away; {})", NameAndId(actor), toWhom, distance,
+                  runStart ? "at the start of the run" : fmt::format("{} this run", looked->rearm.timedRearms));
+    }
+    looked->lastValid = area.valid;
+}
+
 } // namespace
 
 bool CombatAreasAvailable()
@@ -214,13 +283,17 @@ bool DrawInCombat(RE::Actor *actor, RE::TESObjectREFR *centre, float radius)
         return false;
     if (auto *area = OursOn(controller))
     {
+        const bool wasOn = area->enabled;
         Aim(*area, centre, radius);
+        LookAt(actor, controller, *area, centre, !wasOn);
         return true;
     }
     if (!LayoutConfirmed(controller))
         return false;
-    if (!Make(controller, centre, radius))
+    auto *made = Make(controller, centre, radius);
+    if (!made)
         return false;
+    LookAt(actor, controller, *made, centre, true);
     if (const RE::ActorHandle handle = actor->GetHandle(); std::ranges::find(g_drawn, handle) == g_drawn.end())
         g_drawn.push_back(handle);
     auto *centreActor = centre->As<RE::Actor>();
@@ -241,6 +314,22 @@ void ReleaseDraw(RE::Actor *actor)
         area->enabled = false;
         log::debug("{} let go", NameAndId(actor));
     }
+}
+
+std::string AreaSummary(RE::Actor *actor)
+{
+    if (g_state != State::Ready)
+        return "area: not in use";
+    auto *controller = ControllerOf(actor);
+    if (!controller)
+        return "area: no combat controller";
+    const auto *current = reinterpret_cast<const void *>(controller->GetRuntimeData().currentArea);
+    const Area *ours = OursOn(controller);
+    const char *which = !current ? "none" : current == ours ? "ours" : "the engine's own";
+    if (!ours)
+        return fmt::format("area: none of ours, current {}", which);
+    return fmt::format("area: ours valid {} on {} priority {} radius {:.0f}, current {}", ours->valid, ours->enabled,
+                       ours->priority, ours->radius, which);
 }
 
 void OrphanAllAreas()
@@ -266,11 +355,13 @@ void OrphanAllAreas()
     if (orphaned != 0)
         log::debug("combat areas: {} switched off and unmarked", orphaned);
     g_drawn.clear();
+    g_looked.clear();
 }
 
 void ForgetAreas()
 {
     g_drawn.clear();
+    g_looked.clear();
 }
 
 } // namespace fhu::game

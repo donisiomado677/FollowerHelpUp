@@ -1,5 +1,7 @@
 // Our own code, first written in our fork of Follower Tactics (branch helpup-prompt).
 #pragma once
+
+#include <string>
 // Drawing a follower somewhere in a fight without taking them out of it.
 //
 // A combat controller keeps a list of combat areas; the one it is in decides
@@ -68,5 +70,10 @@ void OrphanAllAreas();
 // forgotten without a look at any actor, since they are on their way out
 // and their controllers take the areas with them.
 void ForgetAreas();
+
+// One phrase for the log (stability-14): `actor`'s area of ours -- whether
+// the engine still counts it (valid), whether it is on, its priority and
+// radius, and whether it is the one the engine goes by now.
+[[nodiscard]] std::string AreaSummary(RE::Actor *actor);
 
 } // namespace fhu::game

@@ -308,6 +308,32 @@ TEST_CASE("settings: the probe's run order is read from [Probe] -- 0 to 4, anyth
     REQUIRE(AnyNoteNames(notes, "RunOrder"));
 }
 
+TEST_CASE("settings: the stability-14 probes AreaRearm and ShieldRun are 0 or 1, off by default")
+{
+    std::vector<std::string> notes;
+    const Settings none = ParseSettings("", notes);
+    REQUIRE(none.areaRearm == 0);
+    REQUIRE(none.shieldRun == 0);
+    const Settings on = ParseSettings("[Probe]\nAreaRearm = 1\nShieldRun = 1\n", notes);
+    REQUIRE(on.areaRearm == 1);
+    REQUIRE(on.shieldRun == 1);
+    REQUIRE(on.runOrder == 3);
+    REQUIRE(notes.empty());
+    REQUIRE(ParseSettings("[Probe]\nAreaRearm = 2\n", notes).areaRearm == 0);
+    REQUIRE(ParseSettings("[Probe]\nShieldRun = yes\n", notes).shieldRun == 0);
+    REQUIRE(notes.size() == 2);
+    REQUIRE(AnyNoteNames(notes, "AreaRearm"));
+    REQUIRE(AnyNoteNames(notes, "ShieldRun"));
+}
+
+TEST_CASE("settings: the menu's balance file cannot turn the stability-14 probes on")
+{
+    std::vector<std::string> notes;
+    const Settings over = ParseBalanceOver(Settings{}, "[Probe]\nAreaRearm = 1\nShieldRun = 1\n", notes);
+    REQUIRE(over.areaRearm == 0);
+    REQUIRE(over.shieldRun == 0);
+}
+
 // The menu's balance lives in a file of its own, read over the shipped one:
 // an update that replaces FollowerHelpUp.ini does not take it away.
 TEST_CASE("settings: a second file read over the first changes only what it says")

@@ -50,6 +50,7 @@ target_sources(
         src/core/HelpUp.cpp
         src/core/OwnFall.cpp
         src/core/PlayClock.cpp
+        src/core/Rearm.cpp
         src/core/SaveData.cpp
         src/core/Settings.cpp
         src/core/Version.cpp
@@ -80,6 +81,7 @@ if(FHU_TESTS)
             tests/test_helpup.cpp
             tests/test_own_fall.cpp
             tests/test_playclock.cpp
+            tests/test_rearm.cpp
             tests/test_savedata.cpp
             tests/test_settings.cpp
             tests/test_version.cpp
@@ -139,6 +141,7 @@ if(FHU_PLUGIN)
             src/game/PlayerDown.cpp
             src/game/Save.cpp
             src/game/Settings.cpp
+            src/game/ShieldRun.cpp
             src/game/State.cpp
             src/game/PlayerHeal.cpp
             src/game/Tick.cpp

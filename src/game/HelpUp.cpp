@@ -18,6 +18,7 @@
 #include "game/PlayTime.h"
 #include "game/PlayerHeal.h"
 #include "game/RunOrder.h"
+#include "game/ShieldRun.h"
 #include "game/Watch.h"
 
 #include <algorithm>
@@ -497,7 +498,10 @@ void EndAlongside(Attempt &attempt, double now)
     KeepHoldGlow(attempt.helperGlow, helper.get(), false, now);
     KeepHoldGlow(attempt.targetGlow, target.get(), false, now);
     if (helper)
+    {
         ReleaseDraw(helper.get());
+        WantShieldRun(helper.get(), false);
+    }
     PresentHelpUpEnd(attempt, !attempt.state.walking);
     Report(attempt, helper.get(), target.get(), HelpUpEnd::AlreadyUp, now, Paid{});
 }
@@ -643,11 +647,17 @@ bool Step(Attempt &attempt, double now)
             DrawInCombat(helper, target, kHoldRadius);
         if (attempt.state.walking && helper && target && target->IsPlayerRef() && WantsRunOrder())
             OrderRunToPlayer(helper);
+        // [Probe] ShieldRun: on the way to the player under the order.
+        WantShieldRun(helper, attempt.state.walking && target && target->IsPlayerRef() && UnderRunOrder(helper) &&
+                                  CurrentSettings().shieldRun == 1);
         PresentHelpUpProgress(attempt, now);
         return false;
     }
     if (helper)
+    {
         ReleaseDraw(helper);
+        WantShieldRun(helper, false);
+    }
     // Let go too hurt to go on: no order over their rest. It would keep
     // them out of the fight, uncovered, while they get their breath back.
     if (end == HelpUpEnd::HelperHurt && helper && UnderRunOrder(helper))
@@ -1101,7 +1111,10 @@ void EndAllHelpUps(const char *why)
         KeepHoldGlow(attempt.helperGlow, helper.get(), false, now);
         KeepHoldGlow(attempt.targetGlow, target.get(), false, now);
         if (helper)
+        {
             ReleaseDraw(helper.get());
+            WantShieldRun(helper.get(), false);
+        }
         attempt.over = true;
         KeepDown(attempt, target.get(), false);
         PresentHelpUpEnd(attempt, false);

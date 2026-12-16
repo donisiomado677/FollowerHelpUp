@@ -183,6 +183,14 @@ constexpr Entry kEntries[] = {
      [](Settings &s, std::string_view v, std::string &why, std::vector<std::string> &) {
          return Choice(s.runOrder, v, 0, 4, why);
      }},
+    {"Probe", "AreaRearm",
+     [](Settings &s, std::string_view v, std::string &why, std::vector<std::string> &) {
+         return Choice(s.areaRearm, v, 0, 1, why);
+     }},
+    {"Probe", "ShieldRun",
+     [](Settings &s, std::string_view v, std::string &why, std::vector<std::string> &) {
+         return Choice(s.shieldRun, v, 0, 1, why);
+     }},
 };
 
 // The section's name as the table spells it, or nothing for one it does not

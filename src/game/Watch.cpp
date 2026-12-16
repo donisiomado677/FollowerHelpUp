@@ -1,5 +1,6 @@
 #include "game/Watch.h"
 
+#include "game/CombatArea.h"
 #include "game/Log.h"
 #include "game/HelpUp.h"
 #include "game/Party.h"
@@ -238,6 +239,91 @@ std::string WhereLine(RE::Actor *actor, RE::Actor *fallen)
                        std::sqrt(dx * dx + dy * dy), off);
 }
 
+// --- Who stands in their way (stability-14) ---
+
+// Ahead: within this and this many degrees either side of the way to the
+// fallen. Around: within this, any side.
+constexpr float kWayAhead = 150.0f;
+constexpr float kWayHalfAngle = 35.0f;
+constexpr float kWayAround = 90.0f;
+
+bool FightsParty(RE::Actor *one)
+{
+    if (!one->IsInCombat())
+        return false;
+    const auto target = one->GetActorRuntimeData().currentCombatTarget.get();
+    return target && (target->IsPlayerRef() || InParty(target.get()));
+}
+
+std::string Who(RE::Actor *one, float distance)
+{
+    return fmt::format("{} {:.0f} away ({})", NameAndId(one), distance,
+                       InParty(one) || one->IsPlayerRef() ? "ours" : FightsParty(one) ? "a foe" : "not fighting us");
+}
+
+// The nearest one standing ahead of `actor` on the way to the fallen, and
+// the nearest one close by on any side: what a helper who runs on the spot
+// has run into, if it is anyone (stability-11's fall 8: Lydia ran facing the
+// player, 8 s on the spot, and the log could not tell bodies from a rock).
+std::string InTheWay(RE::Actor *actor, RE::Actor *fallen)
+{
+    const auto *lists = RE::ProcessLists::GetSingleton();
+    if (!lists || !actor || !fallen)
+        return "in the way: -";
+    const RE::NiPoint3 at = actor->GetPosition();
+    const RE::NiPoint3 to = fallen->GetPosition();
+    const float wayLength = std::sqrt((to.x - at.x) * (to.x - at.x) + (to.y - at.y) * (to.y - at.y));
+    RE::Actor *ahead = nullptr;
+    float aheadAt = 0.0f;
+    RE::Actor *around = nullptr;
+    float aroundAt = 0.0f;
+    auto look = [&](RE::Actor *one) {
+        if (!one || one == actor || one == fallen || one->IsDead() || !one->Is3DLoaded())
+            return;
+        const RE::NiPoint3 there = one->GetPosition();
+        const float dx = there.x - at.x;
+        const float dy = there.y - at.y;
+        const float flat = std::sqrt(dx * dx + dy * dy);
+        if (std::fabs(there.z - at.z) > 150.0f)
+            return;
+        if (flat <= kWayAround && (!around || flat < aroundAt))
+        {
+            around = one;
+            aroundAt = flat;
+        }
+        if (flat > kWayAhead || wayLength <= 1.0f || flat <= 1.0f)
+            return;
+        const float cosine = (dx * (to.x - at.x) + dy * (to.y - at.y)) / (flat * wayLength);
+        if (cosine >= std::cos(kWayHalfAngle * 3.14159265f / 180.0f) && (!ahead || flat < aheadAt))
+        {
+            ahead = one;
+            aheadAt = flat;
+        }
+    };
+    for (const RE::ActorHandle &handle : lists->highActorHandles)
+    {
+        const auto other = handle.get();
+        look(other.get());
+    }
+    look(RE::PlayerCharacter::GetSingleton());
+    return fmt::format("in the way: {}; close by: {}", ahead ? Who(ahead, aheadAt) : std::string{"nobody"},
+                       around ? Who(around, aroundAt) : std::string{"nobody"});
+}
+
+// Staggered, weapon out, shield in hand (stability-14): a helper pinned by
+// blows is not one blocked by bodies, and Shield Run needs the shield out.
+std::string Hands(RE::Actor *actor)
+{
+    bool staggering = false;
+    const bool staggerKnown = actor->GetGraphVariableBool("IsStaggering", staggering);
+    const auto *state = actor->AsActorState();
+    const RE::TESForm *left = actor->GetEquippedObject(true);
+    const auto *armor = left ? left->As<RE::TESObjectARMO>() : nullptr;
+    return fmt::format("staggering {} (flag {}), weapon drawn {}, shield {}",
+                       staggerKnown ? (staggering ? "1" : "0") : "-", state && state->actorState2.staggered ? 1 : 0,
+                       state && state->IsWeaponDrawn(), armor && armor->IsShield() ? "in hand" : "none");
+}
+
 // One line of everything the combat AI shows of them.
 std::string AiLine(RE::Actor *actor, RE::Actor *fallen, const Enemies &enemies)
 {
@@ -264,7 +350,7 @@ std::string AiLine(RE::Actor *actor, RE::Actor *fallen, const Enemies &enemies)
         "{:.2f} (names unverified); health {:.0f}%, stamina {:.0f}%, magicka {:.0f}%; in combat {}, target {}; "
         "enemies on them {}, near them {}, near the fallen {}; group fleeing {} fighting {}; blocking {}, attacking {} (attack "
         "state {}); moving {}, running {}, sprinting {}, knock state {}; package {:08X} ({}) aimed at {}, step {}; "
-        "{}; effects: {}; {}",
+        "{}; effects: {}; {}; {}; {}; {}",
         state ? (state->isFleeing ? "true" : "false") : "unknown",
         values ? values->GetActorValue(RE::ActorValue::kConfidence) : -1.0f,
         values ? values->GetPermanentActorValue(RE::ActorValue::kConfidence) : -1.0f,
@@ -276,7 +362,8 @@ std::string AiLine(RE::Actor *actor, RE::Actor *fallen, const Enemies &enemies)
         actor->IsBlocking(), actor->IsAttacking(),
         actor->AsActorState() ? static_cast<int>(actor->AsActorState()->GetAttackState()) : -1,
         actor->IsMoving(), motion && motion->IsRunning(), motion && motion->IsSprinting(),
-        motion ? static_cast<int>(motion->GetKnockState()) : -1, package ? package->GetFormID() : 0u, FileOf(package), aimed, step, StyleOf(actor, combat), MindEffects(actor), WhereLine(actor, fallen));
+        motion ? static_cast<int>(motion->GetKnockState()) : -1, package ? package->GetFormID() : 0u, FileOf(package), aimed, step, StyleOf(actor, combat), MindEffects(actor), WhereLine(actor, fallen),
+        Hands(actor), fallen ? InTheWay(actor, fallen) : std::string{"in the way: -"}, AreaSummary(actor));
 }
 
 // Every follower in a fight: a flee turning on or off is said with the
