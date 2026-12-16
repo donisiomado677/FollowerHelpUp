@@ -103,22 +103,6 @@ TEST_CASE("coming closer keeps a walk from stalling", "[approach]")
     REQUIRE(state.bestDistance == 1000.0f);
 }
 
-TEST_CASE("a walk's stall can be set later and is counted afresh when the way over changes", "[approach]")
-{
-    // The hybrid run (core/HybridRun.h) wants its own moment to come first.
-    ApproachState state = BeginApproach(0.0, 1200.0f);
-    REQUIRE(state.stallSeconds == kStallSeconds);
-    state.stallSeconds = 4.5;
-    REQUIRE(AdvanceApproach(state, Walking(1200.0f), 3.5, kReach) == ApproachEnd::None);
-    REQUIRE(AdvanceApproach(state, Walking(1200.0f), 4.4, kReach) == ApproachEnd::None);
-    // An order given: 3 s again, from now, from where they stand.
-    RestartStall(state, 4.4, 1210.0f);
-    state.stallSeconds = kStallSeconds;
-    REQUIRE(state.bestDistance == 1210.0f);
-    REQUIRE(AdvanceApproach(state, Walking(1200.0f), 7.3, kReach) == ApproachEnd::None);
-    REQUIRE(AdvanceApproach(state, Walking(1200.0f), 7.4, kReach) == ApproachEnd::Stalled);
-}
-
 TEST_CASE("a walk with nothing left to do ends before it arrives", "[approach]")
 {
     ApproachState state = BeginApproach(0.0, 800.0f);

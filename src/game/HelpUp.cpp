@@ -5,7 +5,6 @@
 #include "core/Choose.h"
 #include "core/Glow.h"
 #include "core/HelpUp.h"
-#include "core/HybridRun.h"
 #include "game/Acheron.h"
 #include "game/CombatArea.h"
 #include "game/Glow.h"
@@ -88,10 +87,6 @@ struct Attempt
     bool keepsDown = false;
     // The helper's combat AI over the attempt (diagnostic, game/Watch.h).
     AiTrack ai;
-    // [Probe] RunOrder 5: a run to the fallen player led by the area, ordered
-    // over when stuck, let go at the ring (core/HybridRun.h).
-    bool hybrid = false;
-    HybridRun run;
     // Ended in this tick's step; taken off the list once all have stepped.
     bool over = false;
 };
@@ -489,11 +484,7 @@ void Report(const Attempt &attempt, RE::Actor *helper, RE::Actor *target, HelpUp
               now - attempt.state.startedAt, attempt.ownHeld, attempt.state.knocks, attempt.state.strays,
               attempt.shielded > 0.0f ? fmt::format("; {:.0f} health given back to the helper", attempt.shielded)
                                       : std::string{},
-              state +
-                  (attempt.hybrid ? fmt::format("; hybrid: ordered {} time(s), let go at the ring {}", attempt.run.orders,
-                                                attempt.run.released ? "yes" : "no")
-                                  : std::string{}) +
-                  AiSummary(attempt.ai));
+              state + AiSummary(attempt.ai));
 }
 
 // Another helper raised the one this attempt was for: over, with nothing
@@ -519,18 +510,11 @@ void EndAlongside(Attempt &attempt, double now)
 // the fallen player this fall.
 bool g_playerRunStalled = false;
 
-// Whether a run to the fallen player is ordered now. Not in the hybrid
-// (RunOrder 5): there the run decides for itself (HybridStep).
+// Whether a run to the fallen player is ordered now.
 bool WantsRunOrder()
 {
     const int mode = CurrentSettings().runOrder;
-    return (mode >= 2 && mode <= 4) || (mode == 1 && g_playerRunStalled);
-}
-
-// [Probe] RunOrder 5, the hybrid (core/HybridRun.h).
-bool HybridRuns()
-{
-    return CurrentSettings().runOrder == 5;
+    return mode >= 2 || (mode == 1 && g_playerRunStalled);
 }
 
 // An order stands while the player is down and the helper is on their way
@@ -566,105 +550,16 @@ void SweepRunOrders(RE::PlayerCharacter *player, double now)
             }
             else if (!Resting(id, now))
                 why = "not sent again";
-            // In the hybrid, inside the ring: the next run lets the order go
-            // at once (core/HybridRun.h, an order left from the rest).
-            else if (const float cut = HybridRuns() ? (std::max)(g_style.reach, CurrentSettings().hybridRing)
-                                                    : g_style.reach;
-                     !(DistanceBetween(helper, player) > cut))
+            else if (!(DistanceBetween(helper, player) > g_style.reach))
             {
                 std::erase_if(g_rests, [id](const Rest &r) { return r.helperId == id; });
-                log::info("order: {} is {} while resting -- the rest is cut", NameAndId(helper),
-                          HybridRuns() ? fmt::format("inside the ring ({:.0f})", cut) : std::string{"by the player"});
+                log::info("order: {} is by the player while resting -- the rest is cut", NameAndId(helper));
             }
         }
         if (why)
             EndRunOrder(id, why);
     }
     KeepOrderedOutOfCombat();
-}
-
-// The hybrid's start (core/HybridRun.h): led by the area, unless there is
-// no area, or no fight of their own for it to lead them in -- then the
-// order at once, as the run's first. An order left standing from the rest
-// is the run's first too, let go at the ring.
-std::string HybridBegin(Attempt &attempt, RE::Actor *helper, bool drawn, float distance, double now)
-{
-    const Settings &settings = CurrentSettings();
-    const double stuck = HybridStuckSeconds(settings.fallWaitSeconds);
-    const bool ordered = UnderRunOrder(helper);
-    attempt.hybrid = true;
-    attempt.run = BeginHybrid(now, distance, ordered);
-    std::string how;
-    if (ordered)
-        how = fmt::format("under the order left from the rest, let go inside {:.0f}", settings.hybridRing);
-    // A run to the player given up already this fall: the area has had its
-    // chance. Without this a helper who crawls -- closer by 32 units now and
-    // then, never stuck for the moment, too slow to get there -- is given up
-    // at the deadline, and the next run crawls again (seen replaying the
-    // rule over the play of 2026-12-16 at a 60 s wait).
-    else if (!drawn || !helper->IsInCombat() || g_playerRunStalled)
-    {
-        const char *why = !drawn                  ? "no area to lead them"
-                          : !helper->IsInCombat() ? "no fight of their own"
-                                                  : "a run to the player given up this fall";
-        if (OrderRunToPlayer(helper))
-        {
-            NoteHybridOrderAtStart(attempt.run, now, distance, settings.hybridRing);
-            how = fmt::format("ordered at once ({}){}", why,
-                              attempt.run.ringExit ? fmt::format(", let go inside {:.0f}", settings.hybridRing)
-                                                   : std::string{", all the way"});
-        }
-        else
-            how = fmt::format("{}, and no order could be given", why);
-    }
-    else
-        how = fmt::format("the area first, the order after {:.1f} s no closer, let go inside {:.0f}", stuck,
-                          settings.hybridRing);
-    attempt.state.walk.stallSeconds = HybridWalkStallSeconds(UnderRunOrder(helper), stuck);
-    return how;
-}
-
-// One look of the hybrid on the way: the order given, let go, or kept.
-void HybridStep(Attempt &attempt, RE::Actor *helper, float distance, double now)
-{
-    const Settings &settings = CurrentSettings();
-    HybridSeen seen;
-    seen.ordered = UnderRunOrder(helper);
-    seen.distance = distance;
-    seen.ring = settings.hybridRing;
-    seen.stuckSeconds = HybridStuckSeconds(settings.fallWaitSeconds);
-    const double stuckFor = now - attempt.run.progressAt;
-    switch (StepHybrid(attempt.run, seen, now))
-    {
-    case HybridMove::Order:
-        if (OrderRunToPlayer(helper))
-        {
-            RestartStall(attempt.state.walk, now, distance);
-            log::info("order: {} came no closer for {:.1f} s at {:.0f} away (in combat {}) -- the order takes over "
-                      "(hybrid, order {} of {}{})",
-                      NameAndId(helper), stuckFor, distance, helper->IsInCombat(), attempt.run.orders,
-                      kHybridMaxOrders,
-                      attempt.run.ringExit ? fmt::format(", let go inside {:.0f}", seen.ring)
-                                           : std::string{", all the way"});
-        }
-        else
-            log::info("order: {} came no closer for {:.1f} s at {:.0f} away -- no order could be given, the area "
-                      "goes on",
-                      NameAndId(helper), stuckFor, distance);
-        break;
-    case HybridMove::Release:
-        log::info("order: {} is inside the ring ({:.0f} of {:.0f}) -- let go to the area, in combat {}",
-                  NameAndId(helper), distance, seen.ring, helper->IsInCombat());
-        EndRunOrder(attempt.helperId, "inside the ring -- the area leads them on");
-        RestartStall(attempt.state.walk, now, distance);
-        break;
-    case HybridMove::Keep:
-        // Kept: put back first if a quest took it out of their arrays.
-        if (seen.ordered)
-            OrderRunToPlayer(helper);
-        break;
-    }
-    attempt.state.walk.stallSeconds = HybridWalkStallSeconds(UnderRunOrder(helper), seen.stuckSeconds);
 }
 
 // One step of one attempt: true when it is over. Every way out of it lets
@@ -684,11 +579,8 @@ bool Step(Attempt &attempt, double now)
     // back in, and the hold must not end as a fight over meanwhile. The
     // downed player's own combat may lapse while enemies fight on (they let
     // a downed player go), so whoever fights the party counts too.
-    // In the hybrid the same holds on the way: one let go at the ring is
-    // out of combat for a second or two (1.0-2.0 s seen after an order let
-    // go by the player, 2026-12-16), and walks to the player meanwhile.
     seen.helperInCombat = helper && (InFight(helper) || helper->IsPlayerRef() ||
-                                     ((!attempt.state.walking || attempt.hybrid) && target && target->IsPlayerRef() &&
+                                     (!attempt.state.walking && target && target->IsPlayerRef() &&
                                       (target->IsInCombat() || FoesFightParty())));
     seen.helperKnocked = Knocked(helper);
     seen.helperLeavesWhenAway = helper && helper->IsPlayerRef();
@@ -753,13 +645,8 @@ bool Step(Attempt &attempt, double now)
         // Kept aimed: put back if anything turned it off.
         if (helper && target)
             DrawInCombat(helper, target, kHoldRadius);
-        if (attempt.state.walking && helper && target && target->IsPlayerRef())
-        {
-            if (attempt.hybrid)
-                HybridStep(attempt, helper, seen.distance, now);
-            else if (WantsRunOrder())
-                OrderRunToPlayer(helper);
-        }
+        if (attempt.state.walking && helper && target && target->IsPlayerRef() && WantsRunOrder())
+            OrderRunToPlayer(helper);
         // [Probe] ShieldRun: on the way to the player under the order.
         WantShieldRun(helper, attempt.state.walking && target && target->IsPlayerRef() && UnderRunOrder(helper) &&
                                   CurrentSettings().shieldRun == 1);
@@ -857,18 +744,14 @@ void Begin(RE::Actor *helper, RE::Actor *target, float distance, double now)
     attempt.lastDistance = distance;
     DownSince *fall = FallOf(attempt.targetId);
     attempt.state = BeginHelpUp(now, g_style, distance, /*run*/ true, kApproachMaxSeconds, fall ? fall->held : 0.0);
-    const bool toPlayer = attempt.state.walking && target->IsPlayerRef();
-    if (toPlayer && WantsRunOrder())
+    if (attempt.state.walking && target->IsPlayerRef() && WantsRunOrder())
         OrderRunToPlayer(helper);
-    const bool drawn = DrawInCombat(helper, target, kHoldRadius);
-    const std::string hybrid =
-        toPlayer && HybridRuns() ? "; hybrid: " + HybridBegin(attempt, helper, drawn, distance, now) : std::string{};
     // Begun by them already, or on the way under a covering order: covered
     // from this moment.
     if (!attempt.state.walking || CoversOnTheWay(helper))
         attempt.lastHealth = ReadStat(helper, RE::ActorValue::kHealth).current;
     // An order is a way over of its own, area or not.
-    const bool held = drawn || UnderRunOrder(helper);
+    const bool held = DrawInCombat(helper, target, kHoldRadius) || UnderRunOrder(helper);
     if (attempt.state.walking && !held)
     {
         log::debug("help: {} cannot be drawn to {} ({:.0f} away) -- not begun", NameAndId(helper), NameAndId(target),
@@ -879,8 +762,8 @@ void Begin(RE::Actor *helper, RE::Actor *target, float distance, double now)
         return;
     }
     if (attempt.state.walking)
-        log::info("help: {} runs {:.0f} to {} ({:.1f} s allowed{})", NameAndId(helper), distance, NameAndId(target),
-                  attempt.state.walk.deadline - attempt.state.walk.startedAt, hybrid);
+        log::info("help: {} runs {:.0f} to {} ({:.1f} s allowed)", NameAndId(helper), distance, NameAndId(target),
+                  attempt.state.walk.deadline - attempt.state.walk.startedAt);
     else
         log::info("help: {} helps {} up from {:.0f} away{}", NameAndId(helper), NameAndId(target), distance,
                   held || helper->IsPlayerRef() ? "" : " (no area to hold them there)");
@@ -1120,15 +1003,10 @@ bool TickHelpUps(double now, const std::vector<RE::Actor *> &followers)
     // flag says nothing then: while an order stands the fight goes on as long
     // as anyone fights the party. Counting the order itself as a fight kept
     // the fight going after it was won, and the fallen player died waiting.
-    // The same for a helper on their way to the player or by them: one whose
-    // order was let go (by them, or at the hybrid's ring) is out of combat
-    // for a second or two, at times for the rest of the hold (2026-12-16),
-    // and the fight must not read as won meanwhile.
     auto *player = RE::PlayerCharacter::GetSingleton();
-    const bool helpersOut = RunOrderCount() > 0 || (player && BeingHelped(player->GetFormID()));
     const bool partyFighting = (player && player->IsInCombat()) ||
                                std::ranges::any_of(followers, [](RE::Actor *a) { return a && a->IsInCombat(); }) ||
-                               (helpersOut && FoesFightParty());
+                               (RunOrderCount() > 0 && FoesFightParty());
     SayFightWhileDown(player, followers, partyFighting);
     std::erase_if(g_raised, [now, partyFighting](Raised &r) {
         auto *actor = RE::TESForm::LookupByID<RE::Actor>(r.targetId);

@@ -13,8 +13,6 @@
 // standing and adds a note. The parser never fails: a broken file is the
 // defaults and a list of what was wrong with it.
 
-#include "core/HybridRun.h"
-
 #include <string>
 #include <string_view>
 #include <vector>
@@ -59,15 +57,8 @@ struct Settings
     // combat AI cannot overrule. 0 never, 1 once a helper has stalled on the
     // way this fall, 2 on every run to the player, 3 as 2 and the helper's
     // combat is ended whenever they are in it under the order, 4 as 3
-    // without the package: their combat ended, nothing else. 5, the hybrid
-    // (stability-16, core/HybridRun.h): the combat area leads them first,
-    // the order of 3 takes over once they are stuck, and lets go inside
-    // the ring below.
-    int runOrder{5};
-    // RunOrder 5: the ring round the fallen player inside which the order
-    // lets go and the area leads them the rest of the way, in units, 200
-    // (the reach: never before arrival) to 2000.
-    float hybridRing{kHybridRingDefault};
+    // without the package: their combat ended, nothing else.
+    int runOrder{3};
     // stability-14: 1 has a helper with a shield in hand sprint to the
     // fallen player under the order with the shield raised, as the player's
     // Shield Charge does (game/ShieldRun.h); the look only, nobody is pushed.

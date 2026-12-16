@@ -53,12 +53,6 @@ ApproachState BeginApproach(double now, float distance, double maxSeconds) noexc
     return state;
 }
 
-void RestartStall(ApproachState &state, double now, float distance) noexcept
-{
-    state.bestDistance = distance;
-    state.progressAt = now;
-}
-
 ApproachEnd AdvanceApproach(ApproachState &state, const ApproachSeen &seen, double now, float reach) noexcept
 {
     // Knocked about since the last step: every clock moves on by as long,
@@ -94,7 +88,7 @@ ApproachEnd AdvanceApproach(ApproachState &state, const ApproachSeen &seen, doub
         state.bestDistance = seen.distance;
         state.progressAt = now;
     }
-    else if (now - state.progressAt >= state.stallSeconds)
+    else if (now - state.progressAt >= kStallSeconds)
         return ApproachEnd::Stalled;
 
     if (now >= state.deadline)

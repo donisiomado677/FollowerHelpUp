@@ -83,18 +83,6 @@ namespace
     return true;
 }
 
-// [Probe] HybridRing: the hybrid run's ring, the reach to 2000 units.
-[[nodiscard]] bool HybridRing(float &into, std::string_view value, std::string &why)
-{
-    const auto number = ReadNumber(value);
-    if (!number)
-        return why = "not a number", false;
-    if (*number < kHybridRingMin || *number > kHybridRingMax)
-        return why = std::format("must be between {} and {}", kHybridRingMin, kHybridRingMax), false;
-    into = static_cast<float>(*number);
-    return true;
-}
-
 // One of a few whole numbers, `least` to `most`.
 [[nodiscard]] bool Choice(int &into, std::string_view value, int least, int most, std::string &why)
 {
@@ -193,11 +181,7 @@ constexpr Entry kEntries[] = {
 
     {"Probe", "RunOrder",
      [](Settings &s, std::string_view v, std::string &why, std::vector<std::string> &) {
-         return Choice(s.runOrder, v, 0, 5, why);
-     }},
-    {"Probe", "HybridRing",
-     [](Settings &s, std::string_view v, std::string &why, std::vector<std::string> &) {
-         return HybridRing(s.hybridRing, v, why);
+         return Choice(s.runOrder, v, 0, 4, why);
      }},
     {"Probe", "ShieldRun",
      [](Settings &s, std::string_view v, std::string &why, std::vector<std::string> &) {

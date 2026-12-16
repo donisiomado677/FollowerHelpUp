@@ -292,37 +292,20 @@ TEST_CASE("settings: copying the balance takes all of [Balance] and nothing else
     REQUIRE(to == expected);
 }
 
-TEST_CASE("settings: the probe's run order is read from [Probe] -- 0 to 5 and the hybrid by default")
+TEST_CASE("settings: the probe's run order is read from [Probe] -- 0 to 4, anything else noted")
 {
     std::vector<std::string> notes;
-    REQUIRE(ParseSettings("", notes).runOrder == 5);
+    REQUIRE(ParseSettings("", notes).runOrder == 3);
     REQUIRE(ParseSettings("[Probe]\nRunOrder = 0\n", notes).runOrder == 0);
     REQUIRE(ParseSettings("[Probe]\nRunOrder = 1\n", notes).runOrder == 1);
     REQUIRE(ParseSettings("[Probe]\nRunOrder = 2\n", notes).runOrder == 2);
     REQUIRE(ParseSettings("[Probe]\nRunOrder = 3\n", notes).runOrder == 3);
     REQUIRE(ParseSettings("[Probe]\nRunOrder = 4\n", notes).runOrder == 4);
-    REQUIRE(ParseSettings("[Probe]\nRunOrder = 5\n", notes).runOrder == 5);
     REQUIRE(notes.empty());
-    REQUIRE(ParseSettings("[Probe]\nRunOrder = 6\n", notes).runOrder == 5);
-    REQUIRE(ParseSettings("[Probe]\nRunOrder = 0.5\n", notes).runOrder == 5);
+    REQUIRE(ParseSettings("[Probe]\nRunOrder = 5\n", notes).runOrder == 3);
+    REQUIRE(ParseSettings("[Probe]\nRunOrder = 0.5\n", notes).runOrder == 3);
     REQUIRE(notes.size() == 2);
     REQUIRE(AnyNoteNames(notes, "RunOrder"));
-}
-
-TEST_CASE("settings: the hybrid's ring is read from [Probe] -- the reach to 2000 units")
-{
-    std::vector<std::string> notes;
-    REQUIRE(ParseSettings("", notes).hybridRing == fhu::kHybridRingDefault);
-    REQUIRE(ParseSettings("[Probe]\nHybridRing = 200\n", notes).hybridRing == 200.0f);
-    REQUIRE(ParseSettings("[Probe]\nHybridRing = 650\n", notes).hybridRing == 650.0f);
-    REQUIRE(ParseSettings("[Probe]\nHybridRing = 2000\n", notes).hybridRing == 2000.0f);
-    REQUIRE(notes.empty());
-    REQUIRE(ParseSettings("[Probe]\nHybridRing = 150\n", notes).hybridRing == fhu::kHybridRingDefault);
-    REQUIRE(ParseSettings("[Probe]\nHybridRing = far\n", notes).hybridRing == fhu::kHybridRingDefault);
-    REQUIRE(notes.size() == 2);
-    REQUIRE(AnyNoteNames(notes, "HybridRing"));
-    // Not the menu's to set.
-    REQUIRE(ParseBalanceOver(Settings{}, "[Probe]\nHybridRing = 900\n", notes).hybridRing == fhu::kHybridRingDefault);
 }
 
 TEST_CASE("settings: the stability-14 probe ShieldRun is 0 or 1, off by default")
@@ -331,7 +314,7 @@ TEST_CASE("settings: the stability-14 probe ShieldRun is 0 or 1, off by default"
     REQUIRE(ParseSettings("", notes).shieldRun == 0);
     const Settings on = ParseSettings("[Probe]\nShieldRun = 1\n", notes);
     REQUIRE(on.shieldRun == 1);
-    REQUIRE(on.runOrder == 5);
+    REQUIRE(on.runOrder == 3);
     REQUIRE(notes.empty());
     REQUIRE(ParseSettings("[Probe]\nShieldRun = yes\n", notes).shieldRun == 0);
     REQUIRE(notes.size() == 1);
