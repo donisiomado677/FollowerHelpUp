@@ -948,7 +948,17 @@ bool ChooseAndBegin(double now, const std::vector<RE::Actor *> &followers)
 bool TickHelpUps(double now, const std::vector<RE::Actor *> &followers)
 {
     if (g_balancePending && g_attempts.empty())
+    {
         TakeBalance();
+        // Switched off while a help up was under way: a raise that ended in
+        // the wait went on the list by the old setting. Forgotten now.
+        if (!g_oncePerFight && !g_raised.empty())
+        {
+            log::info("balance: once a fight is off -- {} raised this fight may be helped up again",
+                      g_raised.size());
+            g_raised.clear();
+        }
+    }
     std::erase_if(g_rests, [now](const Rest &r) { return now >= r.until; });
     // Once a fight: forgotten when the whole party has been out of it a while.
     // Not the one raised alone: Acheron calms whoever it defeats, the player
