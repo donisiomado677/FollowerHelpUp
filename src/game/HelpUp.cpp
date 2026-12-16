@@ -597,9 +597,16 @@ std::string HybridBegin(Attempt &attempt, RE::Actor *helper, bool drawn, float d
     std::string how;
     if (ordered)
         how = fmt::format("under the order left from the rest, let go inside {:.0f}", settings.hybridRing);
-    else if (!drawn || !helper->IsInCombat())
+    // A run to the player given up already this fall: the area has had its
+    // chance. Without this a helper who crawls -- closer by 32 units now and
+    // then, never stuck for the moment, too slow to get there -- is given up
+    // at the deadline, and the next run crawls again (seen replaying the
+    // rule over the play of 2026-12-16 at a 60 s wait).
+    else if (!drawn || !helper->IsInCombat() || g_playerRunStalled)
     {
-        const char *why = !drawn ? "no area to lead them" : "no fight of their own";
+        const char *why = !drawn                  ? "no area to lead them"
+                          : !helper->IsInCombat() ? "no fight of their own"
+                                                  : "a run to the player given up this fall";
         if (OrderRunToPlayer(helper))
         {
             NoteHybridOrderAtStart(attempt.run, now, distance, settings.hybridRing);
@@ -1113,10 +1120,15 @@ bool TickHelpUps(double now, const std::vector<RE::Actor *> &followers)
     // flag says nothing then: while an order stands the fight goes on as long
     // as anyone fights the party. Counting the order itself as a fight kept
     // the fight going after it was won, and the fallen player died waiting.
+    // The same for a helper on their way to the player or by them: one whose
+    // order was let go (by them, or at the hybrid's ring) is out of combat
+    // for a second or two, at times for the rest of the hold (2026-12-16),
+    // and the fight must not read as won meanwhile.
     auto *player = RE::PlayerCharacter::GetSingleton();
+    const bool helpersOut = RunOrderCount() > 0 || (player && BeingHelped(player->GetFormID()));
     const bool partyFighting = (player && player->IsInCombat()) ||
                                std::ranges::any_of(followers, [](RE::Actor *a) { return a && a->IsInCombat(); }) ||
-                               (RunOrderCount() > 0 && FoesFightParty());
+                               (helpersOut && FoesFightParty());
     SayFightWhileDown(player, followers, partyFighting);
     std::erase_if(g_raised, [now, partyFighting](Raised &r) {
         auto *actor = RE::TESForm::LookupByID<RE::Actor>(r.targetId);
