@@ -363,6 +363,42 @@ void End(Standing &standing, const char *why)
               "under it",
               helper ? NameAndId(helper.get()) : fmt::format("{:08X}", standing.helperId), why, taken,
               RunningOf(helper.get()), standing.combatStops);
+    // Nothing of ours may reach a save: the package should be gone from
+    // what they run now. Not seen so far; said loudly if it ever is.
+    if (helper && standing.package && helper->GetCurrentPackage() == standing.package)
+        log::warn("order: {} still runs our package {:08X} after it was taken back ({})", NameAndId(helper.get()),
+                  standing.package->GetFormID(), why);
+}
+
+// Whether the package is in any of the helper's alias arrays. Under the lock.
+bool HoldsLocked(RE::ExtraAliasInstanceArray &extra, const RE::TESPackage *package)
+{
+    bool holds = false;
+    ForEachArray(extra, [&](const RE::BGSRefAliasInstanceData &, Packages &packages) {
+        holds = holds || std::ranges::find(packages, package) != packages.end();
+    });
+    return holds;
+}
+
+// An order standing whose package is gone from every array of theirs (a
+// quest refilled its alias): put first again, once it is seen missing.
+void PutBackIfGone(RE::Actor *helper, Standing &standing)
+{
+    if (!standing.package)
+        return;
+    auto *extra = helper->extraList.GetByType<RE::ExtraAliasInstanceArray>();
+    if (!extra)
+        return;
+    std::string where;
+    {
+        RE::BSWriteLockGuard guard{extra->lock};
+        if (HoldsLocked(*extra, standing.package))
+            return;
+        where = PutFirst(*extra, standing.package, helper->GetCurrentPackage(), false);
+    }
+    helper->EvaluatePackage(true, false);
+    log::info("order: {} -- our package was gone from their arrays; put back first in {}, running {} now",
+              NameAndId(helper), where.empty() ? std::string{"nowhere"} : where, RunningOf(helper));
 }
 
 } // namespace
@@ -371,8 +407,12 @@ bool OrderRunToPlayer(RE::Actor *helper)
 {
     if (!helper || helper->IsPlayerRef())
         return false;
-    if (UnderRunOrder(helper))
+    if (const auto standing = std::ranges::find(g_standing, helper->GetFormID(), &Standing::helperId);
+        standing != g_standing.end())
+    {
+        PutBackIfGone(helper, *standing);
         return true;
+    }
     // RunOrder 4: no package, only out of the fight.
     if (CurrentSettings().runOrder == 4)
     {

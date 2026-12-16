@@ -648,6 +648,10 @@ bool Step(Attempt &attempt, double now)
     }
     if (helper)
         ReleaseDraw(helper);
+    // Let go too hurt to go on: no order over their rest. It would keep
+    // them out of the fight, uncovered, while they get their breath back.
+    if (end == HelpUpEnd::HelperHurt && helper && UnderRunOrder(helper))
+        EndRunOrder(attempt.helperId, "too hurt to go on");
     // Stuck on the way to the fallen player: from now on this fall, the run
     // to them is an order (game/RunOrder.h). Given at once, so the rest that
     // follows a run given up is spent on the way.
