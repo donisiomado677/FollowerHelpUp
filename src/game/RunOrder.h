@@ -52,12 +52,12 @@ bool OrderRunToPlayer(RE::Actor *helper);
 // there is none. Game thread.
 void EndRunOrder(std::uint32_t helperId, const char *why);
 
-// [Probe] RunOrder 3 and 4: whether `helper` is under an order that takes
+// [Probe] RunOrder 3, 4 and 5: whether `helper` is under an order that takes
 // them out of the fight, and so is covered on the way (a share of the
 // damage given back, as by the fallen). Game thread.
 [[nodiscard]] bool CoversOnTheWay(const RE::Actor *helper);
 
-// [Probe] RunOrder 3 and 4: every helper under an order who is in combat is
+// [Probe] RunOrder 3, 4 and 5: every helper under an order who is in combat is
 // taken out of it again, and the log counts it. Every frame, from the
 // player's update, and each look. Game thread.
 void KeepOrderedOutOfCombat();

@@ -99,10 +99,16 @@ void LoadSettings()
         for (const std::string &note : notes)
             log::warn("settings: {}: {}", kBalancePath, note);
     }
-    log::info("settings: the mod is {}, log level {}, default run distance {:.0f}, probe RunOrder {}, "
+    log::info("settings: the mod is {}, log level {}, default run distance {:.0f}, probe RunOrder {}{}, "
               "ShieldRun {}",
               fresh.enabled ? "on" : "OFF (Enabled = false)", fresh.logLevel, fresh.defaultRunDistance,
-              fresh.runOrder, fresh.shieldRun);
+              fresh.runOrder,
+              fresh.runOrder == 5
+                  ? fmt::format(" (hybrid: the area first, the order after {:.1f} s stuck at a wait of {:.0f} s, "
+                                "let go inside a ring of {:.0f})",
+                                HybridStuckSeconds(fresh.fallWaitSeconds), fresh.fallWaitSeconds, fresh.hybridRing)
+                  : std::string{},
+              fresh.shieldRun);
 
     g_settings = std::move(fresh);
     log::SetLevel(LevelOf(g_settings.logLevel));

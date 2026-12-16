@@ -74,6 +74,9 @@ struct ApproachState
     double outOfCombatSince{-1.0}; // when the giver was first seen out of the fight; -1 while in it
     double lastAt{0.0};            // the last step, for the time the giver was knocked about
     double pausedFor{0.0};         // how long the clocks have stood still in all
+    // How long without coming closer is a stall: kStallSeconds, or longer
+    // where something else should act first (core/HybridRun.h).
+    double stallSeconds{kStallSeconds};
 };
 
 [[nodiscard]] ApproachState BeginApproach(double now, float distance, double maxSeconds = kApproachMaxSeconds) noexcept;
@@ -87,6 +90,10 @@ struct ApproachSeen
     bool giverInCombat{true};
     bool giverKnocked{false};   // staggered, knocked down or ragdolled: not walking, through no fault of the walk
 };
+
+// The way over changed (an order given or let go, core/HybridRun.h): the
+// stall is counted afresh from here, as if they had just come closer.
+void RestartStall(ApproachState &state, double now, float distance) noexcept;
 
 // The step from what is seen; keeps the state's account of the walk.
 // Arrival is asked before the clock, so one who reaches them on the

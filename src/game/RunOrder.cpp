@@ -53,11 +53,12 @@ struct Standing
     bool saidNowhere{false}; // "no array to put it back in" said already
 };
 
-// [Probe] RunOrder 3 and 4: the order takes them out of the fight.
+// [Probe] RunOrder 3 and 4: the order takes them out of the fight. And 5,
+// the hybrid: its order, when it is given, is 3's (core/HybridRun.h).
 bool StopsCombat()
 {
     const int mode = CurrentSettings().runOrder;
-    return mode == 3 || mode == 4;
+    return mode == 3 || mode == 4 || mode == 5;
 }
 std::vector<Standing> g_standing;
 

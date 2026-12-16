@@ -48,6 +48,7 @@ target_sources(
         src/core/FollowerKey.cpp
         src/core/Glow.cpp
         src/core/HelpUp.cpp
+        src/core/HybridRun.cpp
         src/core/OwnFall.cpp
         src/core/PlayClock.cpp
         src/core/Rearm.cpp
@@ -79,6 +80,7 @@ if(FHU_TESTS)
             tests/test_followerkey.cpp
             tests/test_glow.cpp
             tests/test_helpup.cpp
+            tests/test_hybrid.cpp
             tests/test_own_fall.cpp
             tests/test_playclock.cpp
             tests/test_rearm.cpp
