@@ -404,11 +404,27 @@ void PutBackIfGone(RE::Actor *helper, Standing &standing)
               NameAndId(helper), where, RunningOf(helper));
 }
 
+// The package's layout and the engine's calls behind the order were read on
+// 1.6.1170 alone, as the combat areas were (game/CombatArea.cpp): on SE and
+// VR no order is given, and a follower helps only someone they already
+// stand by, as in 0.3.0. Said once.
+bool OrdersHere()
+{
+    static const bool here = [] {
+        const bool ok = REL::Module::IsAE() && !REL::Module::IsVR();
+        if (!ok)
+            log::info("order: not on this version of the game (read on 1.6.1170 only) -- no order to run to the "
+                      "fallen player; a follower helps only someone they already stand by");
+        return ok;
+    }();
+    return here;
+}
+
 } // namespace
 
 bool OrderRunToPlayer(RE::Actor *helper)
 {
-    if (!helper || helper->IsPlayerRef())
+    if (!helper || helper->IsPlayerRef() || !OrdersHere())
         return false;
     if (const auto standing = std::ranges::find(g_standing, helper->GetFormID(), &Standing::helperId);
         standing != g_standing.end())
