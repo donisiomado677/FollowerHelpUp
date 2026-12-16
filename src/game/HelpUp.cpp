@@ -1003,10 +1003,15 @@ bool TickHelpUps(double now, const std::vector<RE::Actor *> &followers)
     // flag says nothing then: while an order stands the fight goes on as long
     // as anyone fights the party. Counting the order itself as a fight kept
     // the fight going after it was won, and the fallen player died waiting.
+    // The same for a helper on their way to the player or by them: one whose
+    // order was let go by the player is out of combat for a second or two,
+    // at times for the rest of the hold (measured 2026-12-16), and the fight
+    // must not read as won meanwhile.
     auto *player = RE::PlayerCharacter::GetSingleton();
+    const bool helpersOut = RunOrderCount() > 0 || (player && BeingHelped(player->GetFormID()));
     const bool partyFighting = (player && player->IsInCombat()) ||
                                std::ranges::any_of(followers, [](RE::Actor *a) { return a && a->IsInCombat(); }) ||
-                               (RunOrderCount() > 0 && FoesFightParty());
+                               (helpersOut && FoesFightParty());
     SayFightWhileDown(player, followers, partyFighting);
     std::erase_if(g_raised, [now, partyFighting](Raised &r) {
         auto *actor = RE::TESForm::LookupByID<RE::Actor>(r.targetId);
