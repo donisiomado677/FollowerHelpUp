@@ -1,6 +1,10 @@
 #pragma once
-// A probe ([Probe] RunOrder, stability-7, 2026-12-15): an order to run to the fallen player
-// that the combat AI cannot overrule. Seen in play the same day: in a fight
+// An order to run to the fallen player that the combat AI cannot overrule.
+// First a probe of the test builds ([Probe] RunOrder, 2026-12-15); its mode 3
+// is fixed behaviour since 0.3.5, with no setting: on every run to the fallen
+// player the helper is ordered there from the first moment, taken out of the
+// fight (again whenever the engine draws them back in), covered on the way,
+// and let go the step they arrive. Seen in play on 2026-12-15: in a fight
 // with ten soldiers both followers stood 500 to 1100 units from the fallen
 // player for a whole minute, fighting their own targets; the combat area we
 // draw them with does not take a helper out of a crowd, and the player died.
@@ -34,8 +38,7 @@ namespace fhu::game
 {
 
 // Order `helper` to run to the player. True when the order stands (made now
-// or already standing). [Probe] RunOrder 4 gives no package: the order is
-// only their combat ended and kept ended. Game thread.
+// or already standing). Game thread.
 bool OrderRunToPlayer(RE::Actor *helper);
 
 // Whether `helper` is under an order now. Game thread.
@@ -52,14 +55,14 @@ bool OrderRunToPlayer(RE::Actor *helper);
 // there is none. Game thread.
 void EndRunOrder(std::uint32_t helperId, const char *why);
 
-// [Probe] RunOrder 3 and 4: whether `helper` is under an order that takes
-// them out of the fight, and so is covered on the way (a share of the
-// damage given back, as by the fallen). Game thread.
+// Whether `helper` is under the order, which takes them out of the fight,
+// and so is covered on the way (a share of the damage given back, as by the
+// fallen). Game thread.
 [[nodiscard]] bool CoversOnTheWay(const RE::Actor *helper);
 
-// [Probe] RunOrder 3 and 4: every helper under an order who is in combat is
-// taken out of it again, and the log counts it. Every frame, from the
-// player's update, and each look. Game thread.
+// Every helper under an order who is in combat is taken out of it again,
+// and the log counts it. Every frame, from the player's update, and each
+// look. Game thread.
 void KeepOrderedOutOfCombat();
 
 // Before a save and before a load: every order taken back. Game thread.

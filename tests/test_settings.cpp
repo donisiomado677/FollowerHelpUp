@@ -292,40 +292,16 @@ TEST_CASE("settings: copying the balance takes all of [Balance] and nothing else
     REQUIRE(to == expected);
 }
 
-TEST_CASE("settings: the probe's run order is read from [Probe] -- 0 to 4, anything else noted")
+// The test builds' [Probe] section (RunOrder, ShieldRun) is gone in 0.3.5: the
+// order to run to the fallen player is fixed behaviour. An ini kept from a test
+// build only gets a note; nothing in it changes what the mod does.
+TEST_CASE("settings: a test build's [Probe] lines are only noted and change nothing")
 {
     std::vector<std::string> notes;
-    REQUIRE(ParseSettings("", notes).runOrder == 3);
-    REQUIRE(ParseSettings("[Probe]\nRunOrder = 0\n", notes).runOrder == 0);
-    REQUIRE(ParseSettings("[Probe]\nRunOrder = 1\n", notes).runOrder == 1);
-    REQUIRE(ParseSettings("[Probe]\nRunOrder = 2\n", notes).runOrder == 2);
-    REQUIRE(ParseSettings("[Probe]\nRunOrder = 3\n", notes).runOrder == 3);
-    REQUIRE(ParseSettings("[Probe]\nRunOrder = 4\n", notes).runOrder == 4);
-    REQUIRE(notes.empty());
-    REQUIRE(ParseSettings("[Probe]\nRunOrder = 5\n", notes).runOrder == 3);
-    REQUIRE(ParseSettings("[Probe]\nRunOrder = 0.5\n", notes).runOrder == 3);
-    REQUIRE(notes.size() == 2);
-    REQUIRE(AnyNoteNames(notes, "RunOrder"));
-}
-
-TEST_CASE("settings: the stability-14 probe ShieldRun is 0 or 1, off by default")
-{
-    std::vector<std::string> notes;
-    REQUIRE(ParseSettings("", notes).shieldRun == 0);
-    const Settings on = ParseSettings("[Probe]\nShieldRun = 1\n", notes);
-    REQUIRE(on.shieldRun == 1);
-    REQUIRE(on.runOrder == 3);
-    REQUIRE(notes.empty());
-    REQUIRE(ParseSettings("[Probe]\nShieldRun = yes\n", notes).shieldRun == 0);
-    REQUIRE(notes.size() == 1);
-    REQUIRE(AnyNoteNames(notes, "ShieldRun"));
-}
-
-TEST_CASE("settings: the menu's balance file cannot turn the stability-14 probe on")
-{
-    std::vector<std::string> notes;
-    const Settings over = ParseBalanceOver(Settings{}, "[Probe]\nShieldRun = 1\n", notes);
-    REQUIRE(over.shieldRun == 0);
+    const Settings settings = ParseSettings("[Probe]\nRunOrder = 0\nShieldRun = 1\n", notes);
+    REQUIRE(settings == Settings{});
+    REQUIRE_FALSE(notes.empty());
+    REQUIRE(AnyNoteNames(notes, "Probe"));
 }
 
 // The menu's balance lives in a file of its own, read over the shipped one:
@@ -334,27 +310,28 @@ TEST_CASE("settings: a second file read over the first changes only what it says
 {
     std::vector<std::string> notes;
     const Settings base =
-        ParseSettings("[Balance]\nHoldSeconds = 2\nCoverPercent = 80\n[Probe]\nRunOrder = 1\n", notes);
+        ParseSettings("[Balance]\nHoldSeconds = 2\nCoverPercent = 80\n[HelpUp]\nDefaultRunDistance = 512\n", notes);
     const Settings over = ParseSettingsOver(base, "[Balance]\nCoverPercent = 100\nOncePerFight = false\n", notes);
     REQUIRE(notes.empty());
     REQUIRE(over.coverPercent == 100.0f);
     REQUIRE(!over.oncePerFight);
     REQUIRE(over.holdSeconds == 2.0);
-    REQUIRE(over.runOrder == 1);
+    REQUIRE(over.defaultRunDistance == 512.0f);
     REQUIRE(ParseSettingsOver(base, "", notes) == base);
 }
 
 TEST_CASE("settings: the balance file gives the balance alone")
 {
     std::vector<std::string> notes;
-    const Settings base = ParseSettings("[Balance]\nHoldSeconds = 2\n[Probe]\nRunOrder = 3\n", notes);
+    const Settings base = ParseSettings("[Balance]\nHoldSeconds = 2\n[HelpUp]\nDefaultRunDistance = 512\n", notes);
     const Settings over = ParseBalanceOver(
-        base, "[General]\nEnabled = false\n[Balance]\nHoldSeconds = 4\nFallWaitSeconds = 45\n[Probe]\nRunOrder = 1\n",
+        base,
+        "[General]\nEnabled = false\n[Balance]\nHoldSeconds = 4\nFallWaitSeconds = 45\n[HelpUp]\nDefaultRunDistance = 100\n",
         notes);
     REQUIRE(over.holdSeconds == 4.0);
     REQUIRE(over.fallWaitSeconds == 45.0);
     REQUIRE(over.enabled == base.enabled);
-    REQUIRE(over.runOrder == 3);
+    REQUIRE(over.defaultRunDistance == 512.0f);
 }
 
 TEST_CASE("settings: every value the menu writes comes back from the balance file")

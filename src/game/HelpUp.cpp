@@ -18,7 +18,6 @@
 #include "game/PlayTime.h"
 #include "game/PlayerHeal.h"
 #include "game/RunOrder.h"
-#include "game/ShieldRun.h"
 #include "game/Watch.h"
 
 #include <algorithm>
@@ -498,23 +497,9 @@ void EndAlongside(Attempt &attempt, double now)
     KeepHoldGlow(attempt.helperGlow, helper.get(), false, now);
     KeepHoldGlow(attempt.targetGlow, target.get(), false, now);
     if (helper)
-    {
         ReleaseDraw(helper.get());
-        WantShieldRun(helper.get(), false);
-    }
     PresentHelpUpEnd(attempt, !attempt.state.walking);
     Report(attempt, helper.get(), target.get(), HelpUpEnd::AlreadyUp, now, Paid{});
-}
-
-// [Probe] RunOrder (game/RunOrder.h): a helper has been stuck on the way to
-// the fallen player this fall.
-bool g_playerRunStalled = false;
-
-// Whether a run to the fallen player is ordered now.
-bool WantsRunOrder()
-{
-    const int mode = CurrentSettings().runOrder;
-    return mode >= 2 || (mode == 1 && g_playerRunStalled);
 }
 
 // An order stands while the player is down and the helper is on their way
@@ -525,8 +510,6 @@ bool WantsRunOrder()
 void SweepRunOrders(RE::PlayerCharacter *player, double now)
 {
     const bool playerDown = player && BleedingOut(player);
-    if (!playerDown)
-        g_playerRunStalled = false;
     for (std::size_t i = RunOrderCount(); i-- > 0;)
     {
         const std::uint32_t id = RunOrderHelperAt(i);
@@ -594,9 +577,8 @@ bool Step(Attempt &attempt, double now)
     // (found reading it, 2026-12-13: one who had stepped away was still
     // covered), and never to one who is down themself -- restoring health is
     // what stands someone up.
-    // Under an order to run to the player that takes them out of the fight
-    // ([Probe] RunOrder 3 and 4) they do not fight back on the way: covered
-    // on the way too.
+    // Under the order to run to the player (game/RunOrder.h) they are out of
+    // the fight and do not fight back on the way: covered on the way too.
     const bool coveredOnTheWay = attempt.state.walking && CoversOnTheWay(helper);
     Stat health = ReadStat(helper, RE::ActorValue::kHealth);
     if (seen.helperAble && attempt.lastHealth >= 0.0f &&
@@ -645,32 +627,22 @@ bool Step(Attempt &attempt, double now)
         // Kept aimed: put back if anything turned it off.
         if (helper && target)
             DrawInCombat(helper, target, kHoldRadius);
-        if (attempt.state.walking && helper && target && target->IsPlayerRef() && WantsRunOrder())
+        if (attempt.state.walking && helper && target && target->IsPlayerRef())
             OrderRunToPlayer(helper);
-        // [Probe] ShieldRun: on the way to the player under the order.
-        WantShieldRun(helper, attempt.state.walking && target && target->IsPlayerRef() && UnderRunOrder(helper) &&
-                                  CurrentSettings().shieldRun == 1);
         PresentHelpUpProgress(attempt, now);
         return false;
     }
     if (helper)
-    {
         ReleaseDraw(helper);
-        WantShieldRun(helper, false);
-    }
     // Let go too hurt to go on: no order over their rest. It would keep
     // them out of the fight, uncovered, while they get their breath back.
     if (end == HelpUpEnd::HelperHurt && helper && UnderRunOrder(helper))
         EndRunOrder(attempt.helperId, "too hurt to go on");
-    // Stuck on the way to the fallen player: from now on this fall, the run
-    // to them is an order (game/RunOrder.h). Given at once, so the rest that
-    // follows a run given up is spent on the way.
+    // Stuck on the way to the fallen player: the order stands through the
+    // rest that follows a run given up (game/RunOrder.h), so the rest is
+    // spent on the way.
     if (end == HelpUpEnd::Unreached && helper && target && target->IsPlayerRef())
-    {
-        g_playerRunStalled = true;
-        if (WantsRunOrder())
-            OrderRunToPlayer(helper);
-    }
+        OrderRunToPlayer(helper);
     // Let go too hurt to go on: red, once.
     if (const Glow glow = GlowFor(end); glow != Glow::None && helper && !helper->IsPlayerRef() &&
                                         g_glows.ShouldGlow(attempt.targetId, attempt.helperId, glow, now))
@@ -744,7 +716,7 @@ void Begin(RE::Actor *helper, RE::Actor *target, float distance, double now)
     attempt.lastDistance = distance;
     DownSince *fall = FallOf(attempt.targetId);
     attempt.state = BeginHelpUp(now, g_style, distance, /*run*/ true, kApproachMaxSeconds, fall ? fall->held : 0.0);
-    if (attempt.state.walking && target->IsPlayerRef() && WantsRunOrder())
+    if (attempt.state.walking && target->IsPlayerRef())
         OrderRunToPlayer(helper);
     // Begun by them already, or on the way under a covering order: covered
     // from this moment.
@@ -1116,10 +1088,7 @@ void EndAllHelpUps(const char *why)
         KeepHoldGlow(attempt.helperGlow, helper.get(), false, now);
         KeepHoldGlow(attempt.targetGlow, target.get(), false, now);
         if (helper)
-        {
             ReleaseDraw(helper.get());
-            WantShieldRun(helper.get(), false);
-        }
         attempt.over = true;
         KeepDown(attempt, target.get(), false);
         PresentHelpUpEnd(attempt, false);
@@ -1171,7 +1140,6 @@ void ResetHelpUps()
     g_unhelped.clear();
     g_downSince.clear();
     g_glows.Clear();
-    g_playerRunStalled = false;
 }
 
 } // namespace fhu::game

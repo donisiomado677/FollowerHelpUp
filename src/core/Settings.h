@@ -52,18 +52,6 @@ struct Settings
     // before they die after all (core/OwnFall.h).
     double fallWaitSeconds{20.0};
 
-    // [Probe] -- a test of stability-7 (game/RunOrder.h): whether a helper
-    // on the way to the fallen player is ordered there by a package the
-    // combat AI cannot overrule. 0 never, 1 once a helper has stalled on the
-    // way this fall, 2 on every run to the player, 3 as 2 and the helper's
-    // combat is ended whenever they are in it under the order, 4 as 3
-    // without the package: their combat ended, nothing else.
-    int runOrder{3};
-    // stability-14: 1 has a helper with a shield in hand sprint to the
-    // fallen player under the order with the shield raised, as the player's
-    // Shield Charge does (game/ShieldRun.h); the look only, nobody is pushed.
-    int shieldRun{0};
-
     friend bool operator==(const Settings &, const Settings &) = default;
 };
 

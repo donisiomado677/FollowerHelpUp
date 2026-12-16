@@ -3,7 +3,6 @@
 #include "game/Addresses.h"
 #include "game/Log.h"
 #include "game/Party.h"
-#include "game/Settings.h"
 
 #include <algorithm>
 #include <chrono>
@@ -48,17 +47,11 @@ struct Standing
     std::uint32_t helperId{0};
     RE::ActorHandle helper;
     RE::TESPackage *package{nullptr};
-    int combatStops{0}; // RunOrder 3 and 4: times taken out of combat under it
+    int combatStops{0}; // times taken out of combat under it
     std::chrono::steady_clock::time_point saidAt{}; // the last "back in combat" line
     bool saidNowhere{false}; // "no array to put it back in" said already
 };
 
-// [Probe] RunOrder 3 and 4: the order takes them out of the fight.
-bool StopsCombat()
-{
-    const int mode = CurrentSettings().runOrder;
-    return mode == 3 || mode == 4;
-}
 std::vector<Standing> g_standing;
 
 // Helpers no order is given to this session, each said once: the package
@@ -423,17 +416,6 @@ bool OrderRunToPlayer(RE::Actor *helper)
         PutBackIfGone(helper, *standing);
         return true;
     }
-    // RunOrder 4: no package, only out of the fight.
-    if (CurrentSettings().runOrder == 4)
-    {
-        const bool was = helper->IsInCombat();
-        helper->StopCombat();
-        g_standing.push_back({helper->GetFormID(), helper->GetHandle(), nullptr, 1});
-        log::info("order: {} runs to the player -- no package (RunOrder 4), running {}; combat stopped (in combat {} "
-                  "-> {})",
-                  NameAndId(helper), RunningOf(helper), was, helper->IsInCombat());
-        return true;
-    }
     if (std::ranges::find(g_refused, helper->GetFormID()) != g_refused.end())
         return false;
     Made *made = PackageFor(helper);
@@ -463,17 +445,13 @@ bool OrderRunToPlayer(RE::Actor *helper)
         return false;
     }
     made->condition->data.functionData.params[0] = helper;
-    // RunOrder 3: out of the fight they are in, so that the package's
-    // IgnoreCombat has nothing to give back to the combat AI.
-    std::string stopped;
-    if (StopsCombat())
-    {
-        const bool was = helper->IsInCombat();
-        helper->StopCombat();
-        stopped = fmt::format("; combat stopped (in combat {} -> {})", was, helper->IsInCombat());
-    }
+    // Out of the fight they are in, so that the package's IgnoreCombat has
+    // nothing to give back to the combat AI.
+    const bool was = helper->IsInCombat();
+    helper->StopCombat();
+    const std::string stopped = fmt::format("; combat stopped (in combat {} -> {})", was, helper->IsInCombat());
     helper->EvaluatePackage(true, false);
-    g_standing.push_back({made->helperId, helper->GetHandle(), made->package, stopped.empty() ? 0 : 1});
+    g_standing.push_back({made->helperId, helper->GetHandle(), made->package, 1});
     log::info("order: {} runs to the player -- package {:08X} first in {}; running {} before, {} now{}; arrays: {}",
               NameAndId(helper), made->package->GetFormID(), where,
               before ? fmt::format("{:08X}", before->GetFormID()) : std::string{"none"}, RunningOf(helper), stopped,
@@ -517,12 +495,12 @@ void EndRunOrder(std::uint32_t helperId, const char *why)
 
 bool CoversOnTheWay(const RE::Actor *helper)
 {
-    return StopsCombat() && UnderRunOrder(helper);
+    return UnderRunOrder(helper);
 }
 
 void KeepOrderedOutOfCombat()
 {
-    if (g_standing.empty() || !StopsCombat())
+    if (g_standing.empty())
         return;
     const auto now = std::chrono::steady_clock::now();
     for (Standing &standing : g_standing)

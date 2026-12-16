@@ -141,7 +141,6 @@ if(FHU_PLUGIN)
             src/game/PlayerDown.cpp
             src/game/Save.cpp
             src/game/Settings.cpp
-            src/game/ShieldRun.cpp
             src/game/State.cpp
             src/game/PlayerHeal.cpp
             src/game/Tick.cpp

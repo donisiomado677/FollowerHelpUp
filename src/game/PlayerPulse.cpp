@@ -6,7 +6,6 @@
 #include "game/Log.h"
 #include "game/OwnFall.h"
 #include "game/RunOrder.h"
-#include "game/ShieldRun.h"
 #include "game/Watch.h"
 
 #include <atomic>
@@ -33,12 +32,10 @@ struct PlayerUpdate
         ProjectHelpUpRings();
         KeepOwnFallFlag();
         StepWatches();
-        // [Probe] RunOrder 3 and 4: back in combat is undone the same frame,
-        // not at the next look half a second later. Nothing when no order
-        // stands.
+        // A helper under the order back in combat is taken out of it the same
+        // frame, not at the next look half a second later. Nothing when no
+        // order stands.
         KeepOrderedOutOfCombat();
-        // [Probe] ShieldRun: the block raised with a sprint, lowered after.
-        KeepShieldRuns();
     }
     static inline REL::Relocation<decltype(Thunk)> original;
 };
