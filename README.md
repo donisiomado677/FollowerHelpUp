@@ -3,18 +3,37 @@
 An SKSE plugin for Skyrim Special Edition. When one of your followers goes down in a
 fight (bleedout), another follower runs over through the fight and helps them up.
 
-No scripts, no plugin file (.esp), no packages, nothing of its own in your save. The follower who
-helps is never taken out of combat: the engine's own combat AI is nudged towards the
-fallen and goes on blocking and swinging at whatever is in the way.
+No scripts, no plugin file (.esp), nothing of its own in your save. A follower who runs to a
+fallen follower is never taken out of combat: the engine's own combat AI is nudged towards the
+fallen and goes on blocking and swinging at whatever is in the way. A follower who runs to *you*
+is ordered through the fight instead (see *The player*).
 
 Followers also help the player up: when a death-alternative mod puts the player down, or, with
 none installed, through the mod's own fall, off unless you switch it on (see below).
 
-**Status:** 0.3.0, built and played on Skyrim SE 1.6.1170. Licence: GPL-3.0.
+**Status:** 0.3.0 is the released version, built and played on Skyrim SE 1.6.1170. This text
+describes the next version, not released yet: see *Changes since 0.3.0*. Licence: GPL-3.0.
 
 The mod does nothing while everyone is on their feet. It wakes when the game itself says
 one of your followers went into bleedout, works for as long as someone is down or being
 helped, and goes back to sleep.
+
+## Changes since 0.3.0 (not released yet)
+
+- **Followers get to you.** A follower on the way to you while you are down is taken out of the
+  fight and ordered to run to you, past the enemies, covered on the way. At you, the order ends and
+  they fight again while they hold. In 0.3.0 a crowd could keep them from you for a whole minute.
+- **The way the game gave up is tried again.** The game drops the area that draws a follower through
+  the fight when it finds the way out of reach, and never takes it back up; the follower then stood
+  where they were. The mod now switches it back on: at the start of a run, then 1, 2 and 4 s after
+  it drops, and no more in that run.
+- **A follower's healing spell stands you up** from your own fall. Only a real heal counts: not a
+  lasting effect such as an aura or a perk, not a fortify, and at least a tenth of your health.
+- **The menu's balance survives updates.** It is kept in a file of its own,
+  `SKSE\Plugins\FollowerHelpUp_Balance.ini`, which no release ships. Updating from 0.3.0, the
+  numbers set in the menu are back at their defaults once.
+- Unticking *once a fight* takes effect at once.
+- A failed load leaves your own fall off; the menu never writes over an ini it could only read in part.
 
 ## What happens
 
@@ -24,7 +43,9 @@ helped, and goes back to sleep.
    helping, with stamina for it (30% of their maximum), and standing no further away than
    their own **run distance**.
 3. They run over. The time allowed grows with the distance (4 s plus 1 s per 150 units,
-   between 8 and 20 s); a run that gets no closer for 3 s is given up.
+   between 8 and 20 s); a run that gets no closer for 3 s is given up. If the game finds the
+   way out of reach and drops the area that draws them, the mod puts it back: at the start of
+   the run, then 1, 2 and 4 s after it drops, and no more in that run.
 4. Within 200 units of the fallen they have to spend **3 seconds** on their feet, in all.
    A stagger, a knockdown or a step too far stops the count. The count is the fallen's: a
    helper the fight pulls out of reach for 2 s is the helper no more, and whoever comes
@@ -74,8 +95,17 @@ death-alternative mod that puts you down. Supported:
   before the fight ends (Shadow of Skyrim then stands you up itself once they win)
 
 When one of them puts you down, a follower runs over, the ring fills over you, and when it is full
-the mod asks that mod to stand you up, with the same share of health a follower gets. A follower
-goes to you before a downed follower, and goes tired or not: stamina does not hold them back from
+the mod asks that mod to stand you up, with the same share of health a follower gets.
+
+**How they get to you.** A crowd can hold a follower in their own fight for as long as you lie
+there, so a follower on the way to you is ordered there instead: taken out of the fight (again
+whenever the engine draws them back in) and given an order to run to you, past the enemies. They
+do not fight back on the way, so they are covered as they are by you: the Balance page's *Cover*
+share of what they lose is given back. The moment they reach you the order ends and they fight
+again while they hold. The order is a copy of Skyrim's own follow package, made while the game
+runs; it is taken back when they reach you and before every save.
+
+A follower goes to you before a downed follower, and goes tired or not: stamina does not hold them back from
 you (they pay what they have), nor does the rest after an attempt given up. Two followers may set
 out to you at once, so that one who cannot get there does not keep the help from you: the first to
 arrive begins, and the ring goes on with whoever stands by you. Otherwise the rules are a follower's
@@ -90,7 +120,8 @@ the fight it stands you up itself; this mod adds the raise during the fight.
 dying*, off unless you switch it on. A killing blow then puts you down instead:
 
 - a follower can help you up, as they help each other (the ring, 3 s, 30% of your health);
-- a healing spell on you stands you up as well;
+- a follower's healing spell on you stands you up as well (a real heal: not an aura or a perk
+  that keeps restoring a little, not a fortify, and at least a tenth of your health);
 - once your followers win the fight, you stand up by yourself;
 - with nobody helping you up for **20 s** in all (the Balance page's *Fallen: wait for a
   helper*; the time a helper who has reached you is at it is not counted, nor the calm of a
@@ -121,13 +152,12 @@ its own revive spell does; with Acheron, its downed followers are raised through
 
 ## Known limits
 
-- A follower the fight drives off does not get to the fallen. The helper stays in combat and
-  the game's own combat AI moves them: under heavy blows it may hold them back, or send them
-  fleeing, and the attempt is given up. Two followers going to you at once is the answer for
-  now; a firmer push is planned.
+- A follower the fight drives off does not get to a fallen follower. The helper stays in combat
+  and the game's own combat AI moves them: under heavy blows it may hold them back, or send them
+  fleeing, and the attempt is given up. To you they are ordered through (see *The player*), but a
+  stagger still stops them for a moment, and in a big fight that is where most of the time goes.
 - With *Fall instead of dying*, a fall just after the last enemy died is a fall outside a
   fight: death 3 s later.
-- Not tried in play yet: standing up from a healing spell, and drinking a potion while down.
 
 ## Run distance
 
@@ -145,8 +175,9 @@ How far a follower runs to help, in game units, 0 to 3072 (1536, the default, is
 
 The numbers of a raise are on the page **Follower Help Up / Balance** of the menu: a slider
 for each, taken at once (a help up already under way finishes on the numbers it began with)
-and kept for every save in `SKSE\Plugins\FollowerHelpUp.ini`, section `[Balance]`. The file
-can be edited by hand as well; it is read again each time a save is loaded.
+and kept for every save in `SKSE\Plugins\FollowerHelpUp_Balance.ini`, a file the menu writes and
+no release ships. It is read over `FollowerHelpUp.ini` each time a save is loaded, and only its
+`[Balance]` section counts. Either file can be edited by hand; the balance file wins.
 
 | Key | Default | Range | What it is |
 |---|---|---|---|
@@ -162,8 +193,9 @@ can be edited by hand as well; it is read again each time a save is loaded.
 A number outside its range is brought to the nearest end of it, and the log says so. The
 log's `balance:` line shows the numbers in use.
 
-The ini comes with the mod: installing an update over it puts the numbers back to their
-defaults. Keep a copy of the file, or set them again on the Balance page.
+An update replaces `FollowerHelpUp.ini` but not the balance file, so the numbers set in the menu
+stay. (Updating from 0.3.0, where the menu wrote into `FollowerHelpUp.ini`, they are back at their
+defaults once.)
 
 ## Requirements
 
@@ -201,9 +233,12 @@ waking and going back to sleep.
 
 Safe both ways.
 
-- No plugin file, no scripts, no forms, no factions, packages or spells; no record of the
-  game is changed.
-- The numbers of the Balance page are written to the mod's own `FollowerHelpUp.ini`, nowhere else.
+- No plugin file, no scripts, no factions or spells; no record of the game is changed.
+- The numbers of the Balance page are written to the mod's own `FollowerHelpUp_Balance.ini`,
+  nowhere else.
+- While a follower runs to you, they carry an order made in memory: a copy of Skyrim.esm's
+  `DefaultFollowPlayerRun` package, put first in their own package list. It is taken back when
+  they reach you, when you stand, and before every save, so no save holds it.
 - The only other thing the mod keeps is the run distances and switches set in the menu, and those are in the
   SKSE co-save (the `.skse` file beside the save), in the mod's own block. The save itself
   (`.ess`) holds nothing of ours. Remove the mod and SKSE drops the block by itself.
@@ -261,6 +296,8 @@ beside it.
 - Walking a follower through a fight with an engine combat area was first worked out by
   [Fight With Me](https://github.com/fatalCMD/fight-with-me); this is an independent
   implementation of the same engine mechanism, with none of its code.
+- The order to run to you relies on facts about packages made while the game runs, as Follower
+  Tactics' notes (`dev/MAGIC.md`) describe them; written separately, with none of its code.
 - Built on [CommonLibSSE-NG](https://github.com/alandtse/CommonLibSSE-NG), with
   [nlohmann/json](https://github.com/nlohmann/json), and with spdlog, {fmt}, rapidcsv,
   DirectXTK and DirectXMath, which CommonLibSSE-NG is compiled against; for
