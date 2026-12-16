@@ -1,6 +1,8 @@
 #pragma once
-// [Probe] AreaRearm (stability-14): when to switch a helper's combat area
-// back on after the engine has given it up.
+// When to switch a helper's combat area back on after the engine has given
+// it up. A probe in stability-14 ([Probe] AreaRearm); always on since the
+// user's play of 2026-12-16: without it the area died, no helper came and
+// the player died; with it 12 falls of 12 were raised with no order.
 //
 // The engine gives up an area whose way in it finds out of reach: one
 // failed path and the area is off for as long as that combat controller

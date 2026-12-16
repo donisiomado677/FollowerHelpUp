@@ -81,7 +81,7 @@ std::once_flag g_read;
 std::vector<RE::ActorHandle> g_drawn;
 
 // stability-14: each helper's area as last seen during a run -- whether the
-// engine still counted it -- and [Probe] AreaRearm's state (core/Rearm.h).
+// engine still counted it -- and when to put it back (core/Rearm.h).
 // A run starts when the area is aimed while it was off, on another
 // controller, or never seen. Game thread.
 struct Looked
@@ -214,7 +214,7 @@ RE::CombatController *ControllerOf(RE::Actor *actor)
 }
 
 // One look at `actor`'s area of ours, just aimed (stability-14): the log is
-// told when the engine gives it up, and [Probe] AreaRearm puts it back.
+// told when the engine gives it up, and it is put back (core/Rearm.h).
 void LookAt(RE::Actor *actor, RE::CombatController *controller, Area &area, RE::TESObjectREFR *centre,
             bool runStart)
 {
@@ -235,20 +235,6 @@ void LookAt(RE::Actor *actor, RE::CombatController *controller, Area &area, RE::
     const float distance = actor->GetPosition().GetDistance(centre->GetPosition());
     auto *centreActor = centre->As<RE::Actor>();
     const std::string toWhom = centreActor ? NameAndId(centreActor) : fmt::format("{:08X}", centre->GetFormID());
-    const bool rearmOn = CurrentSettings().areaRearm == 1;
-    if (!rearmOn)
-    {
-        if (runStart && !area.valid)
-            log::info("area: {}'s pull toward {} was given up by the game before this run began ({:.0f} away) -- "
-                      "left off ([Probe] AreaRearm 0)",
-                      NameAndId(actor), toWhom, distance);
-        else if (!runStart && looked->lastValid && !area.valid)
-            log::info("area: {}'s pull toward {} GIVEN UP by the game as out of reach ({:.0f} away) -- left off "
-                      "([Probe] AreaRearm 0)",
-                      NameAndId(actor), toWhom, distance);
-        looked->lastValid = area.valid;
-        return;
-    }
     const RearmStep step = StepRearm(looked->rearm, RearmSeen{runStart, area.valid, ReadPlayTime().seconds, distance});
     if (step.dropped)
         log::info("area: {}'s pull toward {} GIVEN UP by the game as out of reach ({:.0f} away){}", NameAndId(actor),

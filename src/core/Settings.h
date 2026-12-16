@@ -59,10 +59,6 @@ struct Settings
     // combat is ended whenever they are in it under the order, 4 as 3
     // without the package: their combat ended, nothing else.
     int runOrder{3};
-    // stability-14: 1 turns a helper's combat area back on when the engine
-    // has given it up as out of reach (game/CombatArea.cpp), at the start of
-    // a run and then after 1, 2 and 4 s; 0 only logs that it was given up.
-    int areaRearm{0};
     // stability-14: 1 has a helper with a shield in hand sprint to the
     // fallen player under the order with the shield raised, as the player's
     // Shield Charge does (game/ShieldRun.h); the look only, nobody is pushed.

@@ -1,4 +1,4 @@
-// [Probe] AreaRearm (core/Rearm.h): when a combat area the engine gave up is
+// The area put back (core/Rearm.h): when a combat area the engine gave up is
 // switched back on.
 
 #include "core/Rearm.h"
