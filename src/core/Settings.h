@@ -70,10 +70,16 @@ struct Settings
 
 // The same, read over `settings` instead of the defaults: what the text says
 // replaces what was there, the rest stays. A value it gets wrong leaves the
-// one before standing, with a note. The menu's balance file is read this way
-// over FollowerHelpUp.ini (game/Settings.cpp).
+// one before standing, with a note.
 [[nodiscard]] Settings ParseSettingsOver(Settings settings, std::string_view iniText,
                                          std::vector<std::string> &notes);
+
+// The menu's balance file read over `settings`: only its [Balance] values
+// are taken. Anything else in it (a section copied in by hand) is read for
+// its notes and left out, so the file cannot switch the mod off or change a
+// probe (game/Settings.cpp).
+[[nodiscard]] Settings ParseBalanceOver(Settings settings, std::string_view iniText,
+                                        std::vector<std::string> &notes);
 
 // The file's text with every [Balance] value set to `settings`' -- what the
 // menu's Balance page saves. Nothing else moves: comments, the other

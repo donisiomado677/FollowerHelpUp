@@ -324,6 +324,19 @@ TEST_CASE("settings: a second file read over the first changes only what it says
     REQUIRE(ParseSettingsOver(base, "", notes) == base);
 }
 
+TEST_CASE("settings: the balance file gives the balance alone")
+{
+    std::vector<std::string> notes;
+    const Settings base = ParseSettings("[Balance]\nHoldSeconds = 2\n[Probe]\nRunOrder = 3\n", notes);
+    const Settings over = ParseBalanceOver(
+        base, "[General]\nEnabled = false\n[Balance]\nHoldSeconds = 4\nFallWaitSeconds = 45\n[Probe]\nRunOrder = 1\n",
+        notes);
+    REQUIRE(over.holdSeconds == 4.0);
+    REQUIRE(over.fallWaitSeconds == 45.0);
+    REQUIRE(over.enabled == base.enabled);
+    REQUIRE(over.runOrder == 3);
+}
+
 TEST_CASE("settings: a value the second file gets wrong leaves the first file's, with a note")
 {
     std::vector<std::string> notes;

@@ -94,7 +94,7 @@ void LoadSettings()
     bool whole = true;
     if (const auto balance = ReadAll(kBalancePath, whole))
     {
-        fresh = ParseSettingsOver(fresh, *balance, notes);
+        fresh = ParseBalanceOver(fresh, *balance, notes);
         log::info("settings: read {} over it (the menu's balance)", kBalancePath);
         for (const std::string &note : notes)
             log::warn("settings: {}: {}", kBalancePath, note);

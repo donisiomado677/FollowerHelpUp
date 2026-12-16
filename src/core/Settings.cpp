@@ -276,6 +276,12 @@ Settings ParseSettingsOver(Settings settings, std::string_view iniText, std::vec
     return settings;
 }
 
+Settings ParseBalanceOver(Settings settings, std::string_view iniText, std::vector<std::string> &notes)
+{
+    CopyBalance(settings, ParseSettingsOver(settings, iniText, notes));
+    return settings;
+}
+
 void CopyBalance(Settings &to, const Settings &from) noexcept
 {
     to.holdSeconds = from.holdSeconds;
