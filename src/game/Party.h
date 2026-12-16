@@ -32,6 +32,15 @@ namespace fhu::game
 // combat by us (game/RunOrder.h). Game thread.
 [[nodiscard]] bool FoesFightParty();
 
+// The same, counted: how many fight the party now, and the first of them
+// (null when none), for the log. Good until the end of this look.
+struct Foes
+{
+    int count{0};
+    RE::Actor *first{nullptr};
+};
+[[nodiscard]] Foes FoesOfParty();
+
 // The name alone, for the screen and the menu.
 [[nodiscard]] std::string NameOf(RE::Actor *actor);
 

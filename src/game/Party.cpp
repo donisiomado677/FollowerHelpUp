@@ -44,11 +44,14 @@ std::vector<RE::Actor *> PartyNearby()
     return party;
 }
 
-bool FoesFightParty()
+namespace
+{
+// Calls `each` with everyone fighting the party until it returns false.
+template <class Each> void ForEachFoe(Each each)
 {
     const auto *lists = RE::ProcessLists::GetSingleton();
     if (!lists)
-        return false;
+        return;
     for (const RE::ActorHandle &handle : lists->highActorHandles)
     {
         const auto other = handle.get();
@@ -56,10 +59,32 @@ bool FoesFightParty()
         if (!one || one->IsPlayerRef() || one->IsDead() || !one->IsInCombat() || InParty(one))
             continue;
         const auto target = one->GetActorRuntimeData().currentCombatTarget.get();
-        if (target && (target->IsPlayerRef() || InParty(target.get())))
-            return true;
+        if (target && (target->IsPlayerRef() || InParty(target.get())) && !each(one))
+            return;
     }
-    return false;
+}
+} // namespace
+
+bool FoesFightParty()
+{
+    bool any = false;
+    ForEachFoe([&](RE::Actor *) {
+        any = true;
+        return false;
+    });
+    return any;
+}
+
+Foes FoesOfParty()
+{
+    Foes foes;
+    ForEachFoe([&](RE::Actor *one) {
+        if (!foes.first)
+            foes.first = one;
+        ++foes.count;
+        return true;
+    });
+    return foes;
 }
 
 std::string NameOf(RE::Actor *actor)

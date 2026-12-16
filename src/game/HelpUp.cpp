@@ -945,6 +945,32 @@ bool ChooseAndBegin(double now, const std::vector<RE::Actor *> &followers)
 
 } // namespace
 
+// While the player is down: what the fight reads as, each time it changes --
+// the player's combat, the followers', and who fights the party -- so a stand
+// up as won, or a hold ended as a fight over, can be read from the log.
+std::string g_fightSaid;
+
+void SayFightWhileDown(RE::PlayerCharacter *player, const std::vector<RE::Actor *> &followers, bool partyFighting)
+{
+    if (!player || !BleedingOut(player))
+    {
+        g_fightSaid.clear();
+        return;
+    }
+    const int followersIn = static_cast<int>(
+        std::ranges::count_if(followers, [](RE::Actor *a) { return a && a->IsInCombat(); }));
+    const Foes foes = FoesOfParty();
+    std::string said = fmt::format("{} -- the player in combat {}, followers in combat {}, foes on the party {}{}, "
+                                   "orders {}",
+                                   partyFighting ? "on" : "over", player->IsInCombat(), followersIn, foes.count,
+                                   foes.first ? fmt::format(" (one: {})", NameAndId(foes.first)) : std::string{},
+                                   RunOrderCount());
+    if (said == g_fightSaid)
+        return;
+    g_fightSaid = said;
+    log::info("fight while the player is down: {}", said);
+}
+
 bool TickHelpUps(double now, const std::vector<RE::Actor *> &followers)
 {
     if (g_balancePending && g_attempts.empty())
@@ -971,6 +997,7 @@ bool TickHelpUps(double now, const std::vector<RE::Actor *> &followers)
     const bool partyFighting = (player && player->IsInCombat()) ||
                                std::ranges::any_of(followers, [](RE::Actor *a) { return a && a->IsInCombat(); }) ||
                                (RunOrderCount() > 0 && FoesFightParty());
+    SayFightWhileDown(player, followers, partyFighting);
     std::erase_if(g_raised, [now, partyFighting](Raised &r) {
         auto *actor = RE::TESForm::LookupByID<RE::Actor>(r.targetId);
         if (!actor || actor->IsDead())

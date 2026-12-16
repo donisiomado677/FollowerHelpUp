@@ -50,6 +50,7 @@ struct Standing
     RE::TESPackage *package{nullptr};
     int combatStops{0}; // RunOrder 3 and 4: times taken out of combat under it
     std::chrono::steady_clock::time_point saidAt{}; // the last "back in combat" line
+    bool saidNowhere{false}; // "no array to put it back in" said already
 };
 
 // [Probe] RunOrder 3 and 4: the order takes them out of the fight.
@@ -396,9 +397,18 @@ void PutBackIfGone(RE::Actor *helper, Standing &standing)
             return;
         where = PutFirst(*extra, standing.package, helper->GetCurrentPackage(), false);
     }
+    // Nowhere to put it: said once, not on every step.
+    if (where.empty())
+    {
+        if (!standing.saidNowhere)
+            log::info("order: {} -- our package is gone from their arrays and there is no array to put it back in",
+                      NameAndId(helper));
+        standing.saidNowhere = true;
+        return;
+    }
     helper->EvaluatePackage(true, false);
     log::info("order: {} -- our package was gone from their arrays; put back first in {}, running {} now",
-              NameAndId(helper), where.empty() ? std::string{"nowhere"} : where, RunningOf(helper));
+              NameAndId(helper), where, RunningOf(helper));
 }
 
 } // namespace
