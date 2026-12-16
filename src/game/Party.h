@@ -25,6 +25,13 @@ namespace fhu::game
 // the game: nothing may keep a pointer.
 [[nodiscard]] std::vector<RE::Actor *> PartyNearby();
 
+// Whether anyone the game is simulating in full is fighting the party now:
+// alive, not of the party, in combat, with the player or one of the party as
+// their combat target. The fight as the enemies see it, for when the party's
+// own combat flags do not tell it: a helper under a run order is taken out of
+// combat by us (game/RunOrder.h). Game thread.
+[[nodiscard]] bool FoesFightParty();
+
 // The name alone, for the screen and the menu.
 [[nodiscard]] std::string NameOf(RE::Actor *actor);
 

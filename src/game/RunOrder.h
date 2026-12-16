@@ -44,7 +44,8 @@ bool OrderRunToPlayer(RE::Actor *helper);
 // In the fight, as the mod reads it: in combat, or under an order. The
 // order's IgnoreCombat may take them out of combat as the engine counts it,
 // and none of the mod's "in the fight" reads may then end the run, pass the
-// helper over, or take the fight for won.
+// helper over. Not for "is the fight over": an order would keep a won fight
+// going (HelpUp.cpp asks game/Party.h FoesFightParty for that).
 [[nodiscard]] bool InFight(RE::Actor *actor);
 
 // Take the order off the helper with this form id, saying why. Nothing when

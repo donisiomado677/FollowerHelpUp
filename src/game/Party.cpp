@@ -44,6 +44,24 @@ std::vector<RE::Actor *> PartyNearby()
     return party;
 }
 
+bool FoesFightParty()
+{
+    const auto *lists = RE::ProcessLists::GetSingleton();
+    if (!lists)
+        return false;
+    for (const RE::ActorHandle &handle : lists->highActorHandles)
+    {
+        const auto other = handle.get();
+        RE::Actor *one = other.get();
+        if (!one || one->IsPlayerRef() || one->IsDead() || !one->IsInCombat() || InParty(one))
+            continue;
+        const auto target = one->GetActorRuntimeData().currentCombatTarget.get();
+        if (target && (target->IsPlayerRef() || InParty(target.get())))
+            return true;
+    }
+    return false;
+}
+
 std::string NameOf(RE::Actor *actor)
 {
     const char *name = actor ? actor->GetDisplayFullName() : nullptr;

@@ -572,10 +572,12 @@ bool Step(Attempt &attempt, double now)
     seen.helperAble = helper && !Down(helper) && helper->Is3DLoaded() && (InParty(helper) || (helper->IsPlayerRef() && PlayerInControl()));
     // By the fallen player, the fight is the player's too: a helper whose
     // order ended on arrival is out of combat until the engine draws them
-    // back in, and the hold must not end as a fight over meanwhile.
+    // back in, and the hold must not end as a fight over meanwhile. The
+    // downed player's own combat may lapse while enemies fight on (they let
+    // a downed player go), so whoever fights the party counts too.
     seen.helperInCombat = helper && (InFight(helper) || helper->IsPlayerRef() ||
                                      (!attempt.state.walking && target && target->IsPlayerRef() &&
-                                      target->IsInCombat()));
+                                      (target->IsInCombat() || FoesFightParty())));
     seen.helperKnocked = Knocked(helper);
     seen.helperLeavesWhenAway = helper && helper->IsPlayerRef();
     seen.targetPresent = target && !target->IsDead() && target->Is3DLoaded();
@@ -947,9 +949,14 @@ bool TickHelpUps(double now, const std::vector<RE::Actor *> &followers)
     // Once a fight: forgotten when the whole party has been out of it a while.
     // Not the one raised alone: Acheron calms whoever it defeats, the player
     // too, and their raise was forgotten mid-fight (seen 2026-12-12).
+    // A helper under a run order is out of combat by our doing, so their own
+    // flag says nothing then: while an order stands the fight goes on as long
+    // as anyone fights the party. Counting the order itself as a fight kept
+    // the fight going after it was won, and the fallen player died waiting.
     auto *player = RE::PlayerCharacter::GetSingleton();
     const bool partyFighting = (player && player->IsInCombat()) ||
-                               std::ranges::any_of(followers, [](RE::Actor *a) { return InFight(a); });
+                               std::ranges::any_of(followers, [](RE::Actor *a) { return a && a->IsInCombat(); }) ||
+                               (RunOrderCount() > 0 && FoesFightParty());
     std::erase_if(g_raised, [now, partyFighting](Raised &r) {
         auto *actor = RE::TESForm::LookupByID<RE::Actor>(r.targetId);
         if (!actor || actor->IsDead())
