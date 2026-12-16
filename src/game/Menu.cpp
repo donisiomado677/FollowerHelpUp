@@ -253,7 +253,8 @@ void __stdcall RenderBalance()
     done |= PercentSlider("Stamina cost", "What a raise costs the helper, of their maximum. A follower with less "
                                           "does not go -- except to you: they pay what they have.",
                           b.staminaCostPercent, 0, 100);
-    done |= PercentSlider("Cover while helping", "How much of the damage taken by the fallen is given back.",
+    done |= PercentSlider("Cover while helping", "How much of the damage a helper takes by the fallen, or on the way to "
+                                                 "you when you are down, is given back.",
                           b.coverPercent, 0, 100);
     done |= PercentSlider("Too hurt to help under", "A follower under this health does not go, and lets go.",
                           b.retreatHealthPercent, 0, 90);

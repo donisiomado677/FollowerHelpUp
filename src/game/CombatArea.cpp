@@ -88,7 +88,6 @@ struct Looked
 {
     std::uint32_t id{0};
     const RE::CombatController *controller{nullptr};
-    bool lastValid{true};
     RearmState rearm;
 };
 std::vector<Looked> g_looked;
@@ -249,7 +248,6 @@ void LookAt(RE::Actor *actor, RE::CombatController *controller, Area &area, RE::
         log::info("area: {}'s pull toward {} put back ({:.0f} away; {})", NameAndId(actor), toWhom, distance,
                   runStart ? "at the start of the run" : fmt::format("{} this run", looked->rearm.timedRearms));
     }
-    looked->lastValid = area.valid;
 }
 
 } // namespace
