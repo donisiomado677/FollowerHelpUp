@@ -11,14 +11,14 @@ is ordered through the fight instead (see *The player*).
 Followers also help the player up: when a death-alternative mod puts the player down, or, with
 none installed, through the mod's own fall, off unless you switch it on (see below).
 
-**Status:** 0.3.0 is the released version, built and played on Skyrim SE 1.6.1170. This text
-describes the next version, not released yet: see *Changes since 0.3.0*. Licence: GPL-3.0.
+**Status:** 0.3.5, built and played on Skyrim SE 1.6.1170; what is new is under *Changes in
+0.3.5*. Licence: GPL-3.0.
 
 The mod does nothing while everyone is on their feet. It wakes when the game itself says
 one of your followers went into bleedout, works for as long as someone is down or being
 helped, and goes back to sleep.
 
-## Changes since 0.3.0 (not released yet)
+## Changes in 0.3.5
 
 - **Followers get to you.** A follower on the way to you while you are down is taken out of the
   fight and ordered to run to you, past the enemies, covered on the way. At you, the order ends and
@@ -27,13 +27,18 @@ helped, and goes back to sleep.
   the fight when it finds the way out of reach, and never takes it back up; the follower then stood
   where they were. The mod now switches it back on: at the start of a run, then 1, 2 and 4 s after
   it drops, and no more in that run.
-- **A follower's healing spell stands you up** from your own fall. Only a real heal counts: not a
-  lasting effect such as an aura or a perk, not a fortify, and at least a tenth of your health.
+- **Fixed: a follower's healing magic stands you up** from your own fall. In 0.3.0 a healing spell
+  on you while you were down did nothing: the game itself does not heal a downed player. Now any
+  follower's healing spell does: Heal Other, a healer from a follower framework, a custom healer
+  follower. Only a real heal counts: a cast spell worth at least a tenth of your health, not an aura
+  or a perk that restores a little at a time, not a fortify. You stand with the Balance page's
+  *Raise health*; the healer pays no stamina, and it does not count as your one help-up per fight.
 - **The menu's balance survives updates.** It is kept in a file of its own,
   `SKSE\Plugins\FollowerHelpUp_Balance.ini`, which no release ships. Updating from 0.3.0, the
   numbers set in the menu are back at their defaults once.
 - Unticking *once a fight* takes effect at once.
 - A failed load leaves your own fall off; the menu never writes over an ini it could only read in part.
+- Clearer log lines.
 
 ## What happens
 
@@ -184,7 +189,7 @@ no release ships. It is read over `FollowerHelpUp.ini` each time a save is loade
 | `HoldSeconds` | 3 | 0.5 to 10 | time the helper has to stay by the fallen, in all |
 | `RaiseHealthPercent` | 30 | 5 to 90 | health the one raised stands with |
 | `StaminaCostPercent` | 30 | 0 to 100 | what a raise costs the helper |
-| `CoverPercent` | 50 | 0 to 100 | share of the damage taken while holding that is given back |
+| `CoverPercent` | 50 | 0 to 100 | share of the damage given back while holding, and on the way to you |
 | `RetreatHealthPercent` | 25 | 0 to 90 | the helper lets go under this much health |
 | `RestSeconds` | 5 | 0 to 30 | pause after an attempt given up |
 | `OncePerFight` | true | true, false | each follower is helped up once a fight |
@@ -206,9 +211,9 @@ defaults once.)
   help each other with the ini's distance, but there is no ring and no way to switch anything
   off in game.
 
-On Skyrim 1.5.97 and VR the plugin loads, but the part that draws a follower through a
-fight was read on 1.6.1170 only: there a follower helps only someone they already stand
-next to (within 200 units).
+On Skyrim 1.5.97 and VR the plugin loads, but the parts that draw a follower through a
+fight and order them to you were read on 1.6.1170 only: there a follower helps only someone
+they already stand next to (within 200 units).
 
 Works with any follower framework: a follower is anyone the game itself marks as the
 player's teammate who is a person by race (keyword `ActorTypeNPC`), alive, and not summoned,
