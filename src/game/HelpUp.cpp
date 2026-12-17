@@ -953,19 +953,17 @@ bool TickHelpUps(double now, const std::vector<RE::Actor *> &followers)
     // Once a fight: forgotten when the whole party has been out of it a while.
     // Not the one raised alone: Acheron calms whoever it defeats, the player
     // too, and their raise was forgotten mid-fight (seen 2026-12-12).
-    // A helper under a run order is out of combat by our doing, so their own
-    // flag says nothing then: while an order stands the fight goes on as long
-    // as anyone fights the party. Counting the order itself as a fight kept
-    // the fight going after it was won, and the fallen player died waiting.
-    // The same for a helper on their way to the player or by them: one whose
-    // order was let go by the player is out of combat for a second or two,
-    // at times for the rest of the hold (measured 2026-12-16), and the fight
-    // must not read as won meanwhile.
+    // The party's own combat flags do not tell it alone: a helper under a run
+    // order is out of combat by our doing, one whose order was let go by the
+    // player is out of it a second or two, at times for the rest of the hold
+    // (measured 2026-12-16), and enemies leave a downed player be. So whoever
+    // fights anyone on the player's side counts too (game/Party.h). The order
+    // itself is not counted: that kept the fight going after it was won, and
+    // the fallen player died waiting.
     auto *player = RE::PlayerCharacter::GetSingleton();
-    const bool helpersOut = RunOrderCount() > 0 || (player && BeingHelped(player->GetFormID()));
     const bool partyFighting = (player && player->IsInCombat()) ||
                                std::ranges::any_of(followers, [](RE::Actor *a) { return a && a->IsInCombat(); }) ||
-                               (helpersOut && FoesFightParty());
+                               FoesFightParty();
     SayFightWhileDown(player, followers, partyFighting);
     std::erase_if(g_raised, [now, partyFighting](Raised &r) {
         auto *actor = RE::TESForm::LookupByID<RE::Actor>(r.targetId);

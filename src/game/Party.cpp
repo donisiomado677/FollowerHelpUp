@@ -44,6 +44,18 @@ std::vector<RE::Actor *> PartyNearby()
     return party;
 }
 
+bool OnPlayersSide(RE::Actor *actor)
+{
+    if (!actor || actor->IsDead())
+        return false;
+    if (actor->IsPlayerRef() || actor->IsPlayerTeammate())
+        return true;
+    if (!actor->IsCommandedActor())
+        return false;
+    const auto commander = actor->GetCommandingActor();
+    return commander && (commander->IsPlayerRef() || InParty(commander.get()));
+}
+
 namespace
 {
 // Calls `each` with everyone fighting the party until it returns false.
@@ -56,10 +68,10 @@ template <class Each> void ForEachFoe(Each each)
     {
         const auto other = handle.get();
         RE::Actor *one = other.get();
-        if (!one || one->IsPlayerRef() || one->IsDead() || !one->IsInCombat() || InParty(one))
+        if (!one || one->IsDead() || !one->IsInCombat() || OnPlayersSide(one))
             continue;
         const auto target = one->GetActorRuntimeData().currentCombatTarget.get();
-        if (target && (target->IsPlayerRef() || InParty(target.get())) && !each(one))
+        if (target && OnPlayersSide(target.get()) && !each(one))
             return;
     }
 }

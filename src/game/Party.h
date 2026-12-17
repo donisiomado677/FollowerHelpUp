@@ -25,11 +25,18 @@ namespace fhu::game
 // the game: nothing may keep a pointer.
 [[nodiscard]] std::vector<RE::Actor *> PartyNearby();
 
+// Whether this actor fights on the player's side: the player, one of the
+// party, any other teammate of theirs (a dog, a horse), or one commanded by
+// the player or one of the party (a summon, a thrall). Wider than InParty,
+// which says who helps up and is helped: only for who the enemies fight.
+[[nodiscard]] bool OnPlayersSide(RE::Actor *actor);
+
 // Whether anyone the game is simulating in full is fighting the party now:
-// alive, not of the party, in combat, with the player or one of the party as
-// their combat target. The fight as the enemies see it, for when the party's
-// own combat flags do not tell it: a helper under a run order is taken out of
-// combat by us (game/RunOrder.h). Game thread.
+// alive, not on the player's side, in combat, with anyone on the player's
+// side as their combat target. The fight as the enemies see it, for when the
+// party's own combat flags do not tell it: a helper under a run order is
+// taken out of combat by us (game/RunOrder.h), and enemies on a dog or a
+// summon fight the party as much as those on the player. Game thread.
 [[nodiscard]] bool FoesFightParty();
 
 // The same, counted: how many fight the party now, and the first of them
