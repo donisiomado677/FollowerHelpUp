@@ -50,6 +50,11 @@ std::optional<std::string> ReadAll(const char *path, bool &whole)
 }
 
 Settings g_settings;
+// FollowerHelpUp_Balance.ini was there at the last load and could not be read
+// whole (another program had it open): the mod runs without it, and the menu
+// does not write it before it has been read -- written from the ini's numbers
+// it would lose the player's.
+bool g_balanceUnread = false;
 
 [[nodiscard]] log::Level LevelOf(std::string_view name) noexcept
 {
@@ -92,7 +97,13 @@ void LoadSettings()
         log::warn("settings: {}", note);
     notes.clear();
     bool whole = true;
-    if (const auto balance = ReadAll(kBalancePath, whole))
+    const auto balance = ReadAll(kBalancePath, whole);
+    g_balanceUnread = !whole;
+    if (!whole)
+        log::warn("settings: {} is there but could not be read whole (open in another program?) -- running on the "
+                  "ini's balance; the menu will not write it before it has been read",
+                  kBalancePath);
+    else if (balance)
     {
         fresh = ParseBalanceOver(fresh, *balance, notes);
         log::info("settings: read {} over it (the menu's balance)", kBalancePath);
@@ -108,6 +119,27 @@ void LoadSettings()
 
 bool SaveBalance(const Settings &balance)
 {
+    // Not read at the load: read now, and the player's numbers taken over
+    // the slider's change, which is not written -- it was made on numbers
+    // that were not theirs.
+    if (g_balanceUnread)
+    {
+        bool whole = true;
+        const auto text = ReadAll(kBalancePath, whole);
+        if (whole)
+            g_balanceUnread = false;
+        if (whole && text)
+        {
+            std::vector<std::string> notes;
+            g_settings = ParseBalanceOver(g_settings, *text, notes);
+            for (const std::string &note : notes)
+                log::warn("settings: {}: {}", kBalancePath, note);
+            log::warn("settings: {} read now -- its numbers taken; this change is NOT written, as it was made on the "
+                      "ini's numbers: make it again",
+                      kBalancePath);
+            return false;
+        }
+    }
     CopyBalance(g_settings, balance);
 
     // There and not read whole (locked by another program, say): written
