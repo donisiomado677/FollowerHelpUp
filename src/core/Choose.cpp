@@ -47,7 +47,7 @@ NoHelp WhyNoHelp(const HelperSeen &helper, std::size_t fallenIndex, ActorId fall
         return NoHelp::Self;
     if (!helper.able)
         return NoHelp::Down;
-    if (!helper.inCombat)
+    if (!helper.inCombat && !(fallenFirst && helper.foughtThisFall))
         return NoHelp::NotInFight;
     if (helper.busy)
         return NoHelp::Busy;

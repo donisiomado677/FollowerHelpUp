@@ -138,6 +138,24 @@ struct DownSince
 };
 std::vector<DownSince> g_downSince;
 
+// The player's fall, as its fight went: the party who were in the fight at
+// some look of it, and every foe seen fighting the party at those looks.
+// Kept while the player is down, by the own fall or a defeat mod; read for
+// who may run to them (core/Choose.h) and for a fight won (core/OwnFall.h).
+std::vector<std::uint32_t> g_fallFighters;
+std::vector<std::uint32_t> g_fallFoes;
+
+bool FoughtThisFall(std::uint32_t id)
+{
+    return std::ranges::find(g_fallFighters, id) != g_fallFighters.end();
+}
+
+// Whether the party's fight is on, as this look read it (TickHelpUps). A
+// follower out of combat who fought in this fall is sent to the fallen
+// player only while it is: once it is won, the win stands them up, and a
+// raise then would be their one of the fight for nothing.
+bool g_fightOn = false;
+
 DownSince *FallOf(std::uint32_t id)
 {
     const auto found = std::ranges::find(g_downSince, id, &DownSince::id);
@@ -831,6 +849,7 @@ bool ChooseAndBegin(double now, const std::vector<RE::Actor *> &followers)
         HelperSeen seen;
         seen.id = id;
         seen.inCombat = InFight(actor);
+        seen.foughtThisFall = g_fightOn && FoughtThisFall(id);
         seen.busy = IsHelpingUp(id);
         seen.resting = Resting(id, now);
         seen.stamina = stamina.current;
@@ -935,6 +954,41 @@ void SayFightWhileDown(RE::PlayerCharacter *player, const std::vector<RE::Actor 
     log::info("fight while the player is down: {}", said);
 }
 
+namespace
+{
+
+// Each look: while the player is down, who of the party is in the fight and
+// who fights the party, added to what this fall has seen; forgotten once
+// they are up.
+void NoteFallFight(RE::PlayerCharacter *player, const std::vector<RE::Actor *> &followers)
+{
+    if (!player || !BleedingOut(player))
+    {
+        g_fallFighters.clear();
+        g_fallFoes.clear();
+        return;
+    }
+    for (RE::Actor *a : followers)
+        if (a && !Down(a) && InFight(a) && !FoughtThisFall(a->GetFormID()))
+            g_fallFighters.push_back(a->GetFormID());
+    for (RE::Actor *foe : FoesOfParty().all)
+        if (std::ranges::find(g_fallFoes, foe->GetFormID()) == g_fallFoes.end())
+            g_fallFoes.push_back(foe->GetFormID());
+}
+
+// Of the foes this fall has seen fight the party, how many are alive and
+// in the loaded world still. One who ran off far enough to be unloaded is
+// out of this fight.
+int FallFoesLeft()
+{
+    return static_cast<int>(std::ranges::count_if(g_fallFoes, [](std::uint32_t id) {
+        auto *foe = RE::TESForm::LookupByID<RE::Actor>(id);
+        return foe && !foe->IsDead() && foe->Is3DLoaded();
+    }));
+}
+
+} // namespace
+
 bool TickHelpUps(double now, const std::vector<RE::Actor *> &followers)
 {
     if (g_balancePending && g_attempts.empty())
@@ -965,6 +1019,8 @@ bool TickHelpUps(double now, const std::vector<RE::Actor *> &followers)
                                std::ranges::any_of(followers, [](RE::Actor *a) { return a && a->IsInCombat(); }) ||
                                FoesFightParty();
     SayFightWhileDown(player, followers, partyFighting);
+    NoteFallFight(player, followers);
+    g_fightOn = partyFighting;
     std::erase_if(g_raised, [now, partyFighting](Raised &r) {
         auto *actor = RE::TESForm::LookupByID<RE::Actor>(r.targetId);
         if (!actor || actor->IsDead())
@@ -1034,6 +1090,13 @@ bool TickHelpUps(double now, const std::vector<RE::Actor *> &followers)
                    (InFight(a) || IsNearPlayer(player->GetPosition().GetDistance(a->GetPosition())));
         });
         look.partyDown = anyBleeding && !anyFighting;
+        look.fighterStanding = std::ranges::any_of(followers, [player](RE::Actor *a) {
+            return a && a->Is3DLoaded() && !Down(a) && FoughtThisFall(a->GetFormID()) &&
+                   IsNearPlayer(player->GetPosition().GetDistance(a->GetPosition()));
+        });
+        look.foesLeft = FallFoesLeft();
+        // Nobody who could come: a helper by them or on the way would be one.
+        look.nobodyToCome = !anyFighting && !look.helped && !look.onTheWay;
         look.threshold = ThresholdOf(player);
         look.waitSeconds = CurrentSettings().fallWaitSeconds;
         if (StepOwnFall(now, look) == OwnFallEnd::StandUp)
@@ -1109,6 +1172,8 @@ void ResetHelpUps()
     g_unhelped.clear();
     g_downSince.clear();
     g_glows.Clear();
+    g_fallFighters.clear();
+    g_fallFoes.clear();
     ForgetRunOrderRefusals();
 }
 

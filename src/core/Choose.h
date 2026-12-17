@@ -36,6 +36,10 @@ struct HelperSeen
     ActorId id{0};
     bool able{true}; // alive, loaded, not in bleedout themself
     bool inCombat{true};
+    // In the fight at some look since the player went down (game side). To
+    // the fallen player such a one goes in combat or not: under the run order
+    // and a while after it they are out of combat by the mod's doing.
+    bool foughtThisFall{false};
     bool busy{false};    // already helping someone
     bool resting{false}; // fighting on after an attempt given up
     float stamina{0.0f};

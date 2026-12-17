@@ -94,6 +94,7 @@ Foes FoesOfParty()
         if (!foes.first)
             foes.first = one;
         ++foes.count;
+        foes.all.push_back(one);
         return true;
     });
     return foes;

@@ -44,6 +44,9 @@ struct OwnFallLook
     bool partyFighting{false};    // the player or a follower is in combat
     bool followerStanding{false}; // a follower nearby is on their feet
     bool partyDown{false};        // a follower in bleedout, and none in the fight on their feet
+    bool fighterStanding{false};  // a follower nearby on their feet who fought at some look of this fall
+    int foesLeft{0};              // of the foes seen fighting the party this fall, how many are alive and about
+    bool nobodyToCome{false};     // no follower on their feet near or in the fight, and nobody on the way
     float threshold{0.0f};        // the health at which the engine stands them up, for the log
     double waitSeconds{20.0};     // how long they wait for a helper: the balance's
 };

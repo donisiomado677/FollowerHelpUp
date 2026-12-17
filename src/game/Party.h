@@ -45,6 +45,7 @@ struct Foes
 {
     int count{0};
     RE::Actor *first{nullptr};
+    std::vector<RE::Actor *> all; // every one of them
 };
 [[nodiscard]] Foes FoesOfParty();
 

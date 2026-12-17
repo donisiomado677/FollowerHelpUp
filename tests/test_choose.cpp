@@ -395,3 +395,22 @@ TEST_CASE("the one who failed last for a fallen lets another go first, resting o
     REQUIRE(ChooseHelpers(std::vector{player}, std::vector{rested, jenassa}, kHold) ==
             std::vector<Pairing>{{kLydia, kPlayer, 300.0f}});
 }
+
+TEST_CASE("one who fought in this fall goes to the fallen player though out of combat a moment", "[choose]")
+{
+    // Under the run order and just after it, a helper is out of combat by
+    // our doing; pushed from the player then, they were not sent back.
+    HelperSeen lydia = Helper(kLydia, {400.0f});
+    lydia.inCombat = false;
+    lydia.foughtThisFall = true;
+    FallenSeen player = Down(0x14);
+    player.first = true;
+    REQUIRE(WhyNoHelp(lydia, 0, player.id, kHold, true) == NoHelp::None);
+    REQUIRE(ChooseHelpers(std::vector{player}, std::vector{lydia}, kHold).size() == 1);
+
+    // Not to a fallen follower: there the fight is read as before.
+    REQUIRE(WhyNoHelp(lydia, 0, kJenassa, kHold, false) == NoHelp::NotInFight);
+    // And not one who never fought in it: a follower told to wait stays out.
+    lydia.foughtThisFall = false;
+    REQUIRE(WhyNoHelp(lydia, 0, player.id, kHold, true) == NoHelp::NotInFight);
+}
