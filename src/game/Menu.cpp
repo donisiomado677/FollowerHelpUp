@@ -241,7 +241,7 @@ void __stdcall RenderBalance()
         g_balanceEdit = CurrentSettings();
     Settings &b = g_balanceEdit;
 
-    Note("The numbers of a help up, for every save: they are kept in FollowerHelpUp.ini. A help up already under "
+    Note("The numbers of a help up, for every save: they are kept in FollowerHelpUp_Balance.ini, which an update of the mod leaves alone. A help up already under "
          "way finishes on the numbers it began with; the rest is taken at once.");
     Im::Separator();
 
