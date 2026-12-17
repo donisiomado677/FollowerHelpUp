@@ -345,6 +345,8 @@ std::string WithBalance(std::string_view iniText, const Settings &settings)
                 fresh += " " + text.substr(textComment);
             lines[i].text = std::move(fresh);
             written[e] = true;
+            // `key` looked into the line just replaced: it is gone now.
+            break;
         }
     }
 
