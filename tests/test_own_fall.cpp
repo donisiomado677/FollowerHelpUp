@@ -161,7 +161,10 @@ TEST_CASE("struck down by the last blow of a fight, with the fight over before t
 {
     // The look comes every half second and may miss the fight's end; the
     // game says whether the player was in combat on the frame they fell.
+    // Nobody of ours read in the fight at any look and no foe seen: nobody
+    // was left to fight, and a follower standing by won it.
     OwnFallSeen calm = Calm();
+    calm.fighterStanding = false;
     calm.foughtAtFall = true;
     OwnFallWait wait;
     REQUIRE(wait.Step(calm, 0.0) == OwnFallEnd::None);

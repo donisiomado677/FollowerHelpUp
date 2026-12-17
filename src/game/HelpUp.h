@@ -33,6 +33,12 @@ namespace fhu::game
 // one, plugin.cpp.)
 void EndAllHelpUps(const char *why);
 
+// Each frame, from the player's update: while the player is down, who is in
+// their fight is noted from the frame they fall, not from the next look.
+// Game thread, as the looks are (they come by the game's task queue), so the
+// lists need no lock.
+void NoteFallFrame();
+
 // Before a save: a fallen follower kept down while a helper is by them is
 // let go, so that no save holds the flag; the next step keeps them again.
 void LetFallenStandBeforeSave();

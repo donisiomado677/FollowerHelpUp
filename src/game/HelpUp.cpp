@@ -959,9 +959,12 @@ void SayFightWhileDown(RE::PlayerCharacter *player, const std::vector<RE::Actor 
 namespace
 {
 
-// Each look: while the player is down, who of the party is in the fight and
-// who fights the party, added to what this fall has seen; forgotten once
-// they are up.
+// Each look, and each frame from the player's update (NoteFallFrame): while
+// the player is down, who of the party is in the fight and who fights the
+// party, added to what this fall has seen; forgotten at the first look once
+// they are up. From the frame they fall: struck down by a fight's last blow,
+// or let go by the enemies at once, the first look half a second later sees
+// nobody in it.
 void NoteFallFight(RE::PlayerCharacter *player, const std::vector<RE::Actor *> &followers)
 {
     if (!player || !BleedingOut(player))
@@ -980,13 +983,10 @@ void NoteFallFight(RE::PlayerCharacter *player, const std::vector<RE::Actor *> &
 
 // Of the foes this fall has seen fight the party, how many are alive and
 // in the loaded world still. One who ran off far enough to be unloaded is
-// out of this fight. None seen at any look: the fight was over by the first
-// (struck down by its last blow), or its foes let the fallen go before it --
-// then whoever is hostile to the player and alive near them counts.
-int FallFoesLeft(RE::PlayerCharacter *player)
+// out of this fight. None seen, from the frame of the fall on: there was
+// nobody left to fight (Last Man Standing counts the same).
+int FallFoesLeft()
 {
-    if (g_fallFoes.empty())
-        return HostilesNear(player, kNearPlayerUnits);
     return static_cast<int>(std::ranges::count_if(g_fallFoes, [](std::uint32_t id) {
         auto *foe = RE::TESForm::LookupByID<RE::Actor>(id);
         return foe && !foe->IsDead() && foe->Is3DLoaded();
@@ -1100,7 +1100,7 @@ bool TickHelpUps(double now, const std::vector<RE::Actor *> &followers)
             return a && a->Is3DLoaded() && !Down(a) && FoughtThisFall(a->GetFormID()) &&
                    IsNearPlayer(player->GetPosition().GetDistance(a->GetPosition()));
         });
-        look.foesLeft = FallFoesLeft(player);
+        look.foesLeft = FallFoesLeft();
         // Nobody who could come: a helper by them or on the way would be one.
         look.nobodyToCome = !anyFighting && !look.helped && !look.onTheWay;
         look.threshold = ThresholdOf(player);
@@ -1160,6 +1160,13 @@ void ApplyBalance()
         g_balancePending = true;
         log::info("balance: changed in the menu -- taken once the help up under way ends");
     }
+}
+
+void NoteFallFrame()
+{
+    auto *player = RE::PlayerCharacter::GetSingleton();
+    if (player && BleedingOut(player))
+        NoteFallFight(player, PartyNearby());
 }
 
 void LetFallenStandBeforeSave()

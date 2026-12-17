@@ -52,10 +52,9 @@ struct OwnFallSeen
     // A follower nearby on their feet who was in the fight at some look of
     // this fall. A follower who stood by and never fought won nothing.
     bool fighterStanding{false};
-    // How many of the foes seen fighting the party at the looks of this fall
-    // are alive and about (none seen: how many hostile to the player are
-    // alive near them). 0: every one is dead or gone, whoever saw to it
-    // (guards, a dog).
+    // How many of the foes seen fighting the party from the frame of this
+    // fall on are alive and about. 0: every one is dead or gone, whoever saw
+    // to it (guards, a dog), or none was seen -- nobody was left to fight.
     int foesLeft{0};
     // No follower on their feet near or in the fight, and nobody on the way:
     // nobody who could come.

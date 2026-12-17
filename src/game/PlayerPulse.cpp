@@ -2,6 +2,7 @@
 
 #include "core/PlayClock.h"
 #include "game/Addresses.h"
+#include "game/HelpUp.h"
 #include "game/HelpUpRing.h"
 #include "game/Log.h"
 #include "game/OwnFall.h"
@@ -30,6 +31,8 @@ struct PlayerUpdate
         g_lastAt.store(now.count(), std::memory_order_relaxed);
         ProjectHelpUpRings();
         KeepOwnFallFlag();
+        // The fall's fight from its first frame (game/HelpUp.h).
+        NoteFallFrame();
         // A helper under the order back in combat is taken out of it the same
         // frame, not at the next look half a second later. Nothing when no
         // order stands.

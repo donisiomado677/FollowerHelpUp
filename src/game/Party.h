@@ -51,11 +51,6 @@ struct Foes
 };
 [[nodiscard]] Foes FoesOfParty();
 
-// How many the game simulates in full are alive and hostile to the player
-// within `within` units of them, in a fight or not. For a fall whose foes
-// were never seen fighting the party: then they are not known by name.
-[[nodiscard]] int HostilesNear(RE::Actor *player, float within);
-
 // The name alone, for the screen and the menu.
 [[nodiscard]] std::string NameOf(RE::Actor *actor);
 

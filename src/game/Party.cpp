@@ -100,24 +100,6 @@ Foes FoesOfParty()
     return foes;
 }
 
-int HostilesNear(RE::Actor *player, float within)
-{
-    const auto *lists = RE::ProcessLists::GetSingleton();
-    if (!lists || !player)
-        return 0;
-    int found = 0;
-    for (const RE::ActorHandle &handle : lists->highActorHandles)
-    {
-        const auto other = handle.get();
-        RE::Actor *one = other.get();
-        if (!one || one->IsDead() || !one->Is3DLoaded() || OnPlayersSide(one) || !one->IsHostileToActor(player))
-            continue;
-        if (player->GetPosition().GetDistance(one->GetPosition()) <= within)
-            ++found;
-    }
-    return found;
-}
-
 std::string NameOf(RE::Actor *actor)
 {
     const char *name = actor ? actor->GetDisplayFullName() : nullptr;
