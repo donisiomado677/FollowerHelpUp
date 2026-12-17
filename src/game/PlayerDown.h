@@ -58,6 +58,8 @@ void HoldPlayerDownClock();
 [[nodiscard]] bool ShadowOfSkyrimHolds();
 // Its quest runs: the mod is switched on.
 [[nodiscard]] bool ShadowOfSkyrimRunning();
+// Its plugin is in the load order, its quest running or not.
+[[nodiscard]] bool ShadowOfSkyrimLoaded();
 // What its quest's state reads, for the log: empty when the mod is not
 // loaded. ShadowOfSkyrimRunning() asks CommonLib's IsRunning(), which says
 // yes for a stopped quest too; whether its quest is enabled whenever it

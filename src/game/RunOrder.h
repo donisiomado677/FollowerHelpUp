@@ -68,6 +68,16 @@ void KeepOrderedOutOfCombat();
 // Before a save and before a load: every order taken back. Game thread.
 void EndAllRunOrders(const char *why);
 
+// Each look: an order the helper has never been seen running for 3 s
+// (knocked down not counted) is let go, and that helper is given no order
+// again until the player is up -- the combat area draws them over, as in
+// 0.3.0. Under an order not taken they would be kept out of combat for
+// nothing. Game thread.
+void LookAtRunOrders(double now, bool playerDown);
+
+// A load or a new game: the helpers refused an order are asked again.
+void ForgetRunOrderRefusals();
+
 // The ids of the helpers under an order now, for the tick's sweep.
 [[nodiscard]] std::size_t RunOrderCount();
 [[nodiscard]] std::uint32_t RunOrderHelperAt(std::size_t index);

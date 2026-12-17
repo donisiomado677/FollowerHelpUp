@@ -3,6 +3,7 @@
 #include "game/Addresses.h"
 #include "game/Log.h"
 #include "game/Party.h"
+#include "game/PlayerDown.h"
 
 #include <algorithm>
 #include <string>
@@ -47,13 +48,39 @@ struct Standing
     RE::TESPackage *package{nullptr};
     int combatStops{0}; // times taken out of combat under it
     bool saidNowhere{false}; // "no array to put it back in" said already
+    bool taken{false};       // seen running our package at some look
+    double untaken{0.0};     // seconds looked at and not running it, knocked down not counted
+    double lastLook{-1.0};
 };
 
 std::vector<Standing> g_standing;
 
-// Helpers no order is given to this session, each said once: the package
-// could not be made for them, or they have no alias array to put it in.
+// Helpers no order is given to until a load: the package could not be made
+// for them.
 std::vector<std::uint32_t> g_refused;
+// Helpers with no alias array to put the order in, said once each until a
+// load, and asked again each run: a follower's alias may be filled later.
+std::vector<std::uint32_t> g_saidNoArray;
+// Helpers whose order was never taken (LookAtRunOrders): none again until
+// the player is up.
+std::vector<std::uint32_t> g_notTaken;
+
+// How long an order may stand without the helper ever running our package.
+constexpr double kNotTakenSeconds = 3.0;
+
+bool Contains(const std::vector<std::uint32_t> &ids, std::uint32_t id)
+{
+    return std::ranges::find(ids, id) != ids.end();
+}
+
+// Said once each, until a load.
+void SayNoArray(RE::Actor *helper, const std::string &what)
+{
+    if (Contains(g_saidNoArray, helper->GetFormID()))
+        return;
+    g_saidNoArray.push_back(helper->GetFormID());
+    log::info("order: {} {} -- no order (asked again on each run, said once)", NameAndId(helper), what);
+}
 
 RE::TESPackage *CreatePackage()
 {
@@ -347,11 +374,24 @@ void PutBackIfGone(RE::Actor *helper, Standing &standing)
 bool OrdersHere()
 {
     static const bool here = [] {
-        const bool ok = REL::Module::IsAE() && !REL::Module::IsVR();
-        if (!ok)
+        if (!REL::Module::IsAE() || REL::Module::IsVR())
+        {
             log::info("order: not on this version of the game (read on 1.6.1170 only) -- no order to run to the "
                       "fallen player; a follower helps only someone they already stand by");
-        return ok;
+            return false;
+        }
+        // Shadow of Skyrim's script revives the player once two followers
+        // both read out of combat, and starts their combat again: the order
+        // takes them out of it on purpose. Not with it, then: the combat
+        // area draws them over, as in 0.3.0. Asked of its plugin, not of its
+        // quest (PlayerDown.h).
+        if (ShadowOfSkyrimLoaded())
+        {
+            log::info("order: Shadow of Skyrim is installed -- no order to run to the fallen player (its revive "
+                      "reads the followers' combat); the combat area draws them over");
+            return false;
+        }
+        return true;
     }();
     return here;
 }
@@ -368,7 +408,7 @@ bool OrderRunToPlayer(RE::Actor *helper)
         PutBackIfGone(helper, *standing);
         return true;
     }
-    if (std::ranges::find(g_refused, helper->GetFormID()) != g_refused.end())
+    if (Contains(g_refused, helper->GetFormID()) || Contains(g_notTaken, helper->GetFormID()))
         return false;
     Made *made = PackageFor(helper);
     if (!made)
@@ -379,8 +419,7 @@ bool OrderRunToPlayer(RE::Actor *helper)
     auto *extra = helper->extraList.GetByType<RE::ExtraAliasInstanceArray>();
     if (!extra)
     {
-        log::info("order: {} fills no alias -- no order", NameAndId(helper));
-        g_refused.push_back(helper->GetFormID());
+        SayNoArray(helper, "fills no alias");
         return false;
     }
     RE::TESPackage *before = helper->GetCurrentPackage();
@@ -392,8 +431,7 @@ bool OrderRunToPlayer(RE::Actor *helper)
     }
     if (where.empty())
     {
-        log::info("order: {} has no alias package array ({}) -- no order", NameAndId(helper), arrays);
-        g_refused.push_back(helper->GetFormID());
+        SayNoArray(helper, fmt::format("has no alias package array ({})", arrays));
         return false;
     }
     made->condition->data.functionData.params[0] = helper;
@@ -469,6 +507,51 @@ void EndAllRunOrders(const char *why)
     for (Standing &standing : g_standing)
         End(standing, why);
     g_standing.clear();
+}
+
+void LookAtRunOrders(double now, bool playerDown)
+{
+    if (!playerDown)
+        g_notTaken.clear();
+    for (auto it = g_standing.begin(); it != g_standing.end();)
+    {
+        Standing &standing = *it;
+        const auto helper = standing.helper.get();
+        const double since = standing.lastLook < 0.0 ? 0.0 : now - standing.lastLook;
+        standing.lastLook = now;
+        if (helper && !standing.taken && helper->GetCurrentPackage() == standing.package)
+            standing.taken = true;
+        if (!helper || standing.taken)
+        {
+            ++it;
+            continue;
+        }
+        // Knocked down or flying: no package runs, theirs or ours.
+        const auto *state = helper->AsActorState();
+        const bool knocked = (state && state->GetKnockState() != RE::KNOCK_STATE_ENUM::kNormal) ||
+                             helper->IsInRagdollState();
+        if (!knocked)
+            standing.untaken += since;
+        if (standing.untaken < kNotTakenSeconds)
+        {
+            ++it;
+            continue;
+        }
+        const std::string running = RunningOf(helper.get());
+        End(standing, "never taken");
+        log::warn("order: {} did not run it in {:.0f} s (running {}) -- no order for them until the player is up; "
+                  "the combat area draws them over",
+                  NameAndId(helper.get()), kNotTakenSeconds, running);
+        g_notTaken.push_back(standing.helperId);
+        it = g_standing.erase(it);
+    }
+}
+
+void ForgetRunOrderRefusals()
+{
+    g_refused.clear();
+    g_saidNoArray.clear();
+    g_notTaken.clear();
 }
 
 std::size_t RunOrderCount()

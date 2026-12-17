@@ -152,6 +152,11 @@ bool ShadowOfSkyrimRunning()
     return quest && quest->IsRunning();
 }
 
+bool ShadowOfSkyrimLoaded()
+{
+    return ShadowOfSkyrimQuest() != nullptr;
+}
+
 std::string ShadowOfSkyrimQuestState()
 {
     const auto *quest = ShadowOfSkyrimQuest();

@@ -532,6 +532,7 @@ void SweepRunOrders(RE::PlayerCharacter *player, double now)
         if (why)
             EndRunOrder(id, why);
     }
+    LookAtRunOrders(now, playerDown);
     KeepOrderedOutOfCombat();
 }
 
@@ -1110,6 +1111,7 @@ void ResetHelpUps()
     g_unhelped.clear();
     g_downSince.clear();
     g_glows.Clear();
+    ForgetRunOrderRefusals();
 }
 
 } // namespace fhu::game
