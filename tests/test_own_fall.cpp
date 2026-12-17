@@ -379,3 +379,27 @@ TEST_CASE("nobody of ours on their feet near or in the fight, nobody on the way:
     REQUIRE(fall.Step(trap, kOwnFallNoFightSeconds) == OwnFallEnd::Die);
     REQUIRE(fall.Death() == OwnFallDeath::NoFight);
 }
+
+TEST_CASE("foes of the fall who die during the calm make it a win then", "[ownfall]")
+{
+    // The calm began with them alive and a bystander standing: no win yet.
+    // Guards finish them later in the calm: won from that moment.
+    OwnFallWait wait;
+    REQUIRE(wait.Step(Fighting(), 0.0) == OwnFallEnd::None);
+    REQUIRE(wait.Step(CalmByStander(3), 2.0) == OwnFallEnd::None);
+    REQUIRE(wait.Step(CalmByStander(3), 4.0) == OwnFallEnd::None);
+    REQUIRE(wait.Step(CalmByStander(0), 6.0) == OwnFallEnd::StandUp);
+
+    // A follower who fought and was down when the calm began, stood up by
+    // the engine during it, is no winner; one standing all through is.
+    OwnFallSeen fighterDown = Calm(true);
+    fighterDown.fighterStanding = false;
+    fighterDown.foesLeft = 2;
+    OwnFallWait late;
+    REQUIRE(late.Step(Fighting(), 0.0) == OwnFallEnd::None);
+    REQUIRE(late.Step(fighterDown, 2.0) == OwnFallEnd::None);
+    OwnFallSeen fighterUp = fighterDown;
+    fighterUp.fighterStanding = true;
+    REQUIRE(late.Step(fighterUp, 4.0) == OwnFallEnd::None);
+    REQUIRE(late.Step(fighterUp, 2.0 + kOwnFallCalmSeconds + 2.0) == OwnFallEnd::None);
+}

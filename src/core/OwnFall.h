@@ -53,9 +53,9 @@ struct OwnFallSeen
     // this fall. A follower who stood by and never fought won nothing.
     bool fighterStanding{false};
     // How many of the foes seen fighting the party at the looks of this fall
-    // are alive and about. 0: every one is dead or gone, whoever saw to it
-    // (guards, a dog), or none was seen fighting the party at all -- the
-    // fight was over by the first look (Last Man Standing counts the same).
+    // are alive and about (none seen: how many hostile to the player are
+    // alive near them). 0: every one is dead or gone, whoever saw to it
+    // (guards, a dog).
     int foesLeft{0};
     // No follower on their feet near or in the fight, and nobody on the way:
     // nobody who could come.
@@ -113,6 +113,7 @@ class OwnFallWait
     double calmSince_{-1.0};
     bool fought_{false}; // a fight went on at some point of this fall
     bool calmStanding_{false}; // a follower stood all through this calm
+    bool calmFighter_{false};  // one who fought in this fall stood all through this calm
     bool stood_{false};  // the stand-up was said: not again, and the cap still holds
     bool ended_{false};
     double partyDownSince_{-1.0};
