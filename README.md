@@ -32,12 +32,27 @@ helped, and goes back to sleep.
   follower's healing spell does: Heal Other, a healer from a follower framework, a custom healer
   follower. Only a real heal counts: a cast spell worth at least a tenth of your health, not an aura
   or a perk that restores a little at a time, not a fortify. You stand with the Balance page's
-  *Raise health*; the healer pays no stamina, and it does not count as your one help-up per fight.
+  *Health on standing*; the healer pays no stamina, and it does not count as your one help-up per fight.
+- **Fixed, your own fall: a fight is won only by those who fought it.** A follower who stood by and
+  never fought, with the enemies who put you down still alive, stood you up as having won. Now the
+  fight is won when a follower who fought in it stands by you, or when every enemy of it is dead or
+  gone, whoever killed them.
+- **Fixed, your own fall: nobody to come is not a wait.** With no follower on their feet near you or
+  in the fight, and nobody on the way, you lay the whole wait (60 s at a wait of 60). Now you die
+  2 s later.
+- Enemies fighting your dog or your summon keep the fight going: it no longer reads as won, nor
+  does a hold by you end as a fight over, while they fight on.
+- A follower who fought for you and was pushed away from you while out of combat (as the order
+  leaves them for a moment) is sent back to you.
+- With Shadow of Skyrim installed the order is not used (its own revive reads whether your
+  followers are in combat): they are drawn over by the combat area, as in 0.3.0.
 - **The menu's balance survives updates.** It is kept in a file of its own,
   `SKSE\Plugins\FollowerHelpUp_Balance.ini`, which no release ships. Updating from 0.3.0, the
   numbers set in the menu are back at their defaults once.
 - Unticking *once a fight* takes effect at once.
-- A failed load leaves your own fall off; the menu never writes over an ini it could only read in part.
+- A failed load leaves your own fall off; the menu never writes over an ini it could only read in part,
+  and a balance file another program kept open at load is named in the log and read before the menu
+  writes it.
 - Clearer log lines.
 
 ## What happens
@@ -108,9 +123,13 @@ whenever the engine draws them back in) and given an order to run to you, past t
 do not fight back on the way, so they are covered as they are by you: the Balance page's *Cover*
 share of what they lose is given back. The moment they reach you the order ends and they fight
 again while they hold. The order is a copy of Skyrim's own follow package, made while the game
-runs; it is taken back when they reach you and before every save.
+runs; it is taken back when they reach you and before every save. One the follower does not take
+within 3 s is let go, and the combat area draws them over instead. Not with Shadow of Skyrim
+installed: its own revive reads whether your followers are in combat, so they are drawn over by the
+combat area, as in 0.3.0.
 
-A follower goes to you before a downed follower, and goes tired or not: stamina does not hold them back from
+A follower who is free goes to you before a downed follower (one already helping a follower finishes
+that first), and goes tired or not: stamina does not hold them back from
 you (they pay what they have), nor does the rest after an attempt given up. Two followers may set
 out to you at once, so that one who cannot get there does not keep the help from you: the first to
 arrive begins, and the ring goes on with whoever stands by you. Otherwise the rules are a follower's
@@ -127,11 +146,14 @@ dying*, off unless you switch it on. A killing blow then puts you down instead:
 - a follower can help you up, as they help each other (the ring, 3 s, 30% of your health);
 - a follower's healing spell on you stands you up as well (a real heal: not an aura or a perk
   that keeps restoring a little, not a fortify, and at least a tenth of your health);
-- once your followers win the fight, you stand up by yourself;
+- once the fight is won, you stand up by yourself: a follower who fought in it stands by you, or
+  every enemy of it is dead or gone, whoever killed them (a follower who only stood by while the
+  enemies live won nothing);
 - with nobody helping you up for **20 s** in all (the Balance page's *Fallen: wait for a
   helper*; the time a helper who has reached you is at it is not counted, nor the calm of a
-  fight being won; a helper still on the way is), you die; if every follower in the fight goes down too, you
-  die a moment later (2 s), as nobody is left to come. Whatever happens, after 90 s down you die;
+  fight being won; a helper still on the way is), you die; if every follower in the fight goes down too,
+  or no follower is on their feet near you or in the fight and nobody is on the way, you die a moment
+  later (2 s), as nobody is left to come. Whatever happens, after 90 s down you die;
 - outside a fight it stays death: a fall, a trap, a burn after the last enemy is dead. You go
   down and die 3 s later, as followers do not help out of combat;
 - *once a fight* counts for you as for a follower: on a second fall in the same fight nobody
@@ -160,7 +182,7 @@ its own revive spell does; with Acheron, its downed followers are raised through
 - A follower the fight drives off does not get to a fallen follower. The helper stays in combat
   and the game's own combat AI moves them: under heavy blows it may hold them back, or send them
   fleeing, and the attempt is given up. To you they are ordered through (see *The player*), but a
-  stagger still stops them for a moment, and in a big fight that is where most of the time goes.
+  stagger still stops them for a moment.
 - With *Fall instead of dying*, a fall just after the last enemy died is a fall outside a
   fight: death 3 s later.
 

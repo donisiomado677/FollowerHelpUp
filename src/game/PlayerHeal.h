@@ -6,9 +6,8 @@
 // party every few seconds). Followers are left to the engine.
 // Seen in play 2026-12-15: Lydia's Heal Other left her hand seven times at
 // the downed player and their health did not move once (-30 before and
-// after), while the same spell stood Jenassa up. So every hit and every
-// magic effect on the downed player is written to the log too, to show
-// where such a heal is lost.
+// after), while the same spell stood Jenassa up: the engine does not heal a
+// player held down this way, so the heal is read from the spell itself.
 
 #include <cstdint>
 #include <optional>

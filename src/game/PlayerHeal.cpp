@@ -245,7 +245,7 @@ void InstallPlayerHeal()
         events->AddEventSink<RE::TESHitEvent>(&g_sink);
         events->AddEventSink<RE::TESMagicEffectApplyEvent>(&g_sink);
         log::info("own fall: a follower's healing spell of {:.0f}% of the player's health or more stands the downed "
-                  "player up (not an ability, perk or aura); hits and effects on them are written to the log",
+                  "player up (not an ability, perk or aura)",
                   kHealShare * 100.0f);
     }
     else
