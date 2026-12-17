@@ -461,6 +461,11 @@ bool OrderRunToPlayer(RE::Actor *helper)
     return true;
 }
 
+bool RunOrdersAvailable()
+{
+    return OrdersHere();
+}
+
 bool UnderRunOrder(const RE::Actor *helper)
 {
     return helper && std::ranges::any_of(g_standing, [id = helper->GetFormID()](const Standing &s) {

@@ -44,9 +44,9 @@ std::vector<RE::Actor *> PartyNearby()
     return party;
 }
 
-bool OnPlayersSide(RE::Actor *actor)
+bool OnPlayersSide(RE::Actor *actor, bool evenDead)
 {
-    if (!actor || actor->IsDead())
+    if (!actor || (!evenDead && actor->IsDead()))
         return false;
     if (actor->IsPlayerRef() || actor->IsPlayerTeammate())
         return true;
@@ -71,7 +71,7 @@ template <class Each> void ForEachFoe(Each each)
         if (!one || one->IsDead() || !one->IsInCombat() || OnPlayersSide(one))
             continue;
         const auto target = one->GetActorRuntimeData().currentCombatTarget.get();
-        if (target && OnPlayersSide(target.get()) && !each(one))
+        if (target && OnPlayersSide(target.get(), true) && !each(one))
             return;
     }
 }
@@ -98,6 +98,24 @@ Foes FoesOfParty()
         return true;
     });
     return foes;
+}
+
+int HostilesNear(RE::Actor *player, float within)
+{
+    const auto *lists = RE::ProcessLists::GetSingleton();
+    if (!lists || !player)
+        return 0;
+    int found = 0;
+    for (const RE::ActorHandle &handle : lists->highActorHandles)
+    {
+        const auto other = handle.get();
+        RE::Actor *one = other.get();
+        if (!one || one->IsDead() || !one->Is3DLoaded() || OnPlayersSide(one) || !one->IsHostileToActor(player))
+            continue;
+        if (player->GetPosition().GetDistance(one->GetPosition()) <= within)
+            ++found;
+    }
+    return found;
 }
 
 std::string NameOf(RE::Actor *actor)

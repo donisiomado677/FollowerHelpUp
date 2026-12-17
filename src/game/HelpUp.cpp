@@ -849,7 +849,9 @@ bool ChooseAndBegin(double now, const std::vector<RE::Actor *> &followers)
         HelperSeen seen;
         seen.id = id;
         seen.inCombat = InFight(actor);
-        seen.foughtThisFall = g_fightOn && FoughtThisFall(id);
+        // Out of combat, only an order gets them there: without one (another
+        // game version, Shadow of Skyrim) they would be begun and let go each look.
+        seen.foughtThisFall = g_fightOn && FoughtThisFall(id) && RunOrdersAvailable();
         seen.busy = IsHelpingUp(id);
         seen.resting = Resting(id, now);
         seen.stamina = stamina.current;
@@ -978,9 +980,13 @@ void NoteFallFight(RE::PlayerCharacter *player, const std::vector<RE::Actor *> &
 
 // Of the foes this fall has seen fight the party, how many are alive and
 // in the loaded world still. One who ran off far enough to be unloaded is
-// out of this fight.
-int FallFoesLeft()
+// out of this fight. None seen at any look: the fight was over by the first
+// (struck down by its last blow), or its foes let the fallen go before it --
+// then whoever is hostile to the player and alive near them counts.
+int FallFoesLeft(RE::PlayerCharacter *player)
 {
+    if (g_fallFoes.empty())
+        return HostilesNear(player, kNearPlayerUnits);
     return static_cast<int>(std::ranges::count_if(g_fallFoes, [](std::uint32_t id) {
         auto *foe = RE::TESForm::LookupByID<RE::Actor>(id);
         return foe && !foe->IsDead() && foe->Is3DLoaded();
@@ -1094,7 +1100,7 @@ bool TickHelpUps(double now, const std::vector<RE::Actor *> &followers)
             return a && a->Is3DLoaded() && !Down(a) && FoughtThisFall(a->GetFormID()) &&
                    IsNearPlayer(player->GetPosition().GetDistance(a->GetPosition()));
         });
-        look.foesLeft = FallFoesLeft();
+        look.foesLeft = FallFoesLeft(player);
         // Nobody who could come: a helper by them or on the way would be one.
         look.nobodyToCome = !anyFighting && !look.helped && !look.onTheWay;
         look.threshold = ThresholdOf(player);

@@ -41,6 +41,10 @@ namespace fhu::game
 // or already standing). Game thread.
 bool OrderRunToPlayer(RE::Actor *helper);
 
+// Whether orders are given at all here: on the game version they were read
+// on, and not with Shadow of Skyrim. Game thread.
+[[nodiscard]] bool RunOrdersAvailable();
+
 // Whether `helper` is under an order now. Game thread.
 [[nodiscard]] bool UnderRunOrder(const RE::Actor *helper);
 

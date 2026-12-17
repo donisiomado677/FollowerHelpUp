@@ -29,7 +29,9 @@ namespace fhu::game
 // party, any other teammate of theirs (a dog, a horse), or one commanded by
 // the player or one of the party (a summon, a thrall). Wider than InParty,
 // which says who helps up and is helped: only for who the enemies fight.
-[[nodiscard]] bool OnPlayersSide(RE::Actor *actor);
+// With `evenDead`, one of them killed counts too: a foe who just killed a
+// follower still has them as its target a moment, and fights the party.
+[[nodiscard]] bool OnPlayersSide(RE::Actor *actor, bool evenDead = false);
 
 // Whether anyone the game is simulating in full is fighting the party now:
 // alive, not on the player's side, in combat, with anyone on the player's
@@ -48,6 +50,11 @@ struct Foes
     std::vector<RE::Actor *> all; // every one of them
 };
 [[nodiscard]] Foes FoesOfParty();
+
+// How many the game simulates in full are alive and hostile to the player
+// within `within` units of them, in a fight or not. For a fall whose foes
+// were never seen fighting the party: then they are not known by name.
+[[nodiscard]] int HostilesNear(RE::Actor *player, float within);
 
 // The name alone, for the screen and the menu.
 [[nodiscard]] std::string NameOf(RE::Actor *actor);
