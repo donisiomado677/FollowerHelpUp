@@ -550,6 +550,94 @@ void EndAlongside(Attempt &attempt, double now)
     Report(attempt, helper.get(), target.get(), HelpUpEnd::AlreadyUp, now, Paid{});
 }
 
+// Helpers whose order ended by the player a moment ago (EndOrderByPlayer):
+// watched until they are seen in combat again, for the log.
+struct SentBack
+{
+    std::uint32_t helperId{0};
+    RE::ActorHandle helper;
+    double at{0.0};
+};
+std::vector<SentBack> g_sentBack;
+constexpr double kSentBackWatch = 10.0;
+
+// The order ends by the player, and the helper is told once to fight again.
+// The order took them out of combat, and left to itself the engine had them
+// stand by the player two or three seconds before it began their fight
+// anew (seen in play 2026-12-18: let go at 15:50:21.5, in combat at 15:50:24).
+// Whom: the one they fought as the order was given, if that one fights the
+// party still; else the nearest who does. Nobody fights the party: nothing
+// is said, and the engine sees to it as before. Said once -- whom they
+// fight after that is the engine's to choose.
+void EndOrderByPlayer(RE::Actor *helper, std::uint32_t id, double now)
+{
+    const RE::ActorHandle remembered = RunOrderFoe(id);
+    EndRunOrder(id, "by the player -- back to the fight");
+    std::erase_if(g_sentBack, [id](const SentBack &s) { return s.helperId == id; });
+    if (!helper || !helper->Is3DLoaded() || Down(helper))
+        return;
+    if (helper->IsInCombat())
+    {
+        log::info("order: {} is in combat as the order ends -- nothing more said", NameAndId(helper));
+        return;
+    }
+    const Foes foes = FoesOfParty();
+    RE::Actor *foe = nullptr;
+    const char *which = "whom they fought when ordered";
+    if (const auto was = remembered.get();
+        was && was->Is3DLoaded() && std::ranges::find(foes.all, was.get()) != foes.all.end())
+        foe = was.get();
+    else
+    {
+        which = "the nearest who fights the party";
+        float nearest = 0.0f;
+        for (RE::Actor *one : foes.all)
+        {
+            if (!one || !one->Is3DLoaded())
+                continue;
+            const float away = DistanceBetween(helper, one);
+            if (!foe || away < nearest)
+            {
+                foe = one;
+                nearest = away;
+            }
+        }
+    }
+    if (foe)
+    {
+        const bool said = helper->StartCombat(foe);
+        log::info("order: {} sent back into the fight with {} ({}, {:.0f} away) -- the engine said {}, in combat "
+                  "false -> {}",
+                  NameAndId(helper), NameAndId(foe), which, DistanceBetween(helper, foe), said,
+                  helper->IsInCombat());
+    }
+    else
+        log::info("order: {} not sent back into the fight -- nobody fights the party now; left to the engine",
+                  NameAndId(helper));
+    g_sentBack.push_back({id, helper->GetHandle(), now});
+}
+
+// How long it took them: the number that says whether the telling helps.
+void WatchSentBack(double now)
+{
+    std::erase_if(g_sentBack, [now](const SentBack &s) {
+        const auto helper = s.helper.get();
+        if (!helper || Down(helper.get()))
+            return true;
+        if (helper->IsInCombat())
+        {
+            log::info("order: {} is in the fight again {:.1f} s after the order ended", NameAndId(helper.get()),
+                      now - s.at);
+            return true;
+        }
+        if (now - s.at < kSentBackWatch)
+            return false;
+        log::info("order: {} is NOT in the fight {:.0f} s after the order ended", NameAndId(helper.get()),
+                  now - s.at);
+        return true;
+    });
+}
+
 // An order stands while the player is down and the helper is on their way
 // to them, or resting after a run given up. By them, it ends: they fight
 // while they hold (counted in the fight through the player's own combat). It ends when they help someone else, fall,
@@ -563,6 +651,7 @@ void SweepRunOrders(RE::PlayerCharacter *player, double now)
         const std::uint32_t id = RunOrderHelperAt(i);
         RE::Actor *helper = RE::TESForm::LookupByID<RE::Actor>(id);
         const char *why = nullptr;
+        bool byPlayer = false;
         if (!playerDown)
             why = player && player->IsDead() ? "the player died" : "the player is up";
         else if (!helper || !helper->Is3DLoaded() || !InParty(helper))
@@ -577,7 +666,7 @@ void SweepRunOrders(RE::PlayerCharacter *player, double now)
                 if (attempt->targetId != player->GetFormID())
                     why = "helping someone else";
                 else if (!attempt->state.walking)
-                    why = "by the player -- back to the fight";
+                    byPlayer = true;
             }
             else if (!Resting(id, now))
                 why = "not sent again";
@@ -587,7 +676,9 @@ void SweepRunOrders(RE::PlayerCharacter *player, double now)
                 log::info("order: {} is by the player while resting -- the rest is cut", NameAndId(helper));
             }
         }
-        if (why)
+        if (byPlayer)
+            EndOrderByPlayer(helper, id, now);
+        else if (why)
             EndRunOrder(id, why);
     }
     LookAtRunOrders(now, playerDown);
@@ -656,7 +747,7 @@ bool Step(Attempt &attempt, double now)
     // fight again while they hold (asked by the user 2026-12-15: kept out of
     // combat by them, they stood and took the blows until the player stood).
     if (helper && !attempt.state.walking && end == HelpUpEnd::None && UnderRunOrder(helper))
-        EndRunOrder(attempt.helperId, "by the player -- back to the fight");
+        EndOrderByPlayer(helper, attempt.helperId, now);
     DownSince *fall = FallOf(attempt.targetId);
     if (fall)
         fall->heldNext = (std::max)(fall->heldNext, attempt.state.held);
@@ -1161,6 +1252,7 @@ bool TickHelpUps(double now, const std::vector<RE::Actor *> &followers)
     SayFightWhileDown(player, followers, partyFighting);
     NoteFallFight(player, followers);
     g_fightOn = partyFighting;
+    WatchSentBack(now);
     std::erase_if(g_raised, [now, partyFighting](Raised &r) {
         auto *actor = RE::TESForm::LookupByID<RE::Actor>(r.targetId);
         if (!actor || actor->IsDead())
@@ -1253,7 +1345,8 @@ bool TickHelpUps(double now, const std::vector<RE::Actor *> &followers)
         }
     }
     SweepRunOrders(player, now);
-    return anyoneDown || !g_attempts.empty() || !g_rests.empty() || !g_raised.empty() || RunOrderCount() > 0;
+    return anyoneDown || !g_attempts.empty() || !g_rests.empty() || !g_raised.empty() || RunOrderCount() > 0 ||
+           !g_sentBack.empty();
 }
 
 void EndAllHelpUps(const char *why)
@@ -1323,6 +1416,7 @@ void ResetHelpUps()
     g_glows.Clear();
     g_fallFighters.clear();
     g_fallFoes.clear();
+    g_sentBack.clear();
     ForgetRunOrderRefusals();
 }
 

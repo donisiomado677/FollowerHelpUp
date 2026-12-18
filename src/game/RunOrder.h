@@ -67,6 +67,11 @@ bool OrderRunToPlayer(RE::Actor *helper);
 // there is none. Game thread.
 void EndRunOrder(std::uint32_t helperId, const char *why);
 
+// Whom the helper with this form id was fighting when the order was given:
+// their combat target, read before the order took them out of combat. Empty
+// when there is no order, or they had no target. Game thread.
+[[nodiscard]] RE::ActorHandle RunOrderFoe(std::uint32_t helperId);
+
 // Whether `helper` is under the order, which takes them out of the fight,
 // and so is covered on the way (a share of the damage given back, as by the
 // fallen). Game thread.
