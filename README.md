@@ -61,6 +61,9 @@ helped, and goes back to sleep.
 - Nobody sets out to someone just raised until they are seen on their feet: a defeat mod slow to
   stand you up made the raise paid twice with *once a fight* off.
 - The *Compatibility* page says so when another mod changed the package the order is made from.
+- Stability: the glows' shaders are kept on ids of the mod's own, clear of the ids a save gives
+  your brewed potions and enchanted items (in 0.3.0 they shared them); a long fight with many saves
+  no longer leaves an unused combat area on a helper at every save.
 - **The menu's balance survives updates.** It is kept in a file of its own,
   `SKSE\Plugins\FollowerHelpUp_Balance.ini`, which no release ships. Updating from 0.3.0, the
   numbers set in the menu are back at their defaults once.
