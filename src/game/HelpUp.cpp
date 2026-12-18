@@ -683,6 +683,30 @@ void SweepRunOrders(RE::PlayerCharacter *player, double now)
     KeepOrderedOutOfCombat();
 }
 
+// PROBE 2026-12-18: one line each look for a helper on their way to the
+// fallen player -- what brings them (combat run, order, or the area alone),
+// whether the package they run is ours, and what they are doing instead of
+// coming when they are not.
+void SayOnTheWay(RE::Actor *helper, float distance, float before)
+{
+    const auto &runtime = helper->GetActorRuntimeData();
+    const auto *state = helper->AsActorState();
+    const RE::TESPackage *package = helper->GetCurrentPackage();
+    const auto foe = runtime.currentCombatTarget.get();
+    const Stat health = ReadStat(helper, RE::ActorValue::kHealth);
+    log::info("way: {} {:.0f} from the player ({:+.0f}) -- {}; running {:08X}{}; in combat {}, a fight of the "
+              "engine's {}, target {}; attacking {} (state {}), blocking {}, staggered {}, knock state {}, moving {}, "
+              "running {}, sprinting {}, weapon out {}; health {:.0f}%",
+              NameAndId(helper), distance, distance - before, RunKindOf(helper), package ? package->GetFormID() : 0u,
+              RunsOurPackage(helper) ? " (OURS)" : "", helper->IsInCombat(), runtime.combatController != nullptr,
+              foe ? fmt::format("{} {:.0f} away", NameAndId(foe.get()), DistanceBetween(helper, foe.get()))
+                  : std::string{"none"},
+              helper->IsAttacking(), state ? static_cast<int>(state->GetAttackState()) : -1, helper->IsBlocking(),
+              state && state->actorState2.staggered ? 1 : 0, state ? static_cast<int>(state->GetKnockState()) : -1,
+              helper->IsMoving(), state && state->IsRunning(), state && state->IsSprinting(),
+              state && state->IsWeaponDrawn(), health.max > 0.0f ? health.current / health.max * 100.0f : 0.0f);
+}
+
 // One step of one attempt: true when it is over. Every way out of it lets
 // the helper's area go.
 bool Step(Attempt &attempt, double now)
@@ -711,6 +735,8 @@ bool Step(Attempt &attempt, double now)
     seen.targetPresent = target && !target->IsDead() && target->Is3DLoaded();
     seen.targetDown = BleedingOut(target);
     seen.distance = DistanceBetween(helper, target);
+    if (attempt.state.walking && seen.helperAble && target && target->IsPlayerRef())
+        SayOnTheWay(helper, seen.distance, attempt.lastDistance);
     attempt.lastDistance = seen.distance;
     if (!attempt.state.walking)
         attempt.farthest = std::max(attempt.farthest, seen.distance);

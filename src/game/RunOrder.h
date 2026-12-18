@@ -99,6 +99,23 @@ void LookAtRunOrders(double now, bool playerDown);
 // A load or a new game: the helpers refused an order are asked again.
 void ForgetRunOrderRefusals();
 
+// PROBE, 2026-12-18 (throwaway). For a helper in a fight the run to the
+// fallen player is a package in the followers' combat override package
+// list instead of the order: they stay in combat, and nothing stops their
+// fight (RunOrder.cpp has what was read). One in no fight gets the order as
+// before. Counted as under an order by everything above.
+//
+// When the data is loaded: the package made and put first in the list, for
+// the session.
+void InstallCombatRun();
+// After a load or at a new game: says where ours is in the list, and puts it
+// first again if the load took it out.
+void LookAtCombatRunList();
+// For the log's line of a helper on the way: "combat run", "order" or "area
+// only", and whether the package they run now is ours. Game thread.
+[[nodiscard]] const char *RunKindOf(const RE::Actor *helper);
+[[nodiscard]] bool RunsOurPackage(RE::Actor *helper);
+
 // The ids of the helpers under an order now, for the tick's sweep.
 [[nodiscard]] std::size_t RunOrderCount();
 [[nodiscard]] std::uint32_t RunOrderHelperAt(std::size_t index);

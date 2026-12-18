@@ -37,6 +37,8 @@ void OnMessage(SKSE::MessagingInterface::Message *message)
         fhu::game::InstallPlayerPulse();
         fhu::game::InstallPlayerDown();
         fhu::game::InstallOwnFall();
+        // PROBE 2026-12-18: here, where no fight runs yet (game/RunOrder.h).
+        fhu::game::InstallCombatRun();
         break;
 
     // Before the game writes a save: no area of ours may be in it switched
@@ -104,6 +106,7 @@ void OnMessage(SKSE::MessagingInterface::Message *message)
         if (const std::string sos = fhu::game::ShadowOfSkyrimQuestState(); !sos.empty())
             fhu::log::info("{}", sos);
         fhu::game::SetGlowOn(fhu::game::CurrentDistances().glow);
+        fhu::game::LookAtCombatRunList();
         break;
     }
 
