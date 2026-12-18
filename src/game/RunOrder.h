@@ -28,8 +28,8 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <vector>
 #include <string>
+#include <vector>
 
 namespace RE
 {
@@ -95,39 +95,11 @@ void EndAllRunOrders(const char *why);
 // again until the player is up -- the combat area draws them over, as in
 // 0.3.0. Under an order not taken they would be kept out of combat for
 // nothing. Game thread.
-// PROBE 4: says whose orders it took off, to be told to fight again.
+// Says whose orders it took off, to be told to fight again.
 std::vector<std::uint32_t> LookAtRunOrders(double now, bool playerDown);
 
 // A load or a new game: the helpers refused an order are asked again.
 void ForgetRunOrderRefusals();
-
-// PROBE, 2026-12-18 (throwaway). For a helper in a fight the run to the
-// fallen player is a package in the followers' combat override package
-// list instead of the order: they stay in combat, and nothing stops their
-// fight (RunOrder.cpp has what was read). One in no fight gets the order as
-// before. Counted as under an order by everything above.
-//
-// When the data is loaded: the package made and put first in the list, for
-// the session.
-void InstallCombatRun();
-// After a load or at a new game: says where ours is in the list, and puts it
-// first again if the load took it out.
-void LookAtCombatRunList();
-// For the log's line of a helper on the way: "combat run", "order" or "area
-// only", and whether the package they run now is ours. Game thread.
-// PROBE 2: by the fallen player the helper is held by a second package in
-// the same list (the followers' own hold-position package, radius 150)
-// instead of our combat area. HoldByPlayer: give it, or turn their combat
-// run into it; true when it stands. False for one in no fight of the
-// engine's, under the alias order, or when it could not be made: the area
-// holds them then. Counted as under an order while it stands.
-bool HoldByPlayer(RE::Actor *helper);
-[[nodiscard]] bool HoldsByPlayer(const RE::Actor *helper);
-// Under the combat run or the hold, not the alias order.
-[[nodiscard]] bool UnderCombatRun(const RE::Actor *helper);
-// "combat run", "hold", "order" or "area only".
-[[nodiscard]] const char *RunKindOf(const RE::Actor *helper);
-[[nodiscard]] bool RunsOurPackage(RE::Actor *helper);
 
 // The ids of the helpers under an order now, for the tick's sweep.
 [[nodiscard]] std::size_t RunOrderCount();
