@@ -28,6 +28,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <vector>
 #include <string>
 
 namespace RE
@@ -94,7 +95,8 @@ void EndAllRunOrders(const char *why);
 // again until the player is up -- the combat area draws them over, as in
 // 0.3.0. Under an order not taken they would be kept out of combat for
 // nothing. Game thread.
-void LookAtRunOrders(double now, bool playerDown);
+// PROBE 4: says whose orders it took off, to be told to fight again.
+std::vector<std::uint32_t> LookAtRunOrders(double now, bool playerDown);
 
 // A load or a new game: the helpers refused an order are asked again.
 void ForgetRunOrderRefusals();

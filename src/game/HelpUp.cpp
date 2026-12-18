@@ -7,7 +7,6 @@
 #include "core/HelpUp.h"
 #include "game/Acheron.h"
 #include "game/CombatArea.h"
-#include "game/FoeAim.h"
 #include "game/Glow.h"
 #include "game/HelpUpRing.h"
 #include "game/Log.h"
@@ -651,12 +650,26 @@ void SweepRunOrders(RE::PlayerCharacter *player, double now)
         RE::Actor *helper = RE::TESForm::LookupByID<RE::Actor>(id);
         const char *why = nullptr;
         bool byPlayer = false;
+        // PROBE 4: let go while the fight goes on, they are told to fight
+        // again, as one who arrived is (seen 2026-12-18: the player raised
+        // while Uthgerd was still on the way under it; let go, she stood out
+        // of combat).
+        bool sendBack = true;
         if (!playerDown)
+        {
             why = player && player->IsDead() ? "the player died" : "the player is up";
+            sendBack = player && !player->IsDead();
+        }
         else if (!helper || !helper->Is3DLoaded() || !InParty(helper))
+        {
             why = "gone from the party";
+            sendBack = false;
+        }
         else if (Down(helper))
+        {
             why = "down themself";
+            sendBack = false;
+        }
         else
         {
             const auto attempt = std::ranges::find_if(g_attempts, [id](const Attempt &a) { return a.helperId == id && !a.over; });
@@ -680,9 +693,15 @@ void SweepRunOrders(RE::PlayerCharacter *player, double now)
         if (byPlayer)
             EndOrderByPlayer(helper, id, now);
         else if (why)
+        {
             EndRunOrder(id, why);
+            if (sendBack && helper)
+                SendBackToFight(helper, id, now);
+        }
     }
-    LookAtRunOrders(now, playerDown);
+    for (const std::uint32_t id : LookAtRunOrders(now, playerDown))
+        if (playerDown)
+            SendBackToFight(RE::TESForm::LookupByID<RE::Actor>(id), id, now);
     KeepOrderedOutOfCombat();
 }
 
@@ -818,25 +837,17 @@ bool Step(Attempt &attempt, double now)
         // room to fight once by them (core HoldRadius).
         if (helper && target && !holding)
             DrawInCombat(helper, target, HoldRadius(attempt.state.walking, g_style.reach));
-        // PROBE 3 (the user, 2026-12-18): on the way to the fallen player
-        // the area alone brings them, their fight turned on the enemy
-        // nearest the player (game/FoeAim.h). The order is kept up only for
-        // one already under it: it is given when the run sticks (the stall,
+        // PROBE 4 (the user, 2026-12-18): on the way to the fallen player
+        // the area alone brings them. The order is kept up only for one
+        // already under it: it is given when the run sticks (the stall,
         // core/Approach.h, below at Unreached) or no area could be put on
-        // them as the run began (Begin).
-        if (attempt.state.walking && helper && target && target->IsPlayerRef())
-        {
-            if (UnderRunOrder(helper))
-                OrderRunToPlayer(helper);
-            else
-                log::info("aim: {} -> {}", NameAndId(helper), AimAtFoeNearest(helper, target));
-        }
-        else if (helper)
-            ForgetFoeAim(attempt.helperId);
+        // them as the run began (Begin), and to one helper at a time
+        // (game/RunOrder.h).
+        if (attempt.state.walking && helper && target && target->IsPlayerRef() && UnderRunOrder(helper))
+            OrderRunToPlayer(helper);
         PresentHelpUpProgress(attempt, now);
         return false;
     }
-    ForgetFoeAim(attempt.helperId);
     if (helper)
         ReleaseDraw(helper);
     // PROBE 2: the hold by the player ends with the attempt it held for.
@@ -867,13 +878,13 @@ bool Step(Attempt &attempt, double now)
         }
         else
         {
-            // PROBE 3: the fallback the user asked for -- stuck this long
+            // PROBE 3/4: the fallback the user asked for -- stuck this long
             // under the area alone (standing, or walking into bodies).
             const bool given = OrderRunToPlayer(helper);
             log::info("order: {} not getting to the player under the area alone ({:.0f} away; no {:.0f} closer in "
                       "{:.0f} s, or out of time) -- {}",
                       NameAndId(helper), seen.distance, kStallProgress, kStallSeconds,
-                      given ? "the order as the fallback" : "the fallback NOT given (refused this fall or not taken)");
+                      given ? "the order as the fallback" : "the fallback NOT given -- on under the area");
         }
     }
     // Let go too hurt to go on: red, once.
@@ -952,7 +963,7 @@ bool Begin(RE::Actor *helper, RE::Actor *target, float distance, double now, boo
     attempt.lastDistance = distance;
     DownSince *fall = FallOf(attempt.targetId);
     attempt.state = BeginHelpUp(now, g_style, distance, /*run*/ true, kApproachMaxSeconds, fall ? fall->held : 0.0);
-    // PROBE 3 (the user, 2026-12-18): the area first. The order is given
+    // PROBE 3/4 (the user, 2026-12-18): the area first. The order is given
     // at once only when no area can be put on them, and kept for one still
     // under it from a run given up (its rest is spent on the way).
     const bool drawn = DrawInCombat(helper, target, HoldRadius(attempt.state.walking, g_style.reach));
@@ -1517,7 +1528,6 @@ void ResetHelpUps()
     g_fallFoes.clear();
     g_sentBack.clear();
     ForgetRunOrderRefusals();
-    ForgetFoeAims();
 }
 
 } // namespace fhu::game

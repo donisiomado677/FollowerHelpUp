@@ -41,10 +41,8 @@ inline constexpr double kMaxPausedSeconds = 6.0;
 inline constexpr double kCombatGraceSeconds = 1.5;
 
 // A walk that has not come closer by this much in this long is stuck, not
-// slow: given up before its deadline. 4 s (the user, 2026-12-18: a helper
-// standing that long, or walking into bodies that long, is stuck; on a run
-// to the fallen player that is when the order is given).
-inline constexpr double kStallSeconds = 4.0;
+// slow: given up before its deadline.
+inline constexpr double kStallSeconds = 3.0;
 inline constexpr float kStallProgress = 32.0f;
 
 [[nodiscard]] double ApproachSecondsFor(float distance, double maxSeconds = kApproachMaxSeconds) noexcept;

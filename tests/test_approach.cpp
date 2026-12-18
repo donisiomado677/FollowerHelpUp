@@ -87,8 +87,8 @@ TEST_CASE("a walk that gets no closer is given up before its deadline", "[approa
     ApproachState state = BeginApproach(0.0, 1200.0f);
     REQUIRE(AdvanceApproach(state, Walking(1200.0f), 1.0, kReach) == ApproachEnd::None);
     REQUIRE(AdvanceApproach(state, Walking(1190.0f), 2.0, kReach) == ApproachEnd::None);
-    REQUIRE(AdvanceApproach(state, Walking(1210.0f), 3.9, kReach) == ApproachEnd::None);
-    REQUIRE(AdvanceApproach(state, Walking(1195.0f), kStallSeconds, kReach) == ApproachEnd::Stalled);
+    REQUIRE(AdvanceApproach(state, Walking(1210.0f), 2.9, kReach) == ApproachEnd::None);
+    REQUIRE(AdvanceApproach(state, Walking(1195.0f), 3.0, kReach) == ApproachEnd::Stalled);
     REQUIRE(RestsAfter(ApproachEnd::Stalled));
 }
 

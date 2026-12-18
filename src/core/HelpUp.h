@@ -172,12 +172,12 @@ struct HelpUpSeen
 
 // How close a combat area holds a helper to the fallen: on the way 100,
 // well inside the reach, so that they come into the ring and not to its
-// edge; by the fallen, room to fight -- 150 (the user, 2026-12-18: held
-// within 100, an archer stood idle by the fallen player; 180 was tried,
-// then 150 asked for), and 20 inside a narrower reach so a step at its edge
-// does not take them out of the ring. Never less than the way's 100.
+// edge; by the fallen, room to fight -- 180, 20 inside a reach of 200 so a
+// step at its edge does not take them out of the ring (the user,
+// 2026-12-18: held within 100, an archer stood idle by the fallen player).
+// Never less than the way's 100.
 inline constexpr float kWayRadius = 100.0f;
-inline constexpr float kFightRadius = 150.0f;
+inline constexpr float kFightRadius = 180.0f;
 inline constexpr float kFightRadiusInside = 20.0f;
 [[nodiscard]] float HoldRadius(bool walking, float reach) noexcept;
 

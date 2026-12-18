@@ -818,6 +818,32 @@ bool RunsOurPackage(RE::Actor *helper)
     return found != g_standing.end() && found->package && helper->GetCurrentPackage() == found->package;
 }
 
+// PROBE 4 (the user, 2026-12-18): the order takes its helper out of the
+// fight, and with every helper out of it the enemies by the downed player
+// had nobody to fight: they put their weapons away and pushed against the
+// player's body, and followed the player unarmed once raised (seen in play
+// 2026-12-18, 19:54-19:57, both helpers ordered at the same look). So one
+// helper at a time, and only while another of the party fights on. One who
+// travels with a single follower never gets it: their follower runs under
+// the area alone. Null when it may be given; else why not.
+static const char *WhyNoOrderNow(RE::Actor *helper)
+{
+    const std::uint32_t id = helper->GetFormID();
+    if (std::ranges::any_of(g_standing, [id](const Standing &s) { return s.helperId != id; }))
+        return "another follower is under it already -- one at a time";
+    for (RE::Actor *other : PartyNearby())
+    {
+        if (!other || other == helper || other->IsPlayerRef() || other->IsDead() || !other->Is3DLoaded())
+            continue;
+        const auto *state = other->AsActorState();
+        if (state && state->IsBleedingOut())
+            continue;
+        if (other->IsInCombat())
+            return nullptr;
+    }
+    return "no other follower fights on -- it would leave the enemies nobody to fight";
+}
+
 bool OrderRunToPlayer(RE::Actor *helper)
 {
     if (!helper || helper->IsPlayerRef() || !OrdersHere())
@@ -845,6 +871,11 @@ bool OrderRunToPlayer(RE::Actor *helper)
     }
     if (Contains(g_refused, helper->GetFormID()) || Contains(g_notTaken, helper->GetFormID()))
         return false;
+    if (const char *why = WhyNoOrderNow(helper))
+    {
+        log::info("order: none for {} now: {}", NameAndId(helper), why);
+        return false;
+    }
     if (GiveCombatRun(helper))
         return true;
     Made *made = PackageFor(helper);
@@ -992,8 +1023,9 @@ void EndAllRunOrders(const char *why)
     }
 }
 
-void LookAtRunOrders(double now, bool playerDown)
+std::vector<std::uint32_t> LookAtRunOrders(double now, bool playerDown)
 {
+    std::vector<std::uint32_t> dropped;
     if (!playerDown)
         g_notTaken.clear();
     for (auto it = g_standing.begin(); it != g_standing.end();)
@@ -1038,8 +1070,10 @@ void LookAtRunOrders(double now, bool playerDown)
                   "the combat area draws them over",
                   combatRun ? "combat run" : "order", NameAndId(helper.get()), kNotTakenSeconds, running);
         g_notTaken.push_back(standing.helperId);
+        dropped.push_back(standing.helperId);
         it = g_standing.erase(it);
     }
+    return dropped;
 }
 
 void ForgetRunOrderRefusals()
