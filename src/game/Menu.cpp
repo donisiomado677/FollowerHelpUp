@@ -7,6 +7,7 @@
 #include "game/Log.h"
 #include "game/OwnFall.h"
 #include "game/PlayerDown.h"
+#include "game/RunOrder.h"
 #include "game/Settings.h"
 #include "game/State.h"
 #include "game/Tick.h"
@@ -71,7 +72,9 @@ void __stdcall Render()
     // (game/OwnFall.h).
     else if (!AnyDeathModPresent())
     {
-        bool ownFall = CurrentDistances().ownFall;
+        // What is in force, not only what was chosen: after a load that
+        // failed the switch stays off until a game is loaded.
+        bool ownFall = OwnFallSwitchOn();
         if (Im::Checkbox("Fall instead of dying", &ownFall))
         {
             CurrentDistances().ownFall = ownFall;
@@ -84,6 +87,8 @@ void __stdcall Render()
                          "you die all the same. "
                          "Switching this off while down ends the fall.",
                          CurrentSettings().fallWaitSeconds));
+        if (CurrentDistances().ownFall && !OwnFallSwitchOn())
+            Note("Off until a game is loaded (the last load did not finish).");
     }
     bool playerHelps = CurrentDistances().playerHelps;
     if (Im::Checkbox("You help followers up", &playerHelps))
@@ -171,6 +176,12 @@ void __stdcall RenderCompatibility()
     {
         Im::Separator();
         Note("More than one defeat mod is installed. They are meant to be used one at a time.");
+    }
+    // Said only in the log until rc3 (review of rc1).
+    if (const std::string trouble = RunOrderSourceTrouble(); !trouble.empty())
+    {
+        Im::Separator();
+        Note(trouble);
     }
 }
 

@@ -461,6 +461,19 @@ bool OrderRunToPlayer(RE::Actor *helper)
     return true;
 }
 
+std::string RunOrderSourceTrouble()
+{
+    if (!RE::TESDataHandler::GetSingleton())
+        return {};
+    auto *source = RE::TESForm::LookupByID<RE::TESPackage>(kSourcePackage);
+    auto *sourceData = source ? skyrim_cast<RE::TESCustomPackageData *>(source->data) : nullptr;
+    if (!sourceData || !sourceData->templateParent || sourceData->templateParent->GetFormID() != kFollowTemplate)
+        return fmt::format("Skyrim.esm's DefaultFollowPlayerRun ({:08X}) has been changed by another mod: followers "
+                           "are not ordered to run to you when you fall, the fight draws them over instead.",
+                           kSourcePackage);
+    return {};
+}
+
 bool RunOrdersAvailable()
 {
     return OrdersHere();

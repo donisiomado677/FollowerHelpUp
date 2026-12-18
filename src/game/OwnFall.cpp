@@ -572,6 +572,11 @@ void OwnFallBeforeLoad()
     g_wait.Forget();
 }
 
+bool OwnFallSwitchOn()
+{
+    return SwitchOn();
+}
+
 void SetOwnFallSwitch(bool on)
 {
     g_switch = on && CurrentSettings().enabled;

@@ -28,6 +28,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <string>
 
 namespace RE
 {
@@ -44,6 +45,11 @@ bool OrderRunToPlayer(RE::Actor *helper);
 // Whether orders are given at all here: on the game version they were read
 // on, and not with Shadow of Skyrim. Game thread.
 [[nodiscard]] bool RunOrdersAvailable();
+
+// Why the order cannot be made from Skyrim.esm's DefaultFollowPlayerRun
+// (another mod changed it), for the Compatibility page; empty when it can,
+// or when the forms are not loaded yet.
+[[nodiscard]] std::string RunOrderSourceTrouble();
 
 // Whether `helper` is under an order now. Game thread.
 [[nodiscard]] bool UnderRunOrder(const RE::Actor *helper);
