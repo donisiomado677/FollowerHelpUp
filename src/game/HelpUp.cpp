@@ -7,6 +7,7 @@
 #include "core/HelpUp.h"
 #include "game/Acheron.h"
 #include "game/CombatArea.h"
+#include "game/FoeAim.h"
 #include "game/Glow.h"
 #include "game/HelpUpRing.h"
 #include "game/Log.h"
@@ -817,11 +818,25 @@ bool Step(Attempt &attempt, double now)
         // room to fight once by them (core HoldRadius).
         if (helper && target && !holding)
             DrawInCombat(helper, target, HoldRadius(attempt.state.walking, g_style.reach));
+        // PROBE 3 (the user, 2026-12-18): on the way to the fallen player
+        // the area alone brings them, their fight turned on the enemy
+        // nearest the player (game/FoeAim.h). The order is kept up only for
+        // one already under it: it is given when the run sticks (the stall,
+        // core/Approach.h, below at Unreached) or no area could be put on
+        // them as the run began (Begin).
         if (attempt.state.walking && helper && target && target->IsPlayerRef())
-            OrderRunToPlayer(helper);
+        {
+            if (UnderRunOrder(helper))
+                OrderRunToPlayer(helper);
+            else
+                log::info("aim: {} -> {}", NameAndId(helper), AimAtFoeNearest(helper, target));
+        }
+        else if (helper)
+            ForgetFoeAim(attempt.helperId);
         PresentHelpUpProgress(attempt, now);
         return false;
     }
+    ForgetFoeAim(attempt.helperId);
     if (helper)
         ReleaseDraw(helper);
     // PROBE 2: the hold by the player ends with the attempt it held for.
@@ -851,7 +866,14 @@ bool Step(Attempt &attempt, double now)
             SendBackToFight(helper, attempt.helperId, now);
         }
         else
+        {
+            // PROBE 3: the fallback the user asked for -- stuck this long
+            // under the area alone (standing, or walking into bodies).
+            log::info("order: {} not getting to the player under the area alone ({:.0f} away; no {:.0f} closer in "
+                      "{:.0f} s, or out of time) -- the order as the fallback",
+                      NameAndId(helper), seen.distance, kStallProgress, kStallSeconds);
             OrderRunToPlayer(helper);
+        }
     }
     // Let go too hurt to go on: red, once.
     if (const Glow glow = GlowFor(end); glow != Glow::None && helper && !helper->IsPlayerRef() &&
@@ -929,15 +951,22 @@ bool Begin(RE::Actor *helper, RE::Actor *target, float distance, double now, boo
     attempt.lastDistance = distance;
     DownSince *fall = FallOf(attempt.targetId);
     attempt.state = BeginHelpUp(now, g_style, distance, /*run*/ true, kApproachMaxSeconds, fall ? fall->held : 0.0);
-    if (attempt.state.walking && target->IsPlayerRef())
+    // PROBE 3 (the user, 2026-12-18): the area first. The order is given
+    // at once only when no area can be put on them, and kept for one still
+    // under it from a run given up (its rest is spent on the way).
+    const bool drawn = DrawInCombat(helper, target, HoldRadius(attempt.state.walking, g_style.reach));
+    if (attempt.state.walking && target->IsPlayerRef() && (!drawn || UnderRunOrder(helper)))
+    {
+        if (!drawn && !UnderRunOrder(helper))
+            log::info("order: no area could be put on {} -- the order instead", NameAndId(helper));
         OrderRunToPlayer(helper);
+    }
     // Begun by them already, or on the way under a covering order: covered
     // from this moment.
     if (!attempt.state.walking || CoversOnTheWay(helper))
         attempt.lastHealth = ReadStat(helper, RE::ActorValue::kHealth).current;
     // An order is a way over of its own, area or not.
-    const bool held = DrawInCombat(helper, target, HoldRadius(attempt.state.walking, g_style.reach)) ||
-                      UnderRunOrder(helper);
+    const bool held = drawn || UnderRunOrder(helper);
     if (attempt.state.walking && !held)
     {
         log::debug("help: {} cannot be drawn to {} ({:.0f} away) -- not begun", NameAndId(helper), NameAndId(target),
@@ -1485,6 +1514,7 @@ void ResetHelpUps()
     g_fallFoes.clear();
     g_sentBack.clear();
     ForgetRunOrderRefusals();
+    ForgetFoeAims();
 }
 
 } // namespace fhu::game

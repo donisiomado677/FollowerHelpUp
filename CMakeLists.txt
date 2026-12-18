@@ -129,6 +129,7 @@ if(FHU_PLUGIN)
             src/plugin.cpp
             src/game/Acheron.cpp
             src/game/CombatArea.cpp
+            src/game/FoeAim.cpp
             src/game/Glow.cpp
             src/game/HelpUp.cpp
             src/game/HelpUpRing.cpp
