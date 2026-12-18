@@ -736,8 +736,16 @@ bool OrderRunToPlayer(RE::Actor *helper)
     if (const auto standing = std::ranges::find(g_standing, helper->GetFormID(), &Standing::helperId);
         standing != g_standing.end())
     {
-        PutBackIfGone(helper, *standing);
-        return true;
+        // PROBE: their fight ended on the way, and the list is no longer
+        // read for them (the engine asks it in a fight only). The combat
+        // run is let go and the order below takes over, as in rc6.
+        if (standing->slot < 0 || helper->GetActorRuntimeData().combatController)
+        {
+            PutBackIfGone(helper, *standing);
+            return true;
+        }
+        End(*standing, "no fight of the engine's any more -- the order instead");
+        g_standing.erase(standing);
     }
     if (Contains(g_refused, helper->GetFormID()) || Contains(g_notTaken, helper->GetFormID()))
         return false;
