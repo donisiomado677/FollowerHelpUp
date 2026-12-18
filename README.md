@@ -214,7 +214,7 @@ its own revive spell does; with Acheron, its downed followers are raised through
   and the game's own combat AI moves them: under heavy blows it may hold them back, or send them
   fleeing, and the attempt is given up. To you one stuck follower at a time is ordered through
   (see *The player*), but a stagger still stops them for a moment. A single follower is never
-  ordered, and one who is in no fight when you fall does not set out to you.
+  ordered, and a single follower who is in no fight when you fall does not set out to you.
 - When you go down and no follower is near you, the enemies by you may put their weapons away for
   a few seconds, and push against you, until they turn on a follower. That is the game's own
   behaviour with a downed player nobody else is near.
