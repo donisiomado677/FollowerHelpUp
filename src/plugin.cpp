@@ -18,6 +18,8 @@
 #include "game/Settings.h"
 #include "game/State.h"
 #include "game/Tick.h"
+#include "game/PlayerHeal.h"
+#include "game/RunOrder.h"
 
 namespace
 {
@@ -29,6 +31,7 @@ void OnMessage(SKSE::MessagingInterface::Message *message)
     case SKSE::MessagingInterface::kDataLoaded:
         fhu::log::info("data loaded");
         fhu::game::InstallTick();
+        fhu::game::InstallPlayerHeal();
         fhu::game::InstallMenu();
         fhu::game::InstallHelpUpRings();
         fhu::game::InstallPlayerPulse();
@@ -46,6 +49,8 @@ void OnMessage(SKSE::MessagingInterface::Message *message)
     {
         const auto lock = fhu::game::LockState();
         fhu::game::OrphanAllAreas();
+        // No order of ours in a save: the next look gives it back.
+        fhu::game::EndAllRunOrders("a save");
         fhu::game::LetFallenStandBeforeSave();
         fhu::game::OwnFallBeforeSave();
         fhu::game::ForgetGlowsBeforeSave();
@@ -58,8 +63,10 @@ void OnMessage(SKSE::MessagingInterface::Message *message)
     {
         const auto lock = fhu::game::LockState();
         fhu::game::EndAllHelpUps("loading");
+        fhu::game::EndAllRunOrders("loading");
         fhu::game::OrphanAllAreas();
         fhu::game::OwnFallBeforeLoad();
+        fhu::game::ForgetHealOnPlayer();
         break;
     }
 
@@ -70,17 +77,32 @@ void OnMessage(SKSE::MessagingInterface::Message *message)
     case SKSE::MessagingInterface::kPostLoadGame:
     case SKSE::MessagingInterface::kNewGame:
     {
-        fhu::log::info("{}", message->type == SKSE::MessagingInterface::kNewGame ? "a new game begins"
-                                                                                  : "a save is loaded");
+        const bool newGame = message->type == SKSE::MessagingInterface::kNewGame;
+        // SKSE hands the load's outcome over as the pointer's own value, not
+        // through it. Taken for a load all the same until 0.3.0 (seen
+        // 2026-12-13: "a save is loaded", and the own fall's flag went on a
+        // player at the main menu).
+        const bool loaded = newGame || message->data != nullptr;
+        if (newGame)
+            fhu::log::info("a new game begins");
+        else if (loaded)
+            fhu::log::info("a save is loaded");
+        else
+            fhu::log::warn("loading a save FAILED -- the own fall stays off until a game is loaded");
+        fhu::log::debug("load message: data {}, length {}", message->data, message->dataLen);
 
         const auto lock = fhu::game::LockState();
         fhu::game::LoadSettings();
         fhu::game::ForgetPlayerDown();
         fhu::game::ResetHelpUps();
         fhu::game::ResetTick();
-        if (message->type == SKSE::MessagingInterface::kNewGame)
+        if (newGame)
             fhu::game::OwnFallBeforeLoad();
-        fhu::game::OwnFallAfterLoad();
+        // Off since the load began (kPreLoadGame): left off when it failed.
+        if (loaded)
+            fhu::game::OwnFallAfterLoad();
+        if (const std::string sos = fhu::game::ShadowOfSkyrimQuestState(); !sos.empty())
+            fhu::log::info("{}", sos);
         fhu::game::SetGlowOn(fhu::game::CurrentDistances().glow);
         break;
     }

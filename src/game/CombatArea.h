@@ -1,5 +1,7 @@
 // Our own code, first written in our fork of Follower Tactics (branch helpup-prompt).
 #pragma once
+
+#include <string>
 // Drawing a follower somewhere in a fight without taking them out of it.
 //
 // A combat controller keeps a list of combat areas; the one it is in decides
@@ -60,8 +62,9 @@ void ReleaseDraw(RE::Actor *actor);
 
 // Before a save, and before a load: every area of ours, on whoever it was
 // made, disabled and its owner mark taken off, and the list of who carries
-// one forgotten. An area orphaned so is never found again; the next draw
-// makes a new one.
+// one forgotten. An area orphaned so is remembered with its controller
+// until a load: the next draw on that controller marks it ours again
+// instead of making one more.
 void OrphanAllAreas();
 
 // The game is being left -- a load, a new game: who carries an area is

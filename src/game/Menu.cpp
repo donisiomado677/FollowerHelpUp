@@ -7,6 +7,7 @@
 #include "game/Log.h"
 #include "game/OwnFall.h"
 #include "game/PlayerDown.h"
+#include "game/RunOrder.h"
 #include "game/Settings.h"
 #include "game/State.h"
 #include "game/Tick.h"
@@ -71,8 +72,12 @@ void __stdcall Render()
     // (game/OwnFall.h).
     else if (!AnyDeathModPresent())
     {
+        // After a load that failed the switch stays off until a game is
+        // loaded: said instead of a box that would show the save's choice.
         bool ownFall = CurrentDistances().ownFall;
-        if (Im::Checkbox("Fall instead of dying", &ownFall))
+        if (OwnFallLoadUnfinished())
+            Note("Fall instead of dying: off until a game is loaded (the last load did not finish).");
+        else if (Im::Checkbox("Fall instead of dying", &ownFall))
         {
             CurrentDistances().ownFall = ownFall;
             SetOwnFallSwitch(ownFall);
@@ -172,10 +177,17 @@ void __stdcall RenderCompatibility()
         Im::Separator();
         Note("More than one defeat mod is installed. They are meant to be used one at a time.");
     }
+    // Said only in the log until rc3 (review of rc1).
+    if (const std::string trouble = RunOrderSourceTrouble(); !trouble.empty())
+    {
+        Im::Separator();
+        Note(trouble);
+    }
 }
 
 // The numbers of a raise, as the ini's [Balance] has them: moved here, they
-// are written to the ini and taken by the mod (game/Settings.h, SaveBalance).
+// are written to the menu's balance file, FollowerHelpUp_Balance.ini, and
+// taken by the mod (game/Settings.h, SaveBalance).
 // What is being dragged is kept apart until the slider is let go, so that a
 // drag is one write.
 Settings g_balanceEdit;
@@ -240,7 +252,7 @@ void __stdcall RenderBalance()
         g_balanceEdit = CurrentSettings();
     Settings &b = g_balanceEdit;
 
-    Note("The numbers of a help up, for every save: they are kept in FollowerHelpUp.ini. A help up already under "
+    Note("The numbers of a help up, for every save: they are kept in FollowerHelpUp_Balance.ini, which an update of the mod leaves alone. A help up already under "
          "way finishes on the numbers it began with; the rest is taken at once.");
     Im::Separator();
 
@@ -252,7 +264,8 @@ void __stdcall RenderBalance()
     done |= PercentSlider("Stamina cost", "What a raise costs the helper, of their maximum. A follower with less "
                                           "does not go -- except to you: they pay what they have.",
                           b.staminaCostPercent, 0, 100);
-    done |= PercentSlider("Cover while helping", "How much of the damage taken by the fallen is given back.",
+    done |= PercentSlider("Cover while helping", "How much of the damage a helper takes by the fallen, or on the way to "
+                                                 "you when you are down, is given back.",
                           b.coverPercent, 0, 100);
     done |= PercentSlider("Too hurt to help under", "A follower under this health does not go, and lets go.",
                           b.retreatHealthPercent, 0, 90);
@@ -290,7 +303,7 @@ void __stdcall RenderBalance()
                   "under {:.0f}%, rest {:.1f} s, {}, the fallen player waits {:.1f} s{}",
                   b.holdSeconds, b.raiseHealthPercent, b.staminaCostPercent, b.coverPercent, b.retreatHealthPercent,
                   b.restSeconds, b.oncePerFight ? "once a fight" : "as often as they fall", b.fallWaitSeconds,
-                  wrote ? "" : " (NOT written to the ini)");
+                  wrote ? "" : " (NOT written to FollowerHelpUp_Balance.ini)");
     }
 }
 

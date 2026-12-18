@@ -291,3 +291,74 @@ TEST_CASE("settings: copying the balance takes all of [Balance] and nothing else
     expected.defaultRunDistance = 512.0f;
     REQUIRE(to == expected);
 }
+
+// The test builds' [Probe] section (RunOrder, ShieldRun) is gone in 0.3.5: the
+// order to run to the fallen player is fixed behaviour. An ini kept from a test
+// build only gets a note; nothing in it changes what the mod does.
+TEST_CASE("settings: a test build's [Probe] lines are only noted and change nothing")
+{
+    std::vector<std::string> notes;
+    const Settings settings = ParseSettings("[Probe]\nRunOrder = 0\nShieldRun = 1\n", notes);
+    REQUIRE(settings == Settings{});
+    REQUIRE_FALSE(notes.empty());
+    REQUIRE(AnyNoteNames(notes, "Probe"));
+}
+
+// The menu's balance lives in a file of its own, read over the shipped one:
+// an update that replaces FollowerHelpUp.ini does not take it away.
+TEST_CASE("settings: a second file read over the first changes only what it says")
+{
+    std::vector<std::string> notes;
+    const Settings base =
+        ParseSettings("[Balance]\nHoldSeconds = 2\nCoverPercent = 80\n[HelpUp]\nDefaultRunDistance = 512\n", notes);
+    const Settings over = ParseSettingsOver(base, "[Balance]\nCoverPercent = 100\nOncePerFight = false\n", notes);
+    REQUIRE(notes.empty());
+    REQUIRE(over.coverPercent == 100.0f);
+    REQUIRE(!over.oncePerFight);
+    REQUIRE(over.holdSeconds == 2.0);
+    REQUIRE(over.defaultRunDistance == 512.0f);
+    REQUIRE(ParseSettingsOver(base, "", notes) == base);
+}
+
+TEST_CASE("settings: the balance file gives the balance alone")
+{
+    std::vector<std::string> notes;
+    const Settings base = ParseSettings("[Balance]\nHoldSeconds = 2\n[HelpUp]\nDefaultRunDistance = 512\n", notes);
+    const Settings over = ParseBalanceOver(
+        base,
+        "[General]\nEnabled = false\n[Balance]\nHoldSeconds = 4\nFallWaitSeconds = 45\n[HelpUp]\nDefaultRunDistance = 100\n",
+        notes);
+    REQUIRE(over.holdSeconds == 4.0);
+    REQUIRE(over.fallWaitSeconds == 45.0);
+    REQUIRE(over.enabled == base.enabled);
+    REQUIRE(over.defaultRunDistance == 512.0f);
+}
+
+TEST_CASE("settings: every value the menu writes comes back from the balance file")
+{
+    std::vector<std::string> notes;
+    Settings menu;
+    menu.holdSeconds = 4.0;
+    menu.raiseHealthPercent = 90.0f;
+    menu.staminaCostPercent = 1.0f;
+    menu.coverPercent = 100.0f;
+    menu.retreatHealthPercent = 1.0f;
+    menu.restSeconds = 2.0;
+    menu.oncePerFight = false;
+    menu.fallWaitSeconds = 60.0;
+    const Settings back = ParseBalanceOver(Settings{}, WithBalance("", menu), notes);
+    REQUIRE(notes.empty());
+    Settings expected;
+    CopyBalance(expected, menu);
+    REQUIRE(back == expected);
+}
+
+TEST_CASE("settings: a value the second file gets wrong leaves the first file's, with a note")
+{
+    std::vector<std::string> notes;
+    const Settings base = ParseSettings("[Balance]\nHoldSeconds = 2\n", notes);
+    const Settings over = ParseSettingsOver(base, "[Balance]\nHoldSeconds = soon\n", notes);
+    REQUIRE(over.holdSeconds == 2.0);
+    REQUIRE(notes.size() == 1);
+    REQUIRE(AnyNoteNames(notes, "HoldSeconds"));
+}

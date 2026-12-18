@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.21)
 
 project(
     FollowerHelpUp
-    VERSION 0.3.0
+    VERSION 0.3.5
     DESCRIPTION "SKSE plugin: followers help each other up from bleedout"
     LANGUAGES CXX
 )
@@ -50,6 +50,7 @@ target_sources(
         src/core/HelpUp.cpp
         src/core/OwnFall.cpp
         src/core/PlayClock.cpp
+        src/core/Rearm.cpp
         src/core/SaveData.cpp
         src/core/Settings.cpp
         src/core/Version.cpp
@@ -80,6 +81,7 @@ if(FHU_TESTS)
             tests/test_helpup.cpp
             tests/test_own_fall.cpp
             tests/test_playclock.cpp
+            tests/test_rearm.cpp
             tests/test_savedata.cpp
             tests/test_settings.cpp
             tests/test_version.cpp
@@ -133,6 +135,7 @@ if(FHU_PLUGIN)
             src/game/Log.cpp
             src/game/Menu.cpp
             src/game/OwnFall.cpp
+            src/game/OwnIds.cpp
             src/game/Party.cpp
             src/game/PlayerPulse.cpp
             src/game/PlayTime.cpp
@@ -140,7 +143,9 @@ if(FHU_PLUGIN)
             src/game/Save.cpp
             src/game/Settings.cpp
             src/game/State.cpp
+            src/game/PlayerHeal.cpp
             src/game/Tick.cpp
+            src/game/RunOrder.cpp
     )
     fhu_own_target(FollowerHelpUp)
     target_precompile_headers(FollowerHelpUp PRIVATE src/PCH.h)

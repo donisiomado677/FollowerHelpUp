@@ -395,3 +395,99 @@ TEST_CASE("the one who failed last for a fallen lets another go first, resting o
     REQUIRE(ChooseHelpers(std::vector{player}, std::vector{rested, jenassa}, kHold) ==
             std::vector<Pairing>{{kLydia, kPlayer, 300.0f}});
 }
+
+TEST_CASE("fewer failures for a fallen go first: three who could not get there let a fourth go", "[choose]")
+{
+    // The review of rc1 (2026-12-16): only the last one who failed was told
+    // apart, so three who could not get through took turns and the fourth,
+    // farthest, was never sent.
+    constexpr ActorId kPlayer = 0x14;
+    FallenSeen player = Down(kPlayer);
+    player.first = true;
+    player.failures = {kLydia, kJenassa, kFaendal};
+    player.lastFailed = kFaendal;
+    const std::vector<HelperSeen> four{Helper(kLydia, {300.0f}), Helper(kJenassa, {350.0f}),
+                                       Helper(kFaendal, {400.0f}), Helper(kUthgerd, {1200.0f})};
+    REQUIRE(ChooseHelpers(std::vector{player}, four, kHold) == std::vector<Pairing>{{kUthgerd, kPlayer, 1200.0f}});
+
+    // Each failed once more than Uthgerd still: the one with fewer goes,
+    // whoever is nearer.
+    player.failures = {kLydia, kLydia, kJenassa, kFaendal, kUthgerd};
+    player.lastFailed = kUthgerd;
+    REQUIRE(ChooseHelpers(std::vector{player}, four, kHold) == std::vector<Pairing>{{kJenassa, kPlayer, 350.0f}});
+
+    // As many failures each: the one who failed last still waits.
+    player.failures = {kLydia, kJenassa};
+    player.lastFailed = kLydia;
+    const std::vector<HelperSeen> two{Helper(kLydia, {300.0f}), Helper(kJenassa, {900.0f})};
+    REQUIRE(ChooseHelpers(std::vector{player}, two, kHold) == std::vector<Pairing>{{kJenassa, kPlayer, 900.0f}});
+}
+
+TEST_CASE("one who fought in this fall goes to the fallen player though out of combat a moment", "[choose]")
+{
+    // Under the run order and just after it, a helper is out of combat by
+    // our doing; pushed from the player then, they were not sent back.
+    HelperSeen lydia = Helper(kLydia, {400.0f});
+    lydia.inCombat = false;
+    lydia.foughtThisFall = true;
+    FallenSeen player = Down(0x14);
+    player.first = true;
+    REQUIRE(WhyNoHelp(lydia, 0, player.id, kHold, true) == NoHelp::None);
+    REQUIRE(ChooseHelpers(std::vector{player}, std::vector{lydia}, kHold).size() == 1);
+
+    // Not to a fallen follower: there the fight is read as before.
+    REQUIRE(WhyNoHelp(lydia, 0, kJenassa, kHold, false) == NoHelp::NotInFight);
+    // And not one who never fought in it: a follower told to wait stays out.
+    lydia.foughtThisFall = false;
+    REQUIRE(WhyNoHelp(lydia, 0, player.id, kHold, true) == NoHelp::NotInFight);
+}
+
+TEST_CASE("one just stood up is helped by nobody for a while, once a fight or not", "[choose]")
+{
+    // A defeat mod keeps the player "down" a moment after the raise; with
+    // once a fight off a second helper began and the raise was paid twice
+    // (review of rc1).
+    FallenSeen player = Down(0x14);
+    player.first = true;
+    player.justRaised = true;
+    REQUIRE(ChooseHelpers(std::vector{player}, std::vector{Helper(kLydia, {300.0f})}, kHold).empty());
+    player.justRaised = false;
+    REQUIRE(ChooseHelpers(std::vector{player}, std::vector{Helper(kLydia, {300.0f})}, kHold).size() == 1);
+}
+
+TEST_CASE("the player down with nobody coming calls off the nearest follower helping another", "[choose]")
+{
+    constexpr ActorId kPlayer = 0x14;
+    FallenSeen player = Down(kPlayer);
+    player.first = true;
+    const std::vector<BusyHelperSeen> busy{{kLydia, 900.0f, 2.5, NoHelp::None},
+                                           {kJenassa, 400.0f, 1e9, NoHelp::None},
+                                           {kFaendal, 200.0f, 3.0, NoHelp::TooFar}};
+    // Jenassa, on her way to another: the nearest who could go to the player.
+    REQUIRE(CallOffForPlayer(player, false, busy) == kJenassa);
+
+    // One with a second or less left by the other finishes first.
+    const std::vector<BusyHelperSeen> almost{{kLydia, 300.0f, 1.0, NoHelp::None},
+                                             {kJenassa, 900.0f, 1.5, NoHelp::None}};
+    REQUIRE(CallOffForPlayer(player, false, almost) == kJenassa);
+    const std::vector<BusyHelperSeen> onlyAlmost{{kLydia, 300.0f, 0.5, NoHelp::None}};
+    REQUIRE(CallOffForPlayer(player, false, onlyAlmost) == 0);
+
+    // Somebody already on the way to the player: nobody is called off.
+    REQUIRE(CallOffForPlayer(player, true, busy) == 0);
+    // Not a moment after the fall, nor one raised this fight or just raised.
+    FallenSeen fresh = player;
+    fresh.downFor = 0.5;
+    REQUIRE(CallOffForPlayer(fresh, false, busy) == 0);
+    FallenSeen once = player;
+    once.raisedThisFight = true;
+    REQUIRE(CallOffForPlayer(once, false, busy) == 0);
+    FallenSeen just = player;
+    just.justRaised = true;
+    REQUIRE(CallOffForPlayer(just, false, busy) == 0);
+    // Only for the player: a downed follower calls nobody off.
+    FallenSeen follower = Down(kUthgerd);
+    REQUIRE(CallOffForPlayer(follower, false, busy) == 0);
+    // Nobody busy, nobody called.
+    REQUIRE(CallOffForPlayer(player, false, std::vector<BusyHelperSeen>{}) == 0);
+}

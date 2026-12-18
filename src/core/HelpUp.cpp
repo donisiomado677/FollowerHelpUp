@@ -63,6 +63,8 @@ const char *ToString(HelpUpEnd end) noexcept
         return "walked away";
     case HelpUpEnd::Strayed:
         return "pulled out of reach";
+    case HelpUpEnd::CalledAway:
+        return "called to the fallen player";
     }
     return "?";
 }
@@ -189,6 +191,13 @@ float HelpUpFillRate(const HelpUpState &state, const HelpUpStyle &style) noexcep
     if (state.walking || !state.clear || style.holdSeconds <= 0.0)
         return 0.0f;
     return static_cast<float>(1.0 / style.holdSeconds);
+}
+
+float HoldRadius(bool walking, float reach) noexcept
+{
+    if (walking)
+        return kWayRadius;
+    return std::clamp(reach - kFightRadiusInside, kWayRadius, kFightRadius);
 }
 
 float ShieldRefund(float before, float now, float share) noexcept

@@ -137,13 +137,33 @@ bool PlayerDown()
     return false;
 }
 
-bool ShadowOfSkyrimRunning()
+RE::TESQuest *ShadowOfSkyrimQuest()
 {
     static RE::TESQuest *const quest = [] {
         auto *data = RE::TESDataHandler::GetSingleton();
         return data ? data->LookupForm<RE::TESQuest>(0x80A, "Shadow of Skyrim.esp") : nullptr; // _ShadowOfSkyrimQuest
     }();
+    return quest;
+}
+
+bool ShadowOfSkyrimRunning()
+{
+    const auto *quest = ShadowOfSkyrimQuest();
     return quest && quest->IsRunning();
+}
+
+bool ShadowOfSkyrimLoaded()
+{
+    return ShadowOfSkyrimQuest() != nullptr;
+}
+
+std::string ShadowOfSkyrimQuestState()
+{
+    const auto *quest = ShadowOfSkyrimQuest();
+    if (!quest)
+        return {};
+    return fmt::format("Shadow of Skyrim's quest: enabled {}, running (as asked) {}, stopped {}, flags {:#x}",
+                       quest->IsEnabled(), quest->IsRunning(), quest->IsStopped(), quest->data.flags.underlying());
 }
 
 bool ShadowOfSkyrimHolds()

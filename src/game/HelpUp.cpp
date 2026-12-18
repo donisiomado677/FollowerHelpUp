@@ -16,9 +16,12 @@
 #include "game/Settings.h"
 #include "game/State.h"
 #include "game/PlayTime.h"
+#include "game/PlayerHeal.h"
+#include "game/RunOrder.h"
 
 #include <algorithm>
 #include <cstdint>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -49,10 +52,6 @@ void TakeBalance()
 }
 
 
-// How close the area holds the helper to the fallen while the moment
-// lasts: well inside the reach, so fighting on within it does not take
-// them out of it.
-constexpr float kHoldRadius = 100.0f;
 
 // After the one raised has been out of the fight this long, the fight they
 // were raised in is over, and they may be raised once again in the next.
@@ -67,11 +66,17 @@ struct Attempt
     std::uint32_t targetId = 0;
     HelpUpState state;
     float lastDistance = 0.0f;
+    // The farthest they were from the fallen while holding: how much room the
+    // fight's 180 leaves within the reach (review of rc3, to be read in play).
+    float farthest = 0.0f;
     // The helper's health at the last step by the fallen, for what is given
     // back of what they lose there (core's ShieldRefund); negative while
     // there is no such step yet. And how much was given back in all.
     float lastHealth = -1.0f;
     float shielded = 0.0f;
+    // How long this helper stood by the fallen: their own share of the ring,
+    // which is the fallen's and may have been filled by another before them.
+    double ownHeld = 0.0;
     // The gold on each of them while the moment by them adds up (game/Glow.h).
     HoldGlow helperGlow;
     HoldGlow targetGlow;
@@ -107,6 +112,34 @@ struct Raised
 };
 std::vector<Raised> g_raised;
 
+// Those raised or healed up and not yet seen on their feet since: nobody
+// goes to them meanwhile, once a fight or not, for kRaiseSettleSeconds at
+// most. A defeat mod keeps the player "down" a moment after the raise; with
+// once a fight off a second helper began and the raise was paid twice
+// (review of rc1, harness S6). Forgotten the first look they are not down:
+// a new fall after that is helped as any (a flat 5 s cost deaths in the
+// harness fuzz with followers who die).
+constexpr double kRaiseSettleSeconds = 5.0;
+struct JustUp
+{
+    std::uint32_t targetId = 0;
+    double at = 0.0;
+};
+std::vector<JustUp> g_justUp;
+
+void NoteStoodUp(std::uint32_t targetId, double now)
+{
+    std::erase_if(g_justUp, [targetId](const JustUp &j) { return j.targetId == targetId; });
+    g_justUp.push_back({targetId, now});
+}
+
+bool JustRaised(std::uint32_t targetId, double now)
+{
+    return std::ranges::any_of(g_justUp, [&](const JustUp &j) {
+        return j.targetId == targetId && now - j.at < kRaiseSettleSeconds;
+    });
+}
+
 // What the log last said of why nobody helps each of those down, so that it
 // is said once per change and not every half second.
 struct Unhelped
@@ -130,8 +163,36 @@ struct DownSince
     double held{0.0};
     double heldNext{0.0};
     std::uint32_t lastFailed{0};
+    // Every attempt for them that came to nothing, by whom (core/Choose.h).
+    std::vector<std::uint32_t> failures;
 };
 std::vector<DownSince> g_downSince;
+
+// The player's fall, as its fight went: the party who were in the fight at
+// some look of it, and every foe seen fighting the party at those looks.
+// Kept while the player is down, by the own fall or a defeat mod; read for
+// who may run to them (core/Choose.h) and for a fight won (core/OwnFall.h).
+std::vector<std::uint32_t> g_fallFighters;
+// A foe by handle as well as by id: the id of one made for the fight (FF...)
+// is free once they are cleaned up, and the game may give it to another
+// actor; a handle is never given twice.
+struct FallFoe
+{
+    std::uint32_t id{0};
+    RE::ActorHandle handle;
+};
+std::vector<FallFoe> g_fallFoes;
+
+bool FoughtThisFall(std::uint32_t id)
+{
+    return std::ranges::find(g_fallFighters, id) != g_fallFighters.end();
+}
+
+// Whether the party's fight is on, as this look read it (TickHelpUps). A
+// follower out of combat who fought in this fall is sent to the fallen
+// player only while it is: once it is won, the win stands them up, and a
+// raise then would be their one of the fight for nothing.
+bool g_fightOn = false;
 
 DownSince *FallOf(std::uint32_t id)
 {
@@ -463,9 +524,11 @@ void Report(const Attempt &attempt, RE::Actor *helper, RE::Actor *target, HelpUp
                             stamina.max > 0.0f ? stamina.current / stamina.max * 100.0f : 0.0f, helper->IsInCombat(),
                             combat && combat->state ? (combat->IsFleeing() ? "true" : "false") : "unknown");
     }
-    log::info("help: {} -> {}: {} in {:.2f} s, {:.1f} s of it by them; knocked {}, out of reach {}{}{}",
+    log::info("help: {} -> {}: {} in {:.2f} s, {:.1f} s of it by them; knocked {}, out of reach {}{}{}{}",
               NameOrId(helper, attempt.helperId), NameOrId(target, attempt.targetId), what,
-              now - attempt.state.startedAt, attempt.state.held, attempt.state.knocks, attempt.state.strays,
+              now - attempt.state.startedAt, attempt.ownHeld, attempt.state.knocks, attempt.state.strays,
+              attempt.farthest > 0.0f ? fmt::format("; at most {:.0f} away while by them", attempt.farthest)
+                                      : std::string{},
               attempt.shielded > 0.0f ? fmt::format("; {:.0f} health given back to the helper", attempt.shielded)
                                       : std::string{},
               state);
@@ -487,6 +550,159 @@ void EndAlongside(Attempt &attempt, double now)
     Report(attempt, helper.get(), target.get(), HelpUpEnd::AlreadyUp, now, Paid{});
 }
 
+// Helpers whose order ended a moment ago and who were told to fight again
+// (SendBackToFight): watched until they are seen in combat, for the log.
+struct SentBack
+{
+    std::uint32_t helperId{0};
+    RE::ActorHandle helper;
+    double at{0.0};
+};
+std::vector<SentBack> g_sentBack;
+constexpr double kSentBackWatch = 10.0;
+
+// An order has just ended, and the helper is told once to fight again. The
+// order took them out of combat, and left to itself the engine had them
+// stand two or three seconds before it began their fight anew (seen in play
+// 2026-12-18: let go at 15:50:21.5, in combat at 15:50:24). Whom: the
+// nearest to them of those who fight the party now. Not the one they fought
+// as the order was given: that one is where they ran from, and once the
+// player stood the helper ran all the way back there (seen 2026-12-18,
+// 16:59, a troll 1184 away). Nobody fights the party: nothing is said, and
+// the engine sees to it as before. Said once -- whom they fight after that
+// is the engine's to choose.
+void SendBackToFight(RE::Actor *helper, std::uint32_t id, double now)
+{
+    std::erase_if(g_sentBack, [id](const SentBack &s) { return s.helperId == id; });
+    if (!helper || !helper->Is3DLoaded() || Down(helper))
+        return;
+    if (helper->IsInCombat())
+    {
+        log::info("order: {} is in combat as the order ends -- nothing more said", NameAndId(helper));
+        return;
+    }
+    const Foes foes = FoesOfParty();
+    RE::Actor *foe = nullptr;
+    float nearest = 0.0f;
+    for (RE::Actor *one : foes.all)
+    {
+        if (!one || !one->Is3DLoaded())
+            continue;
+        const float away = DistanceBetween(helper, one);
+        if (!foe || away < nearest)
+        {
+            foe = one;
+            nearest = away;
+        }
+    }
+    if (foe)
+    {
+        const bool said = helper->StartCombat(foe);
+        log::info("order: {} sent back into the fight with {} (the nearest of {} who fight the party, {:.0f} away) "
+                  "-- the engine said {}, in combat false -> {}",
+                  NameAndId(helper), NameAndId(foe), foes.count, nearest, said, helper->IsInCombat());
+    }
+    else
+        log::info("order: {} not sent back into the fight -- nobody fights the party now; left to the engine",
+                  NameAndId(helper));
+    g_sentBack.push_back({id, helper->GetHandle(), now});
+}
+
+// The order ends by the player: they fight while they hold.
+void EndOrderByPlayer(RE::Actor *helper, std::uint32_t id, double now)
+{
+    EndRunOrder(id, "by the player -- back to the fight");
+    SendBackToFight(helper, id, now);
+}
+
+// How long it took them: the number that says whether the telling helps.
+void WatchSentBack(double now)
+{
+    std::erase_if(g_sentBack, [now](const SentBack &s) {
+        const auto helper = s.helper.get();
+        if (!helper || Down(helper.get()))
+            return true;
+        if (helper->IsInCombat())
+        {
+            log::info("order: {} is in the fight again {:.1f} s after the order ended", NameAndId(helper.get()),
+                      now - s.at);
+            return true;
+        }
+        if (now - s.at < kSentBackWatch)
+            return false;
+        log::info("order: {} is NOT in the fight {:.0f} s after the order ended", NameAndId(helper.get()),
+                  now - s.at);
+        return true;
+    });
+}
+
+// An order stands while the player is down and the helper is on their way
+// to them, or resting after a run given up. By them, it ends: they fight
+// while they hold (counted in the fight through the player's own combat). It ends when they help someone else, fall,
+// leave, or are neither sent nor resting once the look has chosen. Resting
+// within reach of the player, the rest is cut: the hold begins next look.
+void SweepRunOrders(RE::PlayerCharacter *player, double now)
+{
+    const bool playerDown = player && BleedingOut(player);
+    for (std::size_t i = RunOrderCount(); i-- > 0;)
+    {
+        const std::uint32_t id = RunOrderHelperAt(i);
+        RE::Actor *helper = RE::TESForm::LookupByID<RE::Actor>(id);
+        const char *why = nullptr;
+        bool byPlayer = false;
+        // Let go while the fight goes on, they are told to fight again, as
+        // one who arrived is (seen 2026-12-18: the player raised
+        // while Uthgerd was still on the way under it; let go, she stood out
+        // of combat).
+        bool sendBack = true;
+        if (!playerDown)
+        {
+            why = player && player->IsDead() ? "the player died" : "the player is up";
+            sendBack = player && !player->IsDead();
+        }
+        else if (!helper || !helper->Is3DLoaded() || !InParty(helper))
+        {
+            why = "gone from the party";
+            sendBack = false;
+        }
+        else if (Down(helper))
+        {
+            why = "down themself";
+            sendBack = false;
+        }
+        else
+        {
+            const auto attempt = std::ranges::find_if(g_attempts, [id](const Attempt &a) { return a.helperId == id && !a.over; });
+            if (attempt != g_attempts.end())
+            {
+                if (attempt->targetId != player->GetFormID())
+                    why = "helping someone else";
+                else if (!attempt->state.walking)
+                    byPlayer = true;
+            }
+            else if (!Resting(id, now))
+                why = "not sent again";
+            else if (!(DistanceBetween(helper, player) > g_style.reach))
+            {
+                std::erase_if(g_rests, [id](const Rest &r) { return r.helperId == id; });
+                log::info("order: {} is by the player while resting -- the rest is cut", NameAndId(helper));
+            }
+        }
+        if (byPlayer)
+            EndOrderByPlayer(helper, id, now);
+        else if (why)
+        {
+            EndRunOrder(id, why);
+            if (sendBack && helper)
+                SendBackToFight(helper, id, now);
+        }
+    }
+    for (const std::uint32_t id : LookAtRunOrders(now, playerDown))
+        if (playerDown)
+            SendBackToFight(RE::TESForm::LookupByID<RE::Actor>(id), id, now);
+    KeepOrderedOutOfCombat();
+}
+
 // One step of one attempt: true when it is over. Every way out of it lets
 // the helper's area go.
 bool Step(Attempt &attempt, double now)
@@ -499,21 +715,37 @@ bool Step(Attempt &attempt, double now)
     HelpUpSeen seen;
     // Dismissed on the way counts as gone: they are nobody's helper now.
     seen.helperAble = helper && !Down(helper) && helper->Is3DLoaded() && (InParty(helper) || (helper->IsPlayerRef() && PlayerInControl()));
-    seen.helperInCombat = helper && (helper->IsInCombat() || helper->IsPlayerRef());
+    // By the fallen player, the fight is the player's too: a helper whose
+    // order ended on arrival is out of combat until the engine draws them
+    // back in, and the hold must not end as a fight over meanwhile. The
+    // downed player's own combat may lapse while enemies fight on (they let
+    // a downed player go), so whoever fights the party counts too.
+    // The same by a fallen follower (harness fuzz, 2026-12-17: a helper
+    // dropped out of combat while the foes fought on, and the hold was cut as
+    // a fight over).
+    seen.helperInCombat = helper && (InFight(helper) || helper->IsPlayerRef() ||
+                                     (!attempt.state.walking && target &&
+                                      (target->IsInCombat() || FoesFightParty())));
     seen.helperKnocked = Knocked(helper);
     seen.helperLeavesWhenAway = helper && helper->IsPlayerRef();
     seen.targetPresent = target && !target->IsDead() && target->Is3DLoaded();
     seen.targetDown = BleedingOut(target);
     seen.distance = DistanceBetween(helper, target);
     attempt.lastDistance = seen.distance;
+    if (!attempt.state.walking)
+        attempt.farthest = std::max(attempt.farthest, seen.distance);
 
     // By the fallen, the helper is covered: a share of what they lost since
     // the last step is given back. Not on the way over, not out of reach
     // (found reading it, 2026-12-13: one who had stepped away was still
     // covered), and never to one who is down themself -- restoring health is
     // what stands someone up.
+    // Under the order to run to the player (game/RunOrder.h) they are out of
+    // the fight and do not fight back on the way: covered on the way too.
+    const bool coveredOnTheWay = attempt.state.walking && CoversOnTheWay(helper);
     Stat health = ReadStat(helper, RE::ActorValue::kHealth);
-    if (seen.helperAble && !attempt.state.walking && attempt.lastHealth >= 0.0f && !(seen.distance > g_style.reach))
+    if (seen.helperAble && attempt.lastHealth >= 0.0f &&
+        ((!attempt.state.walking && !(seen.distance > g_style.reach)) || coveredOnTheWay))
     {
         const float back = ShieldRefund(attempt.lastHealth, health.current, g_style.shield);
         if (auto *owner = helper->AsActorValueOwner(); owner && back > 0.0f)
@@ -525,13 +757,20 @@ bool Step(Attempt &attempt, double now)
     }
     seen.helperHealthShare = health.max > 0.0f ? health.current / health.max : 1.0f;
 
+    const double heldBefore = attempt.state.held;
     const HelpUpEnd end = AdvanceHelpUp(attempt.state, seen, now, g_style);
+    attempt.ownHeld += (std::max)(0.0, attempt.state.held - heldBefore);
     attempt.over = end != HelpUpEnd::None;
+    // Arrived by the player under an order: the order ends here and they
+    // fight again while they hold (asked by the user 2026-12-15: kept out of
+    // combat by them, they stood and took the blows until the player stood).
+    if (helper && !attempt.state.walking && end == HelpUpEnd::None && UnderRunOrder(helper))
+        EndOrderByPlayer(helper, attempt.helperId, now);
     DownSince *fall = FallOf(attempt.targetId);
     if (fall)
         fall->heldNext = (std::max)(fall->heldNext, attempt.state.held);
     // From the step they arrive on, what they have is what is counted from.
-    attempt.lastHealth = attempt.state.walking ? -1.0f : health.current;
+    attempt.lastHealth = attempt.state.walking && !CoversOnTheWay(helper) ? -1.0f : health.current;
     // Gold on both while it adds up; fading on a knock, a step away, or the
     // end. On the fallen for as long as anyone holds by them.
     const bool glowing = end == HelpUpEnd::None && HoldGlows(attempt.state);
@@ -545,20 +784,68 @@ bool Step(Attempt &attempt, double now)
     KeepDown(attempt, target, end == HelpUpEnd::None && !attempt.state.walking && seen.targetDown);
     if (end == HelpUpEnd::None)
     {
-        // Kept aimed: put back if anything turned it off.
+        // Kept aimed: put back if anything turned it off. Close on the way,
+        // room to fight once by them (core HoldRadius).
         if (helper && target)
-            DrawInCombat(helper, target, kHoldRadius);
+            DrawInCombat(helper, target, HoldRadius(attempt.state.walking, g_style.reach));
+        // On the way to the fallen player the area alone brings them (asked
+        // by the user 2026-12-18). The order is kept up only for one
+        // already under it: it is given when the run sticks (the stall,
+        // core/Approach.h, below at Unreached) or no area could be put on
+        // them as the run began (Begin), and to one helper at a time
+        // (game/RunOrder.h).
+        if (attempt.state.walking && helper && target && target->IsPlayerRef() && UnderRunOrder(helper))
+            OrderRunToPlayer(helper);
         PresentHelpUpProgress(attempt, now);
         return false;
     }
     if (helper)
         ReleaseDraw(helper);
+    // Let go too hurt to go on: no order over their rest. It would keep
+    // them out of the fight, uncovered, while they get their breath back.
+    if (end == HelpUpEnd::HelperHurt && helper && UnderRunOrder(helper))
+        EndRunOrder(attempt.helperId, "too hurt to go on");
+    // Did not get to the fallen player under the order: it is taken off and
+    // not given to them again in this fall. Kept, it held them out of combat
+    // run after run while they stood and were beaten, until the player died
+    // (seen in play 2026-12-18, 16:54: two helpers 19 s under it, 300 away).
+    // They fight again, and the next run is the combat area's, as it was
+    // before there were orders.
+    // Stuck on the way with no order: one is given (unless refused above, in
+    // an earlier run of this fall), and stands through the rest that follows
+    // a run given up (game/RunOrder.h), so the rest is spent on the way.
+    // No order given at a stall (one at a time, or nobody else fights on):
+    // they go on under the area at once -- a new run next look, with no rest
+    // and not counted as failed.
+    bool onUnderArea = false;
+    if (end == HelpUpEnd::Unreached && helper && target && target->IsPlayerRef())
+    {
+        if (UnderRunOrder(helper))
+        {
+            RefuseRunOrderThisFall(attempt.helperId, "did not get to the player under it");
+            log::info("order: {} gets no order again until the player is up -- back to the fight, the combat area "
+                      "draws them over",
+                      NameAndId(helper));
+            SendBackToFight(helper, attempt.helperId, now);
+        }
+        else
+        {
+            // The fallback the user asked for: stuck this long under the area
+            // alone (standing, or walking into bodies).
+            const bool given = OrderRunToPlayer(helper);
+            onUnderArea = !given;
+            log::info("order: {} not getting to the player under the area alone ({:.0f} away; no {:.0f} closer in "
+                      "{:.0f} s, or out of time) -- {}",
+                      NameAndId(helper), seen.distance, kStallProgress, kStallSeconds,
+                      given ? "the order as the fallback" : "the fallback NOT given -- on under the area, no rest");
+        }
+    }
     // Let go too hurt to go on: red, once.
     if (const Glow glow = GlowFor(end); glow != Glow::None && helper && !helper->IsPlayerRef() &&
                                         g_glows.ShouldGlow(attempt.targetId, attempt.helperId, glow, now))
-        FlashGlow(helper, glow);
+        FlashGlow(helper, glow, ToString(end));
     Paid paid;
-    bool failed = RestsAfter(end);
+    bool failed = RestsAfter(end) && !onUnderArea;
     if (end == HelpUpEnd::Raised && target)
     {
         // The time by them is spent, stood or not: another by them now does
@@ -582,6 +869,7 @@ bool Step(Attempt &attempt, double now)
                     EndAlongside(other, now);
             if (g_oncePerFight)
                 g_raised.push_back({attempt.targetId, -1.0});
+            NoteStoodUp(attempt.targetId, now);
             if (helper)
                 RE::SendHUDMessage::ShowHUDMessage(
                     fmt::format("{} helps {} up", NameOf(helper), NameOf(target)).c_str());
@@ -599,7 +887,10 @@ bool Step(Attempt &attempt, double now)
         RestUntil(attempt.helperId, now + g_style.restSeconds);
     // Another goes first next time, whatever the rest is (core/Choose.h).
     if (failed && fall)
+    {
         fall->lastFailed = attempt.helperId;
+        fall->failures.push_back(attempt.helperId);
+    }
     PresentHelpUpEnd(attempt, (end == HelpUpEnd::Raised && paid.stood) ||
                                   (end == HelpUpEnd::AlreadyUp && !attempt.state.walking));
     Report(attempt, helper, target, end, now, paid);
@@ -612,7 +903,10 @@ bool Step(Attempt &attempt, double now)
 // area a help up within reach goes on all the same -- only a step too far
 // restarts the moment -- but a run has no way over, and is not begun: the
 // helper fights on for a rest's while rather than being asked every tick.
-void Begin(RE::Actor *helper, RE::Actor *target, float distance, double now)
+// True when the attempt stands. `counted`: a refusal rests the helper and
+// counts against them for this fallen; not for a follower being called off,
+// who goes on with the help they are at.
+bool Begin(RE::Actor *helper, RE::Actor *target, float distance, double now, bool counted = true)
 {
     Attempt attempt;
     attempt.helper = helper->GetHandle();
@@ -622,19 +916,37 @@ void Begin(RE::Actor *helper, RE::Actor *target, float distance, double now)
     attempt.lastDistance = distance;
     DownSince *fall = FallOf(attempt.targetId);
     attempt.state = BeginHelpUp(now, g_style, distance, /*run*/ true, kApproachMaxSeconds, fall ? fall->held : 0.0);
-    // Begun by them already: covered from this moment.
-    if (!attempt.state.walking)
+    // The area first (the user, 2026-12-18). The order is given
+    // at once only when no area can be put on them, and kept for one still
+    // under it from a run given up (its rest is spent on the way).
+    const bool drawn = DrawInCombat(helper, target, HoldRadius(attempt.state.walking, g_style.reach));
+    if (attempt.state.walking && target->IsPlayerRef() && (!drawn || UnderRunOrder(helper)))
+    {
+        const bool already = UnderRunOrder(helper);
+        const bool given = OrderRunToPlayer(helper);
+        if (!drawn && !already)
+            log::info("order: no area could be put on {} -- {}", NameAndId(helper),
+                      given ? "the order instead" : "and no order given either");
+    }
+    // Begun by them already, or on the way under a covering order: covered
+    // from this moment.
+    if (!attempt.state.walking || CoversOnTheWay(helper))
         attempt.lastHealth = ReadStat(helper, RE::ActorValue::kHealth).current;
-
-    const bool held = DrawInCombat(helper, target, kHoldRadius);
+    // An order is a way over of its own, area or not.
+    const bool held = drawn || UnderRunOrder(helper);
     if (attempt.state.walking && !held)
     {
         log::debug("help: {} cannot be drawn to {} ({:.0f} away) -- not begun", NameAndId(helper), NameAndId(target),
                    distance);
+        if (!counted)
+            return false;
         RestUntil(attempt.helperId, now + g_style.restSeconds);
         if (fall)
+        {
             fall->lastFailed = attempt.helperId;
-        return;
+            fall->failures.push_back(attempt.helperId);
+        }
+        return false;
     }
     if (attempt.state.walking)
         log::info("help: {} runs {:.0f} to {} ({:.1f} s allowed)", NameAndId(helper), distance, NameAndId(target),
@@ -646,6 +958,68 @@ void Begin(RE::Actor *helper, RE::Actor *target, float distance, double now)
     // The ring as far as the fallen's time has come already.
     PresentHelpUpProgress(attempt, now);
     g_attempts.push_back(std::move(attempt));
+    return true;
+}
+
+// The player first (the user, 2026-12-18): the player down and nobody on the
+// way to them once the free ones were sent, a follower helping another
+// follower is called off and sent to the player (core/Choose.h). The other
+// keeps their ring time (DownSince): whoever comes next goes on from it. No
+// rest and no failure for the one called off.
+void CallOffForThePlayer(double now, const std::vector<RE::Actor *> &down, const std::vector<FallenSeen> &fallen,
+                         const std::vector<RE::Actor *> &able, const std::vector<HelperSeen> &helpers)
+{
+    const auto at = std::ranges::find_if(fallen, [](const FallenSeen &f) { return f.first; });
+    if (at == fallen.end())
+        return;
+    const std::size_t playerIndex = static_cast<std::size_t>(at - fallen.begin());
+    RE::Actor *player = down[playerIndex];
+    std::vector<BusyHelperSeen> busy;
+    for (const Attempt &attempt : g_attempts)
+    {
+        if (attempt.over || attempt.targetId == at->id)
+            continue;
+        const auto seen = std::ranges::find(helpers, attempt.helperId, &HelperSeen::id);
+        if (seen == helpers.end())
+            continue;
+        HelperSeen free = *seen;
+        free.busy = false;
+        BusyHelperSeen one;
+        one.id = attempt.helperId;
+        one.distanceToPlayer = playerIndex < free.distanceTo.size() ? free.distanceTo[playerIndex] : 0.0f;
+        one.holdLeft = attempt.state.walking ? std::numeric_limits<double>::infinity()
+                                             : g_style.holdSeconds - attempt.state.held;
+        one.ifFree = WhyNoHelp(free, playerIndex, at->id, g_style.reach, true);
+        busy.push_back(one);
+    }
+    const ActorId called = CallOffForPlayer(*at, HelpersOf(at->id) > 0, busy);
+    if (called == 0)
+        return;
+    const auto helper = std::ranges::find_if(able, [called](RE::Actor *a) { return a->GetFormID() == called; });
+    if (helper == able.end())
+        return;
+    // Sent first: one who cannot be sent (no area, no order) stays with the
+    // follower they help (review of rc3).
+    const BusyHelperSeen &one = *std::ranges::find(busy, called, &BusyHelperSeen::id);
+    if (!Begin(*helper, player, one.distanceToPlayer, now, /*counted*/ false))
+        return;
+    // Found after Begin: it adds to g_attempts.
+    const ActorId playerId = at->id;
+    const auto attempt = std::ranges::find_if(
+        g_attempts, [&](const Attempt &a) { return a.helperId == called && a.targetId != playerId && !a.over; });
+    if (attempt == g_attempts.end())
+        return;
+    const auto target = attempt->target.get();
+    attempt->over = true;
+    KeepDown(*attempt, target.get(), false);
+    KeepHoldGlow(attempt->helperGlow, *helper, false, now);
+    KeepHoldGlow(attempt->targetGlow, target.get(), false, now);
+    // Their one area: off, then on again for the player if it can be (under
+    // the order it cannot, and must not stay aimed at the follower left).
+    ReleaseDraw(*helper);
+    DrawInCombat(*helper, player, HoldRadius(/*walking*/ true, g_style.reach));
+    PresentHelpUpEnd(*attempt, false);
+    Report(*attempt, *helper, target.get(), HelpUpEnd::CalledAway, now, Paid{});
 }
 
 // Who is down and who could help, as core asks for them, and the pairs it
@@ -660,12 +1034,21 @@ bool ChooseAndBegin(double now, const std::vector<RE::Actor *> &followers)
     static bool saidPlayerBleeding = false;
     if (auto *player = RE::PlayerCharacter::GetSingleton())
     {
-        const bool engineBleeding = player->IsBleedingOut() || ShadowOfSkyrimHolds();
+        // Through the actor's state: on the actor itself it reads the wrong
+        // memory on 1.6.629 and later (2026-12-14).
+        const auto *state = player->AsActorState();
+        const bool engineBleedout = state && state->IsBleedingOut();
+        const bool engineBleeding = engineBleedout || ShadowOfSkyrimHolds();
         if (engineBleeding && !saidPlayerBleeding)
             log::debug("player: held down -- engine bleedout {}, Shadow of Skyrim holds {}, followers help you up {}, "
                       "counted as down {}, health {:.0f}",
-                      player->IsBleedingOut(), ShadowOfSkyrimHolds(), CurrentDistances().helpPlayer,
+                      engineBleedout, ShadowOfSkyrimHolds(), CurrentDistances().helpPlayer,
                       BleedingOut(player), ReadStat(player, RE::ActorValue::kHealth).current);
+        // Shadow of Skyrim's quest as the player goes down: whether it reads
+        // enabled then too (it is asked with IsRunning(), see PlayerDown.h).
+        if (engineBleeding && !saidPlayerBleeding)
+            if (const std::string sos = ShadowOfSkyrimQuestState(); !sos.empty())
+                log::info("player: down -- {}", sos);
         saidPlayerBleeding = engineBleeding;
     }
     std::vector<RE::Actor *> maybeDown = followers;
@@ -693,12 +1076,17 @@ bool ChooseAndBegin(double now, const std::vector<RE::Actor *> &followers)
         one.first = actor->IsPlayerRef();
         one.downFor = now - seen->since;
         one.lastFailed = seen->lastFailed;
+        one.failures = seen->failures;
+        one.justRaised = JustRaised(id, now);
         fallen.push_back(one);
     }
     // With anyone at all on the way: nothing to say of them, and no glow.
     const auto helped = [](const FallenSeen &f) { return BeingHelped(f.id); };
     std::erase_if(g_downSince, [&](const DownSince &d) {
         return std::ranges::find(fallen, d.id, &FallenSeen::id) == fallen.end();
+    });
+    std::erase_if(g_justUp, [&](const JustUp &j) {
+        return std::ranges::find(fallen, j.targetId, &FallenSeen::id) == fallen.end();
     });
     // What was said of someone who is no longer down, or who has a helper
     // now, is forgotten: the next time is said afresh.
@@ -722,7 +1110,8 @@ bool ChooseAndBegin(double now, const std::vector<RE::Actor *> &followers)
         }
 
     // Nobody to help: the usual tick ends here, before anything is read.
-    if (std::ranges::none_of(fallen, [](const FallenSeen &f) { return !f.raisedThisFight && !f.beingHelped; }))
+    if (std::ranges::none_of(fallen,
+                             [](const FallenSeen &f) { return !f.raisedThisFight && !f.justRaised && !f.beingHelped; }))
         return !down.empty();
 
     const float iniDistance = CurrentSettings().defaultRunDistance;
@@ -740,7 +1129,10 @@ bool ChooseAndBegin(double now, const std::vector<RE::Actor *> &followers)
         const Stat stamina = ReadStat(actor, RE::ActorValue::kStamina);
         HelperSeen seen;
         seen.id = id;
-        seen.inCombat = actor->IsInCombat();
+        seen.inCombat = InFight(actor);
+        // Out of combat, only an order gets them there: without one (another
+        // game version, Shadow of Skyrim) they would be begun and let go each look.
+        seen.foughtThisFall = g_fightOn && FoughtThisFall(id) && RunOrdersAvailable() && RunOrderOpenTo(id);
         seen.busy = IsHelpingUp(id);
         seen.resting = Resting(id, now);
         seen.stamina = stamina.current;
@@ -772,6 +1164,7 @@ bool ChooseAndBegin(double now, const std::vector<RE::Actor *> &followers)
         if (helper != able.end() && target != down.end())
             Begin(*helper, *target, pair.distance, now);
     }
+    CallOffForThePlayer(now, down, fallen, able, helpers);
 
     // Whoever is down and has nobody coming: why, for each follower who
     // might have. Said when it changes -- the reasons, not the numbers, which
@@ -780,7 +1173,7 @@ bool ChooseAndBegin(double now, const std::vector<RE::Actor *> &followers)
     {
         const FallenSeen &one = fallen[i];
         // Just fallen: nobody is meant to come yet, so nothing to say.
-        if (one.raisedThisFight || helped(one) || one.downFor + 1e-9 < kHelpDelaySeconds)
+        if (one.raisedThisFight || one.justRaised || helped(one) || one.downFor + 1e-9 < kHelpDelaySeconds)
             continue;
         std::string reasons, said;
         for (std::size_t h = 0; h < helpers.size(); ++h)
@@ -789,7 +1182,7 @@ bool ChooseAndBegin(double now, const std::vector<RE::Actor *> &followers)
             const NoHelp why = WhyNoHelp(helper, i, one.id, g_style.reach, one.first);
             // Too tired or too hurt to come: a glow on them, once (core/Glow.h).
             if (!able[h]->IsPlayerRef() && g_glows.ShouldGlow(one.id, helper.id, GlowFor(why), now))
-                FlashGlow(able[h], GlowFor(why));
+                FlashGlow(able[h], GlowFor(why), ToString(why));
             // Free to help, and sent to someone else who is down.
             const char *words = why == NoHelp::None ? "went to someone else" : ToString(why);
             std::string numbers;
@@ -819,17 +1212,110 @@ bool ChooseAndBegin(double now, const std::vector<RE::Actor *> &followers)
 
 } // namespace
 
+// While the player is down: what the fight reads as, each time it changes --
+// the player's combat, the followers', and who fights the party -- so a stand
+// up as won, or a hold ended as a fight over, can be read from the log.
+std::string g_fightSaid;
+
+void SayFightWhileDown(RE::PlayerCharacter *player, const std::vector<RE::Actor *> &followers, bool partyFighting)
+{
+    if (!player || !BleedingOut(player))
+    {
+        g_fightSaid.clear();
+        return;
+    }
+    const int followersIn = static_cast<int>(
+        std::ranges::count_if(followers, [](RE::Actor *a) { return a && a->IsInCombat(); }));
+    const Foes foes = FoesOfParty();
+    std::string said = fmt::format("{} -- the player in combat {}, followers in combat {}, foes on the party {}{}, "
+                                   "orders {}",
+                                   partyFighting ? "on" : "over", player->IsInCombat(), followersIn, foes.count,
+                                   foes.first ? fmt::format(" (one: {})", NameAndId(foes.first)) : std::string{},
+                                   RunOrderCount());
+    if (said == g_fightSaid)
+        return;
+    g_fightSaid = said;
+    log::info("fight while the player is down: {}", said);
+}
+
+namespace
+{
+
+// Each look, and each frame from the player's update (NoteFallFrame): while
+// the player is down, who of the party is in the fight and who fights the
+// party, added to what this fall has seen; forgotten at the first look once
+// they are up. From the frame they fall: struck down by a fight's last blow,
+// or let go by the enemies at once, the first look half a second later sees
+// nobody in it.
+void NoteFallFight(RE::PlayerCharacter *player, const std::vector<RE::Actor *> &followers)
+{
+    if (!player || !BleedingOut(player))
+    {
+        g_fallFighters.clear();
+        g_fallFoes.clear();
+        return;
+    }
+    for (RE::Actor *a : followers)
+        if (a && !Down(a) && InFight(a) && !FoughtThisFall(a->GetFormID()))
+            g_fallFighters.push_back(a->GetFormID());
+    for (RE::Actor *foe : FoesOfParty().all)
+    {
+        const auto known = std::ranges::find(g_fallFoes, foe->GetFormID(), &FallFoe::id);
+        if (known == g_fallFoes.end())
+            g_fallFoes.push_back({foe->GetFormID(), foe->GetHandle()});
+        else if (known->handle.get().get() != foe)
+            known->handle = foe->GetHandle(); // another actor under a foe's old id: they are the foe now
+    }
+}
+
+// Of the foes this fall has seen fight the party, how many are alive and
+// in the loaded world still. One who ran off far enough to be unloaded is
+// out of this fight. None seen, from the frame of the fall on: there was
+// nobody left to fight (Last Man Standing counts the same).
+int FallFoesLeft()
+{
+    return static_cast<int>(std::ranges::count_if(g_fallFoes, [](const FallFoe &known) {
+        const auto foe = known.handle.get();
+        return foe && !foe->IsDead() && foe->Is3DLoaded();
+    }));
+}
+
+} // namespace
+
 bool TickHelpUps(double now, const std::vector<RE::Actor *> &followers)
 {
     if (g_balancePending && g_attempts.empty())
+    {
         TakeBalance();
+        // Switched off while a help up was under way: a raise that ended in
+        // the wait went on the list by the old setting. Forgotten now.
+        if (!g_oncePerFight && !g_raised.empty())
+        {
+            log::info("balance: once a fight is off -- {} raised this fight may be helped up again",
+                      g_raised.size());
+            g_raised.clear();
+        }
+    }
     std::erase_if(g_rests, [now](const Rest &r) { return now >= r.until; });
+    std::erase_if(g_justUp, [now](const JustUp &j) { return now - j.at >= kRaiseSettleSeconds; });
     // Once a fight: forgotten when the whole party has been out of it a while.
     // Not the one raised alone: Acheron calms whoever it defeats, the player
     // too, and their raise was forgotten mid-fight (seen 2026-12-12).
+    // The party's own combat flags do not tell it alone: a helper under a run
+    // order is out of combat by our doing, one whose order was let go by the
+    // player is out of it a second or two, at times for the rest of the hold
+    // (measured 2026-12-16), and enemies leave a downed player be. So whoever
+    // fights anyone on the player's side counts too (game/Party.h). The order
+    // itself is not counted: that kept the fight going after it was won, and
+    // the fallen player died waiting.
     auto *player = RE::PlayerCharacter::GetSingleton();
     const bool partyFighting = (player && player->IsInCombat()) ||
-                               std::ranges::any_of(followers, [](RE::Actor *a) { return a && a->IsInCombat(); });
+                               std::ranges::any_of(followers, [](RE::Actor *a) { return a && a->IsInCombat(); }) ||
+                               FoesFightParty();
+    SayFightWhileDown(player, followers, partyFighting);
+    NoteFallFight(player, followers);
+    g_fightOn = partyFighting;
+    WatchSentBack(now);
     std::erase_if(g_raised, [now, partyFighting](Raised &r) {
         auto *actor = RE::TESForm::LookupByID<RE::Actor>(r.targetId);
         if (!actor || actor->IsDead())
@@ -858,6 +1344,26 @@ bool TickHelpUps(double now, const std::vector<RE::Actor *> &followers)
     const bool anyoneDown = ChooseAndBegin(now, followers);
     // The player's own fall (game/OwnFall.h): its wait, and a fight won
     // while they lay there stands them up as a helper would, unpaid.
+    // A follower's healing spell on the player down by the own fall: the
+    // spell is the help, whatever it healed (game/PlayerHeal.h). Unpaid in
+    // stamina -- the spell cost its magicka -- and not their one raise of
+    // the fight.
+    if (player && PlayerDownByOwnFall())
+        if (const auto heal = TakeHealOnPlayer())
+        {
+            RE::Actor *healer = RE::TESForm::LookupByID<RE::Actor>(heal->casterId);
+            const Paid paid = RaiseUp(nullptr, player);
+            log::info("own fall: {}'s {} stands the player up -- health {:.0f} -> {:.0f} (stands at {:.0f}), up {}",
+                      healer ? NameAndId(healer) : fmt::format("{:08X}", heal->casterId), heal->effect,
+                      paid.healthBefore, paid.healthBefore + paid.health, paid.threshold, paid.stood);
+            if (paid.stood)
+            {
+                FinishHelpUpRing(player->GetFormID());
+                NoteStoodUp(player->GetFormID(), now);
+                if (healer)
+                    RE::SendHUDMessage::ShowHUDMessage(fmt::format("{} heals you up", NameOf(healer)).c_str());
+            }
+        }
     if (player)
     {
         OwnFallLook look;
@@ -877,9 +1383,16 @@ bool TickHelpUps(double now, const std::vector<RE::Actor *> &followers)
             std::ranges::any_of(followers, [](RE::Actor *a) { return a && a->Is3DLoaded() && BleedingOut(a); });
         const bool anyFighting = std::ranges::any_of(followers, [player](RE::Actor *a) {
             return a && a->Is3DLoaded() && !Down(a) &&
-                   (a->IsInCombat() || IsNearPlayer(player->GetPosition().GetDistance(a->GetPosition())));
+                   (InFight(a) || IsNearPlayer(player->GetPosition().GetDistance(a->GetPosition())));
         });
         look.partyDown = anyBleeding && !anyFighting;
+        look.fighterStanding = std::ranges::any_of(followers, [player](RE::Actor *a) {
+            return a && a->Is3DLoaded() && !Down(a) && FoughtThisFall(a->GetFormID()) &&
+                   IsNearPlayer(player->GetPosition().GetDistance(a->GetPosition()));
+        });
+        look.foesLeft = FallFoesLeft();
+        // Nobody who could come: a helper by them or on the way would be one.
+        look.nobodyToCome = !anyFighting && !look.helped && !look.onTheWay;
         look.threshold = ThresholdOf(player);
         look.waitSeconds = CurrentSettings().fallWaitSeconds;
         if (StepOwnFall(now, look) == OwnFallEnd::StandUp)
@@ -894,7 +1407,9 @@ bool TickHelpUps(double now, const std::vector<RE::Actor *> &followers)
                           paid.health, ReadStat(player, RE::ActorValue::kHealth).current, paid.threshold);
         }
     }
-    return anyoneDown || !g_attempts.empty() || !g_rests.empty() || !g_raised.empty();
+    SweepRunOrders(player, now);
+    return anyoneDown || !g_attempts.empty() || !g_rests.empty() || !g_raised.empty() || RunOrderCount() > 0 ||
+           !g_sentBack.empty();
 }
 
 void EndAllHelpUps(const char *why)
@@ -921,6 +1436,14 @@ void EndAllHelpUps(const char *why)
 
 void ApplyBalance()
 {
+    // "Once a fight" switched off: those already raised in this fight may
+    // be helped up again at once, not only from the next fight on. Nothing
+    // of a help up under way rests on this list, so it waits for no one.
+    if (!CurrentSettings().oncePerFight && !g_raised.empty())
+    {
+        log::info("balance: once a fight is off -- {} raised this fight may be helped up again", g_raised.size());
+        g_raised.clear();
+    }
     if (g_attempts.empty())
         TakeBalance();
     else if (!g_balancePending)
@@ -928,6 +1451,13 @@ void ApplyBalance()
         g_balancePending = true;
         log::info("balance: changed in the menu -- taken once the help up under way ends");
     }
+}
+
+void NoteFallFrame()
+{
+    auto *player = RE::PlayerCharacter::GetSingleton();
+    if (player && BleedingOut(player))
+        NoteFallFight(player, PartyNearby());
 }
 
 void LetFallenStandBeforeSave()
@@ -942,10 +1472,15 @@ void ResetHelpUps()
     g_attempts.clear();
     g_rests.clear();
     g_raised.clear();
+    g_justUp.clear();
     TakeBalance();
     g_unhelped.clear();
     g_downSince.clear();
     g_glows.Clear();
+    g_fallFighters.clear();
+    g_fallFoes.clear();
+    g_sentBack.clear();
+    ForgetRunOrderRefusals();
 }
 
 } // namespace fhu::game

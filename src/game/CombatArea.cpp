@@ -1,9 +1,12 @@
 // Our own code, first written in our fork of Follower Tactics (branch helpup-prompt).
 #include "game/CombatArea.h"
 
+#include "core/Rearm.h"
 #include "game/Addresses.h"
 #include "game/Log.h"
 #include "game/Party.h"
+#include "game/PlayTime.h"
+#include "game/Settings.h"
 
 #include <algorithm>
 #include <cstddef>
@@ -77,6 +80,32 @@ std::once_flag g_read;
 // save (OrphanAllAreas). Game thread.
 std::vector<RE::ActorHandle> g_drawn;
 
+// stability-14: each helper's area as last seen during a run -- whether the
+// engine still counted it -- and when to put it back (core/Rearm.h).
+// A run starts when the area is aimed while it was off, on another
+// controller, or never seen. Game thread.
+struct Looked
+{
+    std::uint32_t id{0};
+    const RE::CombatController *controller{nullptr};
+    RearmState rearm;
+};
+std::vector<Looked> g_looked;
+
+// The areas a save left switched off and unmarked (OrphanAllAreas), each
+// with the controller it is on. The next draw on that controller finds its
+// own again, by address on the controller's live list, and marks it ours
+// again: a long fight with many saves keeps one area per helper, not one
+// more per save. The pointers are only compared until found on that list;
+// forgotten at a load. Game thread.
+struct Orphan
+{
+    RE::ActorHandle actor;
+    const RE::CombatController *controller{nullptr};
+    const void *area{nullptr};
+};
+std::vector<Orphan> g_orphans;
+
 void ReadOnce()
 {
     g_state = State::Off;
@@ -140,6 +169,32 @@ Area *OursOn(RE::CombatController *controller)
     return nullptr;
 }
 
+// The area of ours a save unmarked on this controller, marked ours again;
+// null when there is none, or it is no longer on the controller's list.
+Area *TakeBackOrphan(RE::CombatController *controller)
+{
+    const auto known = std::ranges::find(g_orphans, controller, &Orphan::controller);
+    if (known == g_orphans.end())
+        return nullptr;
+    const void *wanted = known->area;
+    g_orphans.erase(known);
+    for (auto *entry : controller->GetRuntimeData().areas)
+    {
+        auto *area = reinterpret_cast<Area *>(entry);
+        // At the address remembered, and still as the save left it: a
+        // reference area of this controller, ours by its priority, with
+        // no owner, off.
+        if (area && area == wanted && reinterpret_cast<std::uintptr_t>(area->vtable) == g_referenceVtable &&
+            area->controller == controller && area->owner == nullptr && area->priority == kPriority &&
+            !area->enabled)
+        {
+            area->owner = &g_ours;
+            return area;
+        }
+    }
+    return nullptr;
+}
+
 // The worldspace outdoors, the cell indoors.
 void *SpaceOf(RE::TESObjectREFR *ref)
 {
@@ -197,6 +252,44 @@ RE::CombatController *ControllerOf(RE::Actor *actor)
     return actor ? actor->GetActorRuntimeData().combatController : nullptr;
 }
 
+// One look at `actor`'s area of ours, just aimed (stability-14): the log is
+// told when the engine gives it up, and it is put back (core/Rearm.h).
+void LookAt(RE::Actor *actor, RE::CombatController *controller, Area &area, RE::TESObjectREFR *centre,
+            bool runStart)
+{
+    const std::uint32_t id = actor->GetFormID();
+    auto looked = std::ranges::find(g_looked, id, &Looked::id);
+    if (looked == g_looked.end())
+    {
+        looked = g_looked.insert(g_looked.end(), Looked{id});
+        runStart = true;
+    }
+    if (looked->controller != controller)
+    {
+        if (looked->controller)
+            log::info("area: {} is in a new fight of the engine's (another combat controller)", NameAndId(actor));
+        looked->controller = controller;
+        runStart = true;
+    }
+    const float distance = actor->GetPosition().GetDistance(centre->GetPosition());
+    auto *centreActor = centre->As<RE::Actor>();
+    const std::string toWhom = centreActor ? NameAndId(centreActor) : fmt::format("{:08X}", centre->GetFormID());
+    const RearmStep step = StepRearm(looked->rearm, RearmSeen{runStart, area.valid, ReadPlayTime().seconds, distance});
+    if (step.dropped)
+        log::info("area: {}'s pull toward {} GIVEN UP by the game as out of reach ({:.0f} away){}", NameAndId(actor),
+                  toWhom, distance, step.gaveUp ? "" : " -- to be put back");
+    if (step.gaveUp)
+        log::info("area: {}'s pull left off for this run (no nearer since it was put back, or put back {} times)",
+                  NameAndId(actor), looked->rearm.timedRearms);
+    if (step.rearm)
+    {
+        area.valid = true;
+        area.updatedAt = 0.0f; // the next update re-centres it
+        log::info("area: {}'s pull toward {} put back ({:.0f} away; {})", NameAndId(actor), toWhom, distance,
+                  runStart ? "at the start of the run" : fmt::format("{} this run", looked->rearm.timedRearms));
+    }
+}
+
 } // namespace
 
 bool CombatAreasAvailable()
@@ -214,18 +307,29 @@ bool DrawInCombat(RE::Actor *actor, RE::TESObjectREFR *centre, float radius)
         return false;
     if (auto *area = OursOn(controller))
     {
+        const bool wasOn = area->enabled;
         Aim(*area, centre, radius);
+        LookAt(actor, controller, *area, centre, !wasOn);
         return true;
     }
     if (!LayoutConfirmed(controller))
         return false;
-    if (!Make(controller, centre, radius))
+    // The one a save unmarked, if it is still there; else a new one.
+    auto *made = TakeBackOrphan(controller);
+    const bool takenBack = made != nullptr;
+    if (takenBack)
+        Aim(*made, centre, radius);
+    else
+        made = Make(controller, centre, radius);
+    if (!made)
         return false;
+    LookAt(actor, controller, *made, centre, true);
     if (const RE::ActorHandle handle = actor->GetHandle(); std::ranges::find(g_drawn, handle) == g_drawn.end())
         g_drawn.push_back(handle);
     auto *centreActor = centre->As<RE::Actor>();
-    log::debug("{} drawn within {:.0f} of {}", NameAndId(actor), radius,
-               centreActor ? NameAndId(centreActor) : fmt::format("{:08X}", centre->GetFormID()));
+    log::debug("{} drawn within {:.0f} of {}{}", NameAndId(actor), radius,
+               centreActor ? NameAndId(centreActor) : fmt::format("{:08X}", centre->GetFormID()),
+               takenBack ? " (the area a save unmarked, taken up again)" : "");
     return true;
 }
 
@@ -245,6 +349,12 @@ void ReleaseDraw(RE::Actor *actor)
 
 void OrphanAllAreas()
 {
+    // Those of an earlier save whose fight is over: the controller took its
+    // areas with it.
+    std::erase_if(g_orphans, [](const Orphan &orphan) {
+        const auto actor = orphan.actor.get();
+        return ControllerOf(actor.get()) != orphan.controller;
+    });
     int orphaned = 0;
     if (g_state == State::Ready)
         for (const RE::ActorHandle &handle : g_drawn)
@@ -253,24 +363,29 @@ void OrphanAllAreas()
             auto *controller = ControllerOf(actor.get());
             if (!controller)
                 continue; // out of the fight: the controller took its areas with it
-            // Each of ours on this controller: one is the rule, but one
-            // orphaned by an earlier save is no longer found, so there is
-            // never more than one to find.
+            // Each of ours on this controller: one is the rule -- one
+            // orphaned by an earlier save is taken up again by the next
+            // draw (TakeBackOrphan), not left beside a new one.
             if (auto *area = OursOn(controller))
             {
                 area->enabled = false;
                 area->owner = nullptr;
                 ++orphaned;
+                std::erase_if(g_orphans, [controller](const Orphan &o) { return o.controller == controller; });
+                g_orphans.push_back({handle, controller, area});
             }
         }
     if (orphaned != 0)
         log::debug("combat areas: {} switched off and unmarked", orphaned);
     g_drawn.clear();
+    g_looked.clear();
 }
 
 void ForgetAreas()
 {
     g_drawn.clear();
+    g_looked.clear();
+    g_orphans.clear();
 }
 
 } // namespace fhu::game

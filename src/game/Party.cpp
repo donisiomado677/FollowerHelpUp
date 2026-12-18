@@ -44,6 +44,62 @@ std::vector<RE::Actor *> PartyNearby()
     return party;
 }
 
+bool OnPlayersSide(RE::Actor *actor, bool evenDead)
+{
+    if (!actor || (!evenDead && actor->IsDead()))
+        return false;
+    if (actor->IsPlayerRef() || actor->IsPlayerTeammate())
+        return true;
+    if (!actor->IsCommandedActor())
+        return false;
+    const auto commander = actor->GetCommandingActor();
+    return commander && (commander->IsPlayerRef() || InParty(commander.get()));
+}
+
+namespace
+{
+// Calls `each` with everyone fighting the party until it returns false.
+template <class Each> void ForEachFoe(Each each)
+{
+    const auto *lists = RE::ProcessLists::GetSingleton();
+    if (!lists)
+        return;
+    for (const RE::ActorHandle &handle : lists->highActorHandles)
+    {
+        const auto other = handle.get();
+        RE::Actor *one = other.get();
+        if (!one || one->IsDead() || !one->IsInCombat() || OnPlayersSide(one))
+            continue;
+        const auto target = one->GetActorRuntimeData().currentCombatTarget.get();
+        if (target && OnPlayersSide(target.get(), true) && !each(one))
+            return;
+    }
+}
+} // namespace
+
+bool FoesFightParty()
+{
+    bool any = false;
+    ForEachFoe([&](RE::Actor *) {
+        any = true;
+        return false;
+    });
+    return any;
+}
+
+Foes FoesOfParty()
+{
+    Foes foes;
+    ForEachFoe([&](RE::Actor *one) {
+        if (!foes.first)
+            foes.first = one;
+        ++foes.count;
+        foes.all.push_back(one);
+        return true;
+    });
+    return foes;
+}
+
 std::string NameOf(RE::Actor *actor)
 {
     const char *name = actor ? actor->GetDisplayFullName() : nullptr;

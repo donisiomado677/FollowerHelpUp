@@ -28,6 +28,14 @@ struct FallenSeen
     bool first{false};           // helped before anyone else down: the player
     double downFor{kHelpDelaySeconds}; // how long since they were first seen down
     ActorId lastFailed{0};       // whose attempt for them last came to nothing; 0 for nobody's
+    // One entry for each attempt for them that came to nothing, by whom:
+    // fewer of them goes first (one who keeps failing does not keep others
+    // from trying).
+    std::vector<ActorId> failures;    // Stood up a moment ago (kRaiseSettleSeconds, game side): nobody goes
+    // to them yet, once a fight or not -- a defeat mod keeps the player
+    // "down" a moment after the raise, and a second helper would raise
+    // them again and be paid twice.
+    bool justRaised{false};
 };
 
 // A follower who might help.
@@ -36,6 +44,10 @@ struct HelperSeen
     ActorId id{0};
     bool able{true}; // alive, loaded, not in bleedout themself
     bool inCombat{true};
+    // In the fight at some look since the player went down (game side). To
+    // the fallen player such a one goes in combat or not: under the run order
+    // and a while after it they are out of combat by the mod's doing.
+    bool foughtThisFall{false};
     bool busy{false};    // already helping someone
     bool resting{false}; // fighting on after an attempt given up
     float stamina{0.0f};
@@ -91,8 +103,8 @@ struct Pairing
 };
 
 // The pairs to begin now: the fallen marked `first` (the player) before
-// anyone else, then a helper who did not fail that fallen last before the
-// one who did, then nearest first. A fallen takes one helper and a
+// anyone else, then the helper who failed that fallen fewest times, then
+// one who did not fail them last before the one who did, then nearest first. A fallen takes one helper and a
 // helper one fallen. A pair is possible when the fallen is neither raised
 // this fight nor being helped and has been down kHelpDelaySeconds, and the helper is able, in the fight, not
 // busy, not resting, has the stamina (neither asked of one going to the
@@ -103,5 +115,29 @@ struct Pairing
 // fallen id, so the answer does not depend on the order asked in.
 [[nodiscard]] std::vector<Pairing> ChooseHelpers(std::span<const FallenSeen> fallen,
                                                  std::span<const HelperSeen> helpers, float holdReach);
+
+// A follower already helping another follower, as the player lies down:
+// how far from the player, how long their hold by the other has left (a
+// great number while still on the way), and why they would not go to the
+// player were they free (WhyNoHelp with `busy` false).
+struct BusyHelperSeen
+{
+    ActorId id{0};
+    float distanceToPlayer{0.0f};
+    double holdLeft{0.0};
+    NoHelp ifFree{NoHelp::None};
+};
+
+// One this close to standing the other up finishes first.
+inline constexpr double kFinishFirstSeconds = 1.0;
+
+// The player first (the user, 2026-12-18): with `player` (the fallen marked
+// `first`) down past kHelpDelaySeconds, neither raised this fight nor just
+// raised, and nobody on the way to them or by them (`playerHasHelper`), the
+// nearest busy follower who could go to them and has more than
+// kFinishFirstSeconds left by the other is called off; 0 for nobody. Asked
+// after the free ones were sent: one sent this look is a helper.
+[[nodiscard]] ActorId CallOffForPlayer(const FallenSeen &player, bool playerHasHelper,
+                                       std::span<const BusyHelperSeen> busy) noexcept;
 
 } // namespace fhu

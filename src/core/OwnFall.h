@@ -50,6 +50,16 @@ struct OwnFallSeen
     // The player was in combat on the frame they went down: a fight, even if
     // it is over by the first look.
     bool foughtAtFall{false};
+    // A follower nearby on their feet who was in the fight at some look of
+    // this fall. A follower who stood by and never fought won nothing.
+    bool fighterStanding{false};
+    // How many of the foes seen fighting the party from the frame of this
+    // fall on are alive and about. 0: every one is dead or gone, whoever saw
+    // to it (guards, a dog), or none was seen -- nobody was left to fight.
+    int foesLeft{0};
+    // No follower on their feet near or in the fight, and nobody on the way:
+    // nobody who could come.
+    bool nobodyToCome{false};
 };
 
 // Why the player died, for the log.
@@ -60,6 +70,7 @@ enum class OwnFallDeath
     PartyDown,  // every follower in the fight down too
     Cap,        // down for the longest a fall may last
     NoFight,    // no fight in it: a fall, a trap
+    NobodyLeft, // no follower near or in the fight, nobody on the way
 };
 
 enum class OwnFallEnd
@@ -102,9 +113,11 @@ class OwnFallWait
     double calmSince_{-1.0};
     bool fought_{false}; // a fight went on at some point of this fall
     bool calmStanding_{false}; // a follower stood all through this calm
+    bool calmFighter_{false};  // one who fought in this fall stood all through this calm
     bool stood_{false};  // the stand-up was said: not again, and the cap still holds
     bool ended_{false};
     double partyDownSince_{-1.0};
+    double aloneSince_{-1.0};
     double waited_{0.0};
     double lastAt_{0.0};
     bool lastHelped_{false};

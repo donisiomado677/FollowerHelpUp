@@ -11,15 +11,30 @@ using namespace fhu;
 namespace
 {
 
-// Down, nobody helping, the fight going on, a follower still standing.
+// Down, nobody helping, the fight going on, a follower who fought in it
+// still standing.
 OwnFallSeen Fighting(bool helped = false)
 {
-    return {.down = true, .helped = helped, .partyFighting = true, .followerStanding = true};
+    return {.down = true, .helped = helped, .partyFighting = true, .followerStanding = true, .fighterStanding = true};
 }
 
 OwnFallSeen Calm(bool followerStanding = true)
 {
-    return {.down = true, .helped = false, .partyFighting = false, .followerStanding = followerStanding};
+    return {.down = true,
+            .helped = false,
+            .partyFighting = false,
+            .followerStanding = followerStanding,
+            .fighterStanding = followerStanding};
+}
+
+// Calm, with a follower near who never fought in it, and `foesLeft` of the
+// foes of the fall alive.
+OwnFallSeen CalmByStander(int foesLeft)
+{
+    OwnFallSeen seen = Calm(true);
+    seen.fighterStanding = false;
+    seen.foesLeft = foesLeft;
+    return seen;
 }
 
 constexpr OwnFallSeen kUp{};
@@ -146,7 +161,10 @@ TEST_CASE("struck down by the last blow of a fight, with the fight over before t
 {
     // The look comes every half second and may miss the fight's end; the
     // game says whether the player was in combat on the frame they fell.
+    // Nobody of ours read in the fight at any look and no foe seen: nobody
+    // was left to fight, and a follower standing by won it.
     OwnFallSeen calm = Calm();
+    calm.fighterStanding = false;
     calm.foughtAtFall = true;
     OwnFallWait wait;
     REQUIRE(wait.Step(calm, 0.0) == OwnFallEnd::None);
@@ -365,4 +383,111 @@ TEST_CASE("up after a claim only clears; up when idle says nothing", "[ownfall]"
     REQUIRE(rr.Down(true) == RrStep::Claim);
     REQUIRE(rr.Up() == RrStep::Clear);
     REQUIRE(rr.Up() == RrStep::None);
+}
+
+TEST_CASE("a calm with only a bystander standing is no win while foes of the fall live", "[ownfall]")
+{
+    // Reported by Revenge and Respawn's author (2026-12-17): the one follower
+    // stood 1659 away and never fought; the bandits left the downed player
+    // be, and the player stood up as having won among them.
+    OwnFallWait wait;
+    REQUIRE(wait.Step(Fighting(), 0.0) == OwnFallEnd::None);
+    REQUIRE(wait.Step(CalmByStander(3), 2.0) == OwnFallEnd::None);
+    REQUIRE(wait.Step(CalmByStander(3), 2.0 + kOwnFallCalmSeconds + 1.0) == OwnFallEnd::None);
+    REQUIRE(wait.Step(CalmByStander(3), kOwnFallWaitSeconds) == OwnFallEnd::Die);
+    REQUIRE(wait.Death() == OwnFallDeath::NobodyCame);
+
+}
+
+TEST_CASE("every foe of the fall dead is a win with any follower standing by, whoever killed them", "[ownfall]")
+{
+    // Guards or a dog finished the fight, or it was over by the first look
+    // (struck down by its last blow): won all the same.
+    OwnFallWait wait;
+    REQUIRE(wait.Step(Fighting(), 0.0) == OwnFallEnd::None);
+    REQUIRE(wait.Step(CalmByStander(0), 2.0) == OwnFallEnd::None);
+    REQUIRE(wait.Step(CalmByStander(0), 2.0 + kOwnFallCalmSeconds) == OwnFallEnd::StandUp);
+
+    // But somebody of ours has to stand by them.
+    OwnFallSeen nobodyNear = CalmByStander(0);
+    nobodyNear.followerStanding = false;
+    OwnFallWait alone;
+    REQUIRE(alone.Step(Fighting(), 0.0) == OwnFallEnd::None);
+    REQUIRE(alone.Step(nobodyNear, 2.0) == OwnFallEnd::None);
+    REQUIRE(alone.Step(nobodyNear, 2.0 + kOwnFallCalmSeconds + 1.0) == OwnFallEnd::None);
+}
+
+TEST_CASE("a follower who fought stands through the calm: a win, even with foes of the fall alive", "[ownfall]")
+{
+    // The enemies fled or lost interest after a fight the party took part
+    // in: as before.
+    OwnFallSeen calm = CalmByStander(2);
+    calm.fighterStanding = true;
+    OwnFallWait wait;
+    REQUIRE(wait.Step(Fighting(), 0.0) == OwnFallEnd::None);
+    REQUIRE(wait.Step(calm, 2.0) == OwnFallEnd::None);
+    REQUIRE(wait.Step(calm, 2.0 + kOwnFallCalmSeconds) == OwnFallEnd::StandUp);
+}
+
+TEST_CASE("nobody of ours on their feet near or in the fight, nobody on the way: death in a moment", "[ownfall]")
+{
+    // Reported by Revenge and Respawn's author (2026-12-17): with no follower
+    // there the player lay the whole wait, 60 s at a wait of 60.
+    OwnFallSeen alone = Fighting();
+    alone.followerStanding = false;
+    alone.fighterStanding = false;
+    alone.nobodyToCome = true;
+    alone.waitSeconds = 60.0;
+    OwnFallWait wait;
+    REQUIRE(wait.Step(alone, 0.0) == OwnFallEnd::None);
+    REQUIRE(wait.Step(alone, kOwnFallWipeSeconds - 0.5) == OwnFallEnd::None);
+    REQUIRE(wait.Step(alone, kOwnFallWipeSeconds) == OwnFallEnd::Die);
+    REQUIRE(wait.Death() == OwnFallDeath::NobodyLeft);
+
+    // One who comes back within the moment starts it over.
+    OwnFallWait back;
+    REQUIRE(back.Step(alone, 0.0) == OwnFallEnd::None);
+    REQUIRE(back.Step(Fighting(), kOwnFallWipeSeconds - 0.5) == OwnFallEnd::None);
+    REQUIRE(back.Step(alone, kOwnFallWipeSeconds) == OwnFallEnd::None);
+    REQUIRE(back.Step(alone, 2.0 * kOwnFallWipeSeconds - 0.5) == OwnFallEnd::None);
+
+    // A helper by them holds it off, whatever else is read.
+    OwnFallSeen helped = alone;
+    helped.helped = true;
+    OwnFallWait held;
+    REQUIRE(held.Step(helped, 0.0) == OwnFallEnd::None);
+    REQUIRE(held.Step(helped, kOwnFallWipeSeconds + 1.0) == OwnFallEnd::None);
+
+    // No fight in it at all: the reason stays "no fight", after its own moment.
+    OwnFallSeen trap = alone;
+    trap.partyFighting = false;
+    OwnFallWait fall;
+    REQUIRE(fall.Step(trap, 0.0) == OwnFallEnd::None);
+    REQUIRE(fall.Step(trap, kOwnFallWipeSeconds + 0.5) == OwnFallEnd::None);
+    REQUIRE(fall.Step(trap, kOwnFallNoFightSeconds) == OwnFallEnd::Die);
+    REQUIRE(fall.Death() == OwnFallDeath::NoFight);
+}
+
+TEST_CASE("foes of the fall who die during the calm make it a win then", "[ownfall]")
+{
+    // The calm began with them alive and a bystander standing: no win yet.
+    // Guards finish them later in the calm: won from that moment.
+    OwnFallWait wait;
+    REQUIRE(wait.Step(Fighting(), 0.0) == OwnFallEnd::None);
+    REQUIRE(wait.Step(CalmByStander(3), 2.0) == OwnFallEnd::None);
+    REQUIRE(wait.Step(CalmByStander(3), 4.0) == OwnFallEnd::None);
+    REQUIRE(wait.Step(CalmByStander(0), 6.0) == OwnFallEnd::StandUp);
+
+    // A follower who fought and was down when the calm began, stood up by
+    // the engine during it, is no winner; one standing all through is.
+    OwnFallSeen fighterDown = Calm(true);
+    fighterDown.fighterStanding = false;
+    fighterDown.foesLeft = 2;
+    OwnFallWait late;
+    REQUIRE(late.Step(Fighting(), 0.0) == OwnFallEnd::None);
+    REQUIRE(late.Step(fighterDown, 2.0) == OwnFallEnd::None);
+    OwnFallSeen fighterUp = fighterDown;
+    fighterUp.fighterStanding = true;
+    REQUIRE(late.Step(fighterUp, 4.0) == OwnFallEnd::None);
+    REQUIRE(late.Step(fighterUp, 2.0 + kOwnFallCalmSeconds + 2.0) == OwnFallEnd::None);
 }

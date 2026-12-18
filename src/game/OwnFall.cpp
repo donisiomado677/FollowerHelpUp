@@ -4,8 +4,10 @@
 #include "core/OwnFall.h"
 #include "game/Log.h"
 #include "game/PlayerDown.h"
+#include "game/PlayerHeal.h"
 #include "game/Settings.h"
 #include "game/State.h"
+#include "game/Tick.h"
 
 #include <atomic>
 #include <chrono>
@@ -352,15 +354,25 @@ void NoteUpAgain(RE::PlayerCharacter *player)
 }
 
 // While down by the own fall: held there and no saving; otherwise let go.
+// Down by the own fall at the last frame: a heal left pending from a fall
+// is forgotten once they stand (harness S4: a heal in the raise's own tick
+// stood the player up from the next fall at once).
+std::atomic<bool> g_heldLastFrame{false};
+
 void KeepHold(RE::PlayerCharacter *player, bool down)
 {
     if (!down)
     {
+        // Not while the death is being done: a heal in that window still
+        // stands them up, as before (harness S5).
+        if (g_heldLastFrame.exchange(false) && !g_dying.load())
+            ForgetHealOnPlayer();
         g_healed = false;
         g_standsAt = 1.0e9f;
         LetGo(player, "not down by the own fall");
         return;
     }
+    g_heldLastFrame = true;
     if (g_healed.load())
         return;
     if (g_holding.load() && Health(player) >= g_standsAt.load())
@@ -394,8 +406,13 @@ void KeepHold(RE::PlayerCharacter *player, bool down)
             }
         }
         else
+        {
             log::info("own fall: holding the player down (no recovery, no saving; save flags were {:#x})",
                       CharGenFlags(player).underlying());
+            // The hold ends only by a look: the tick is woken here too,
+            // not left to the game's bleedout event alone.
+            RouseTick();
+        }
         flags.set(RE::Actor::BOOL_FLAGS::kNoBleedoutRecovery);
         g_holding = true;
     }
@@ -670,11 +687,13 @@ OwnFallEnd StepOwnFall(double now, const OwnFallLook &look)
     {
         g_lastSaid = now;
         log::info("own fall: down {:.1f} s -- health {:.0f} (stands at {:.0f}), life state {}, essential {}, in "
-                  "combat {}, party fighting {}, a follower standing {}, every follower down {}, a helper by them "
-                  "{}, on the way {}, waited {:.1f} of {:.0f} s, flag lost {} time(s)",
+                  "combat {}, party fighting {}, a follower standing {} (one who fought {}), foes of the fall left "
+                  "{}, every follower down {}, nobody to come {}, a helper by them {}, on the way {}, waited {:.1f} "
+                  "of {:.0f} s, flag lost {} time(s)",
                   g_wait.Since(now), Health(player), look.threshold, LifeState(player), FlagSet(player),
-                  player->IsInCombat(), look.partyFighting, look.followerStanding, look.partyDown, look.helped,
-                  look.onTheWay, g_wait.Waited(), look.waitSeconds, g_engineCleared.load());
+                  player->IsInCombat(), look.partyFighting, look.followerStanding, look.fighterStanding,
+                  look.foesLeft, look.partyDown, look.nobodyToCome, look.helped, look.onTheWay, g_wait.Waited(),
+                  look.waitSeconds, g_engineCleared.load());
     }
     g_wasDown = down;
 
@@ -683,21 +702,26 @@ OwnFallEnd StepOwnFall(double now, const OwnFallLook &look)
     const OwnFallEnd end = g_dying.load() ? OwnFallEnd::None : g_wait.Step(
         {.down = down, .helped = look.helped, .partyFighting = look.partyFighting,
          .followerStanding = look.followerStanding, .partyDown = look.partyDown,
-         .waitSeconds = look.waitSeconds, .foughtAtFall = g_fallInCombat.load()},
+         .waitSeconds = look.waitSeconds, .foughtAtFall = g_fallInCombat.load(),
+         .fighterStanding = look.fighterStanding, .foesLeft = look.foesLeft, .nobodyToCome = look.nobodyToCome},
         now);
     if (end == OwnFallEnd::Die)
     {
         const char *why = g_wait.Death() == OwnFallDeath::Cap         ? "down for the longest a fall may last"
                           : g_wait.Death() == OwnFallDeath::NoFight   ? "no fight in it -- a fall, a trap"
                           : g_wait.Death() == OwnFallDeath::PartyDown ? "every follower in the fight is down too"
-                                                                      : "nobody stood by them in time";
+                          : g_wait.Death() == OwnFallDeath::NobodyLeft
+                              ? "no follower near or in the fight, nobody on the way"
+                              : "nobody stood by them in time";
         if (g_rr.Paired())
             HandOffToRevengeRespawn(why, g_wait.Since(now));
         else
             LetDie(player, why);
     }
     else if (end == OwnFallEnd::StandUp)
-        log::info("own fall: the fight is won and over -- the player stands up");
+        log::info("own fall: the fight is won and over -- the player stands up ({} of the foes of the fall left, a "
+                  "follower who fought standing {})",
+                  look.foesLeft, look.fighterStanding);
     return end;
 }
 
@@ -728,8 +752,12 @@ void ReleaseOwnFallHold(float standWith)
     LetGo(Player(), "raised");
 }
 
+// A load began and did not finish (OwnFallLoadUnfinished).
+static std::atomic<bool> g_loadUnfinished{false};
+
 void OwnFallBeforeLoad()
 {
+    g_loadUnfinished = true;
     g_switch = false;
     g_giveUp = false;
     LetGo(Player(), "a load");
@@ -754,6 +782,11 @@ void OwnFallBeforeLoad()
     g_wait.Forget();
 }
 
+bool OwnFallLoadUnfinished()
+{
+    return g_loadUnfinished.load();
+}
+
 void SetOwnFallSwitch(bool on)
 {
     g_switch = on && CurrentSettings().enabled;
@@ -764,6 +797,7 @@ void SetOwnFallSwitch(bool on)
 
 void OwnFallAfterLoad()
 {
+    g_loadUnfinished = false;
     g_switch = CurrentDistances().ownFall && CurrentSettings().enabled;
     // A State/Taken left in the save from the session the game was left in is
     // no fall of ours now: the handshake starts quiet.

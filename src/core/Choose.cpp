@@ -47,7 +47,7 @@ NoHelp WhyNoHelp(const HelperSeen &helper, std::size_t fallenIndex, ActorId fall
         return NoHelp::Self;
     if (!helper.able)
         return NoHelp::Down;
-    if (!helper.inCombat)
+    if (!helper.inCombat && !(fallenFirst && helper.foughtThisFall))
         return NoHelp::NotInFight;
     if (helper.busy)
         return NoHelp::Busy;
@@ -87,6 +87,7 @@ std::vector<Pairing> ChooseHelpers(std::span<const FallenSeen> fallen, std::span
     struct Possible
     {
         bool first;
+        std::ptrdiff_t failures; // how many of their attempts for that fallen came to nothing
         bool failed;
         Pairing pair;
     };
@@ -96,21 +97,23 @@ std::vector<Pairing> ChooseHelpers(std::span<const FallenSeen> fallen, std::span
         {
             const FallenSeen &one = fallen[i];
             // The hair's breadth is for sums of half seconds that are not quite one.
-            if (one.raisedThisFight || one.beingHelped || one.downFor + 1e-9 < kHelpDelaySeconds)
+            if (one.raisedThisFight || one.justRaised || one.beingHelped ||
+                one.downFor + 1e-9 < kHelpDelaySeconds)
                 continue;
             if (WhyNoHelp(helper, i, one.id, holdReach, one.first) == NoHelp::None)
-                possible.push_back({one.first, one.lastFailed != 0 && one.lastFailed == helper.id,
+                possible.push_back({one.first, std::ranges::count(one.failures, helper.id),
+                                    one.lastFailed != 0 && one.lastFailed == helper.id,
                                     {helper.id, one.id, helper.distanceTo[i]}});
         }
 
     std::ranges::sort(possible, [](const Possible &x, const Possible &y) {
         const Pairing &a = x.pair, &b = y.pair;
-        return std::tie(y.first, x.failed, a.distance, a.helper, a.fallen) <
-               std::tie(x.first, y.failed, b.distance, b.helper, b.fallen);
+        return std::tie(y.first, x.failures, x.failed, a.distance, a.helper, a.fallen) <
+               std::tie(x.first, y.failures, y.failed, b.distance, b.helper, b.fallen);
     });
 
-    // The player's pairs first, in each the helper who did not fail them
-    // last, then the nearest; each side is promised once.
+    // The player's pairs first, in each the helper who failed them fewest
+    // times, then not last, then the nearest; each side is promised once.
     std::vector<Pairing> chosen;
     for (const Possible &one : possible)
     {
@@ -121,6 +124,25 @@ std::vector<Pairing> ChooseHelpers(std::span<const FallenSeen> fallen, std::span
             chosen.push_back(pair);
     }
     return chosen;
+}
+
+ActorId CallOffForPlayer(const FallenSeen &player, bool playerHasHelper,
+                         std::span<const BusyHelperSeen> busy) noexcept
+{
+    // The hair's breadth is for sums of half seconds that are not quite one.
+    if (!player.first || player.raisedThisFight || player.justRaised || playerHasHelper ||
+        player.downFor + 1e-9 < kHelpDelaySeconds)
+        return 0;
+    const BusyHelperSeen *nearest = nullptr;
+    for (const BusyHelperSeen &one : busy)
+    {
+        if (one.ifFree != NoHelp::None || !(one.holdLeft > kFinishFirstSeconds))
+            continue;
+        if (!nearest || one.distanceToPlayer < nearest->distanceToPlayer ||
+            (one.distanceToPlayer == nearest->distanceToPlayer && one.id < nearest->id))
+            nearest = &one;
+    }
+    return nearest ? nearest->id : 0;
 }
 
 } // namespace fhu

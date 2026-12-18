@@ -44,6 +44,9 @@ struct OwnFallLook
     bool partyFighting{false};    // the player or a follower is in combat
     bool followerStanding{false}; // a follower nearby is on their feet
     bool partyDown{false};        // a follower in bleedout, and none in the fight on their feet
+    bool fighterStanding{false};  // a follower nearby on their feet who fought at some look of this fall
+    int foesLeft{0};              // of the foes seen fighting the party this fall, how many are alive and about
+    bool nobodyToCome{false};     // no follower on their feet near or in the fight, and nobody on the way
     float threshold{0.0f};        // the health at which the engine stands them up, for the log
     double waitSeconds{20.0};     // how long they wait for a helper: the balance's
 };
@@ -68,6 +71,9 @@ void OwnFallBeforeLoad();
 // The menu's switch was clicked (saved in core/Distances.h by the menu).
 // Switched off while the player lies there by it: they die, on the next frame.
 void SetOwnFallSwitch(bool on);
+// A load began and did not finish: the own fall is off until a game is
+// loaded, whatever the save's choice (review of rc1). The menu says so.
+[[nodiscard]] bool OwnFallLoadUnfinished();
 
 // After a load or a new game, with the save's records read and the state
 // locked: the switch as saved, and what the save brought, for the log.

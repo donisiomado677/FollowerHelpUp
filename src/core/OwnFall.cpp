@@ -41,15 +41,22 @@ OwnFallEnd OwnFallWait::Step(const OwnFallSeen &seen, double now) noexcept
     {
         calmSince_ = now;
         calmStanding_ = seen.followerStanding;
+        calmFighter_ = seen.fighterStanding;
     }
     // Someone has to have stood all through the calm: one the engine stands
     // up once it is over did not win it.
     if (!seen.partyFighting && !seen.followerStanding)
         calmStanding_ = false;
+    if (!seen.partyFighting && !seen.fighterStanding)
+        calmFighter_ = false;
     if (!seen.partyDown)
         partyDownSince_ = -1.0;
     else if (partyDownSince_ < 0.0)
         partyDownSince_ = now;
+    if (!seen.nobodyToCome || seen.helped)
+        aloneSince_ = -1.0;
+    else if (aloneSince_ < 0.0)
+        aloneSince_ = now;
 
     const double lain = now - downSince_;
     if (lain >= kOwnFallMaxSeconds)
@@ -62,11 +69,23 @@ OwnFallEnd OwnFallWait::Step(const OwnFallSeen &seen, double now) noexcept
     // to come, and a follower the engine stands up later is no rescue.
     if (partyDownSince_ >= 0.0 && now - partyDownSince_ >= kOwnFallWipeSeconds)
         return Die(OwnFallDeath::PartyDown);
+    // Nobody of ours near or in the fight, nobody on the way, for a moment: a
+    // fight lost with nobody to come, not a wait. Not a fall or a trap,
+    // whose reason is said above once its moment is up.
+    if (fought_ && aloneSince_ >= 0.0 && now - aloneSince_ >= kOwnFallWipeSeconds)
+        return Die(OwnFallDeath::NobodyLeft);
     // Won: there was a fight, it is over, and someone of ours stood as it
     // ended and stands still. Without the fight it was a fall or a trap; with
     // nobody standing as it ended the enemies merely left the fallen, and the
     // engine stands a follower up out of combat by itself -- all stay deadly.
-    const bool won = fought_ && !seen.partyFighting && calmStanding_ && seen.followerStanding;
+    // Who won it: a follower who fought in it and stood all through the
+    // calm, or -- with every foe of it dead or gone now, whoever saw to that
+    // -- any follower who stood all through the calm. One who stood by and
+    // never fought, with the foes alive, won nothing: the enemies merely left
+    // the fallen be (reported by Revenge and Respawn's author, 2026-12-17).
+    const bool won = fought_ && !seen.partyFighting &&
+                     ((calmFighter_ && seen.fighterStanding) ||
+                      (calmStanding_ && seen.followerStanding && seen.foesLeft == 0));
     // The calm of a fight being won is not waited through either: with the
     // wait used up in it, a blink of fighting killed at once.
     lastHelped_ = seen.helped || won;
@@ -98,7 +117,9 @@ void OwnFallWait::Forget() noexcept
     calmSince_ = -1.0;
     fought_ = false;
     calmStanding_ = false;
+    calmFighter_ = false;
     partyDownSince_ = -1.0;
+    aloneSince_ = -1.0;
     waited_ = 0.0;
     lastAt_ = 0.0;
     lastHelped_ = false;

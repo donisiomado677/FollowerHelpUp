@@ -1,6 +1,7 @@
 #include "game/Glow.h"
 
 #include "game/Log.h"
+#include "game/OwnIds.h"
 #include "game/Party.h"
 
 #include <algorithm>
@@ -68,7 +69,8 @@ RE::Color Recoloured(const RE::Color &c, Recolour recolour)
 
 // The copies, one for each shader listed, made the first time each is
 // wanted, on the game thread, and kept until the game is closed. Never in a
-// save (ForgetGlowsBeforeSave).
+// save (ForgetGlowsBeforeSave), and on ids of our own, not the loaded
+// save's (game/OwnIds.h).
 struct Made
 {
     const GlowShader *glow = nullptr;
@@ -141,6 +143,12 @@ RE::TESEffectShader *MakeCopy(RE::TESEffectShader *from, const GlowShader &glow)
     auto *made = factory ? factory->Create() : nullptr;
     if (!made)
         return nullptr;
+    // Off the id the engine gave it, one of the loaded save's own. Not
+    // moved: it glows all the same, where it is, as it did until 0.3.0.
+    static IdRange ids{kFirstShaderId, kLastShaderId};
+    if (const RE::FormID given = made->GetFormID(); !GiveOurId(made, ids))
+        log::warn("glow: the copy for {} took no id of our own (given {:08X}, now {:08X}) -- left where it is",
+                  glow.name, given, made->GetFormID());
     made->data = from->data;
     auto &d = made->data;
     for (RE::Color *c : {&d.fillTextureEffectColorKey1, &d.fillTextureEffectColorKey2, &d.fillTextureEffectColorKey3,
@@ -210,9 +218,9 @@ const char *Words(Glow glow)
     switch (glow)
     {
     case Glow::Tired:
-        return "green, too tired";
+        return "green";
     case Glow::Hurt:
-        return "red, too hurt";
+        return "red";
     case Glow::Lifting:
         return "gold, helping up";
     default:
@@ -232,7 +240,7 @@ void SetGlowOn(bool on)
     g_on.store(on);
 }
 
-void FlashGlow(RE::Actor *actor, Glow glow)
+void FlashGlow(RE::Actor *actor, Glow glow, const char *why)
 {
     if (!g_on.load() || !actor || actor->IsPlayerRef() || !actor->Is3DLoaded())
         return;
@@ -246,7 +254,7 @@ void FlashGlow(RE::Actor *actor, Glow glow)
         return;
     }
     actor->ApplyEffectShader(shader, kGlowSeconds);
-    log::info("glow: {} {} ({})", NameAndId(actor), Words(glow), chosen->name);
+    log::info("glow: {} {}{}{} ({})", NameAndId(actor), Words(glow), why ? ": " : "", why ? why : "", chosen->name);
 }
 
 // Every gold of ours on `actor`, found among the game's shader effects: the
@@ -277,15 +285,26 @@ void KeepHoldGlow(HoldGlow &glow, RE::Actor *actor, bool on, double now)
     {
         // Let fade: what is left of it is cut to the fade, which the shader
         // plays out to its end.
+        // Nothing is said from inside the walk: the game's lock on its
+        // effects is held all through it (a spinlock), and a line in the
+        // log is a write to the disk.
         int cut = 0;
+        float cutAge = 0.0f;
+        float cutLifetime = 0.0f;
         ForEachGoldOn(actor, [&](RE::ShaderReferenceEffect &effect) {
             if (!Lasting(effect))
                 return;
-            log::info("glow: gold on {} let go at age {:.2f} s (lifetime {:.2f} -> {:.2f})", NameAndId(actor),
-                      effect.age, effect.lifetime, effect.age + kHoldFadeOut);
+            if (cut == 0)
+            {
+                cutAge = effect.age;
+                cutLifetime = effect.lifetime;
+            }
             effect.lifetime = effect.age + kHoldFadeOut;
             ++cut;
         });
+        if (cut != 0)
+            log::info("glow: gold on {} let go at age {:.2f} s (lifetime {:.2f} -> {:.2f}){}", NameAndId(actor), cutAge,
+                      cutLifetime, cutAge + kHoldFadeOut, cut > 1 ? fmt::format(", and {} more", cut - 1) : "");
         if (glow.startedAt >= 0.0 && cut == 0 && actor)
             log::warn("glow: gold on {} to let go, and none of it found among the game's effects", NameAndId(actor));
         if (cut != 0 && actor)

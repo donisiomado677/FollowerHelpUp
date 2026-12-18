@@ -18,7 +18,8 @@ namespace fhu::game
 void LoadSettings();
 
 // The menu's Balance page: `balance`'s [Balance] becomes what the mod runs
-// on and is written into the ini, the rest of the file untouched. False when
+// on and is written into FollowerHelpUp_Balance.ini (read over the ini at
+// every load), the rest of that file untouched. False when
 // the file could not be written (the numbers hold until the next load all
 // the same). With the state lock held.
 bool SaveBalance(const Settings &balance);
