@@ -866,6 +866,9 @@ bool Step(Attempt &attempt, double now)
     // Stuck on the way with no order: one is given (unless refused above, in
     // an earlier run of this fall), and stands through the rest that follows
     // a run given up (game/RunOrder.h), so the rest is spent on the way.
+    // PROBE 4: no order given at a stall, they go on under the area at
+    // once -- a new run next look, with no rest and not counted as failed.
+    bool onUnderArea = false;
     if (end == HelpUpEnd::Unreached && helper && target && target->IsPlayerRef())
     {
         if (UnderRunOrder(helper))
@@ -881,10 +884,11 @@ bool Step(Attempt &attempt, double now)
             // PROBE 3/4: the fallback the user asked for -- stuck this long
             // under the area alone (standing, or walking into bodies).
             const bool given = OrderRunToPlayer(helper);
+            onUnderArea = !given;
             log::info("order: {} not getting to the player under the area alone ({:.0f} away; no {:.0f} closer in "
                       "{:.0f} s, or out of time) -- {}",
                       NameAndId(helper), seen.distance, kStallProgress, kStallSeconds,
-                      given ? "the order as the fallback" : "the fallback NOT given -- on under the area");
+                      given ? "the order as the fallback" : "the fallback NOT given -- on under the area, no rest");
         }
     }
     // Let go too hurt to go on: red, once.
@@ -892,7 +896,7 @@ bool Step(Attempt &attempt, double now)
                                         g_glows.ShouldGlow(attempt.targetId, attempt.helperId, glow, now))
         FlashGlow(helper, glow, ToString(end));
     Paid paid;
-    bool failed = RestsAfter(end);
+    bool failed = RestsAfter(end) && !onUnderArea;
     if (end == HelpUpEnd::Raised && target)
     {
         // The time by them is spent, stood or not: another by them now does
