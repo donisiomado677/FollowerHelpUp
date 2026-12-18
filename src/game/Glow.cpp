@@ -285,15 +285,26 @@ void KeepHoldGlow(HoldGlow &glow, RE::Actor *actor, bool on, double now)
     {
         // Let fade: what is left of it is cut to the fade, which the shader
         // plays out to its end.
+        // Nothing is said from inside the walk: the game's lock on its
+        // effects is held all through it (a spinlock), and a line in the
+        // log is a write to the disk.
         int cut = 0;
+        float cutAge = 0.0f;
+        float cutLifetime = 0.0f;
         ForEachGoldOn(actor, [&](RE::ShaderReferenceEffect &effect) {
             if (!Lasting(effect))
                 return;
-            log::info("glow: gold on {} let go at age {:.2f} s (lifetime {:.2f} -> {:.2f})", NameAndId(actor),
-                      effect.age, effect.lifetime, effect.age + kHoldFadeOut);
+            if (cut == 0)
+            {
+                cutAge = effect.age;
+                cutLifetime = effect.lifetime;
+            }
             effect.lifetime = effect.age + kHoldFadeOut;
             ++cut;
         });
+        if (cut != 0)
+            log::info("glow: gold on {} let go at age {:.2f} s (lifetime {:.2f} -> {:.2f}){}", NameAndId(actor), cutAge,
+                      cutLifetime, cutAge + kHoldFadeOut, cut > 1 ? fmt::format(", and {} more", cut - 1) : "");
         if (glow.startedAt >= 0.0 && cut == 0 && actor)
             log::warn("glow: gold on {} to let go, and none of it found among the game's effects", NameAndId(actor));
         if (cut != 0 && actor)
