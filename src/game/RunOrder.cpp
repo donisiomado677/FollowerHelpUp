@@ -7,6 +7,7 @@
 #include "game/PlayerDown.h"
 
 #include <algorithm>
+#include <atomic>
 #include <string>
 #include <vector>
 
@@ -28,6 +29,13 @@ constexpr float kFar = 128.0f;
 
 // Our packages' ids: a range of our own (game/OwnIds.h).
 IdRange g_ids{kFirstPackageId, kLastPackageId};
+
+// Making a package failed once it was begun: none is tried again until the
+// game is closed, whoever the helper. What failed lies in Skyrim.esm's
+// package as another mod left it, or in the engine, and does not change
+// within a session; each try would leave one more unfinished package in
+// memory. Read by the menu's page too (RunOrderSourceTrouble).
+std::atomic<bool> g_cannotMake{false};
 
 // One package per helper, made the first time they are ordered and kept for
 // the session; its condition's parameter is the helper while the order
@@ -107,6 +115,8 @@ Made *PackageFor(RE::Actor *helper)
     const std::uint32_t id = helper->GetFormID();
     if (const auto found = std::ranges::find(g_made, id, &Made::helperId); found != g_made.end())
         return &*found;
+    if (g_cannotMake.load())
+        return nullptr;
 
     auto *source = RE::TESForm::LookupByID<RE::TESPackage>(kSourcePackage);
     auto *sourceData = source ? skyrim_cast<RE::TESCustomPackageData *>(source->data) : nullptr;
@@ -117,11 +127,24 @@ Made *PackageFor(RE::Actor *helper)
         return nullptr;
     }
     RE::TESPackage *package = CreatePackage();
+    // From here on a failure is the last try of the session, and the
+    // package left unfinished is moved off the loaded save's ids onto ours
+    // (game/OwnIds.h), where no save's own object can meet it.
+    const auto giveUp = [&package]() -> Made * {
+        g_cannotMake = true;
+        const bool moved = package && GiveOurId(package, g_ids);
+        log::warn("order: no package is made again until the game is closed -- no order for anyone, the combat area "
+                  "draws them over{}",
+                  !package ? std::string{}
+                           : fmt::format("; the unfinished one is left at {:08X}{}", package->GetFormID(),
+                                         moved ? "" : ", the id the game gave it"));
+        return nullptr;
+    };
     auto *data = package ? skyrim_cast<RE::TESCustomPackageData *>(package->data) : nullptr;
     if (!data)
     {
         log::warn("order: the engine made no package (or one without data) -- no order");
-        return nullptr;
+        return giveUp();
     }
     // The engine's own copy: the inputs made anew and given the source's
     // values, the template link, its name map, the procedure tree.
@@ -133,7 +156,7 @@ Made *PackageFor(RE::Actor *helper)
                   kSourcePackage, data->data.dataSize, sourceData->data.dataSize,
                   data->templateParent == sourceData->templateParent ? "same" : "OTHER",
                   data->nameMap ? "present" : "ABSENT");
-        return nullptr;
+        return giveUp();
     }
 
     // The source's own flags (its preferred speed, Run; weapons drawn; no
@@ -158,7 +181,7 @@ Made *PackageFor(RE::Actor *helper)
     {
         log::warn("order: inputs 1 and 2 of the copy are not the follow radii {:.0f} and {:.0f} -- no order",
                   kSourceNear, kSourceFar);
-        return nullptr;
+        return giveUp();
     }
     *nearValue = kNear;
     *farValue = kFar;
@@ -179,7 +202,10 @@ Made *PackageFor(RE::Actor *helper)
 
     if (!GiveOurId(package, g_ids))
     {
-        log::warn("order: no free id for the package -- no order");
+        log::warn("order: no free id for the package (it is left at {:08X}) -- no order for anyone until the game "
+                  "is closed, the combat area draws them over",
+                  package->GetFormID());
+        g_cannotMake = true;
         return nullptr;
     }
     log::info("order: package {:08X} made for {} -- copy of {:08X}, {} inputs, radii {:.0f}/{:.0f} (inputs {}, {}), "
@@ -455,12 +481,17 @@ std::string RunOrderSourceTrouble()
         return fmt::format("Skyrim.esm's DefaultFollowPlayerRun ({:08X}) has been changed by another mod: followers "
                            "are not ordered to run to you when you fall, the fight draws them over instead.",
                            kSourcePackage);
+    if (g_cannotMake.load())
+        return fmt::format("The package that orders followers to run to you could not be made (the log says why; "
+                           "another mod may have changed Skyrim.esm's DefaultFollowPlayerRun, {:08X}): followers are "
+                           "not ordered to run to you when you fall, the fight draws them over instead.",
+                           kSourcePackage);
     return {};
 }
 
 bool RunOrdersAvailable()
 {
-    return OrdersHere();
+    return OrdersHere() && !g_cannotMake.load();
 }
 
 bool UnderRunOrder(const RE::Actor *helper)

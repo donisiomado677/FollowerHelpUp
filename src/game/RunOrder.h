@@ -43,12 +43,14 @@ namespace fhu::game
 bool OrderRunToPlayer(RE::Actor *helper);
 
 // Whether orders are given at all here: on the game version they were read
-// on, and not with Shadow of Skyrim. Game thread.
+// on, not with Shadow of Skyrim, and not once the order's package could not
+// be made this session. Game thread.
 [[nodiscard]] bool RunOrdersAvailable();
 
 // Why the order cannot be made from Skyrim.esm's DefaultFollowPlayerRun
-// (another mod changed it), for the Compatibility page; empty when it can,
-// or when the forms are not loaded yet.
+// (another mod changed it), or that making it failed this session, for the
+// Compatibility page; empty when it can, or when the forms are not loaded
+// yet. From the menu's thread too.
 [[nodiscard]] std::string RunOrderSourceTrouble();
 
 // Whether `helper` is under an order now. Game thread.
