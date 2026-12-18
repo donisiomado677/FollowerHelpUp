@@ -7,6 +7,7 @@
 #include "game/PlayerHeal.h"
 #include "game/Settings.h"
 #include "game/State.h"
+#include "game/Tick.h"
 
 #include <atomic>
 #include <chrono>
@@ -337,8 +338,13 @@ void KeepHold(RE::PlayerCharacter *player, bool down)
                 log::warn("own fall: the no-recovery flag was taken off (time {}); put back", times);
         }
         else
+        {
             log::info("own fall: holding the player down (no recovery, no saving; save flags were {:#x})",
                       CharGenFlags(player).underlying());
+            // The hold ends only by a look: the tick is woken here too,
+            // not left to the game's bleedout event alone.
+            RouseTick();
+        }
         flags.set(RE::Actor::BOOL_FLAGS::kNoBleedoutRecovery);
         g_holding = true;
     }
