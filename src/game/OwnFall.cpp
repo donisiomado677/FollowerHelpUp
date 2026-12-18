@@ -10,6 +10,7 @@
 #include <atomic>
 #include <chrono>
 #include <string>
+#include <string_view>
 
 namespace fhu::game
 {
@@ -30,12 +31,23 @@ constexpr Dll kOtherDeathDlls[] = {{L"PriceOfDefeat.dll", "PriceOfDefeat.dll"},
                                    {L"PlayerSelfRevive.dll", "PlayerSelfRevive.dll"}};
 
 std::atomic<bool> g_otherDeathMod{false};
+// Revenge and Respawn (RevengeRespawn.esp, the respawn mod whose player script
+// waits to be told): its two handshake globals, found at data load, and whether
+// it is paired. RevengeRespawn.esp in the load order without them is an older
+// Revenge and Respawn, which cannot be handed a defeat: it counts as any other
+// death-alternative mod (own fall off).
+RE::TESGlobal *g_rrState{nullptr}; // DefeatRevenge_FhuState -- written here: 0, 1 held, 2 defeated
+RE::TESGlobal *g_rrTaken{nullptr}; // DefeatRevenge_FhuTaken -- read here: 1 = taken
+std::atomic<bool> g_revengeRespawn{false};
 // The menu's switch, as saved (core/Distances.h), and the mod switched on in
 // the ini: read here from the player's update, which takes no lock; told on
 // each load and each click, and off from the start of a load to its end.
 std::atomic<bool> g_switch{false};
 RE::TESQuest *g_brawl{nullptr}; // DGIntimidateQuest, Skyrim.esm 0x47AE6
 RE::TESRace *g_werewolf{nullptr};    // WerewolfBeastRace, Skyrim.esm 0xCDD84
+RE::TESRace *g_werebear{nullptr};    // DLC2WerebearBeastRace, Dragonborn.esm 0x01E17B;
+                                     // the player only becomes one through Growl
+                                     // (https://www.nexusmods.com/skyrimspecialedition/mods/31245)
 RE::TESRace *g_vampireLord{nullptr}; // DLC1VampireBeastRace, Dawnguard.esm 0x283A
 
 // The flag is ours: we set it, and take it off again.
@@ -44,6 +56,13 @@ std::atomic<bool> g_owned{false};
 std::atomic<bool> g_dying{false};
 std::atomic<bool> g_killedOnce{false};
 std::atomic<double> g_killedAt{0.0}; // steady clock
+// The handoff to Revenge and Respawn: the player is left lying down for its
+// respawn flow. What FHU held when it handed over -- its no-recovery lock and
+// its saving lock -- is remembered, so the kill fallback can give it all back
+// to LetDie and the fall dies as before.
+std::atomic<bool> g_handedRecovery{false};
+std::atomic<bool> g_handedSaving{false};
+std::atomic<bool> g_handedOff{false}; // the defeat is handed to Revenge and Respawn
 // The switch was turned off: a player lying down by it dies (the way out of
 // a fall gone wrong, as Last Man Standing's give-up key).
 std::atomic<bool> g_giveUp{false};
@@ -78,13 +97,15 @@ constexpr double kKeepSeconds = 2.0;
 // and not asked again until they are out of it (found reading the code,
 // 2026-12-13: asked afresh each frame, a brawl lost became "ours" the moment
 // its quest let the player go, still lying there -- held down with the tick
-// asleep, or let die at the wait). Another's: a brawl, or any quest alias
-// that makes the player essential itself. And whether they were in combat
-// on that frame: a fight, even if it is over by the first look.
+// asleep, or let die at the wait). Another's: a brawl, any quest alias
+// that makes the player essential itself, or a beast form when the down
+// begins. And whether they were in combat on that frame: a fight, even if it
+// is over by the first look.
 std::atomic<bool> g_engineDown{false};
 std::atomic<bool> g_fallForeign{false};
 std::atomic<bool> g_fallInCombat{false};
 
+RrHandshake g_rr;
 OwnFallWait g_wait;
 bool g_wasDown{false};
 double g_lastSaid{-100.0};
@@ -138,13 +159,14 @@ const RE::TESQuest *EssentialByAlias()
     return nullptr;
 }
 
-// A werewolf or a vampire lord: no bleedout of its own (Last Man Standing
-// and Death Alternative leave them alone too).
+// A werewolf, a werebear or a vampire lord: no bleedout of its own (Last Man
+// Standing and Death Alternative leave them alone too). The werebear is
+// Growl's: the race record is Dragonborn's, and nothing in vanilla enters it.
 bool Beast()
 {
     auto *player = Player();
     const auto *race = player ? player->GetRace() : nullptr;
-    return race && (race == g_werewolf || race == g_vampireLord);
+    return race && (race == g_werewolf || race == g_werebear || race == g_vampireLord);
 }
 
 // The flag is wanted whenever the own fall is on, a brawl or not: a brawl
@@ -246,12 +268,22 @@ void NoteFall(RE::PlayerCharacter *player)
     }
     const bool brawl = Brawling();
     const RE::TESQuest *quest = brawl ? nullptr : EssentialByAlias();
-    g_fallForeign = brawl || quest;
+    // A down that begins in beast form is never the own fall's, even when the
+    // race flips back to human while the player still lies there (a death mod
+    // reverting a vampire lord at bleedout entry): latched with the rest of
+    // "another's doing" for the whole fall. A fresh fall also starts its wait
+    // clean: the tick can fall asleep before it sees the player up after a
+    // handoff to Revenge and Respawn.
+    const bool beast = Beast();
+    g_wait.Forget();
+    g_fallForeign = brawl || quest || beast;
     g_fallInCombat = player->IsInCombat();
     if ((brawl || quest) && SwitchOn())
         log::info("own fall: the player is down by another's doing ({}) -- left to it for this fall",
                   brawl ? std::string("a brawl")
                         : fmt::format("an essential alias of quest {:08X}", quest->GetFormID()));
+    else if (beast && SwitchOn())
+        log::info("own fall: the player went down in beast form -- left to it for this fall");
 }
 
 // The hold off, what of it is ours.
@@ -273,6 +305,11 @@ void LetGo(RE::PlayerCharacter *player, const char *why)
 // what was given, once; nothing after the window, nor while still down.
 void KeepRaisedHealth(RE::PlayerCharacter *player)
 {
+    if (g_dying.load())
+    {
+        g_keepTo = -1.0f;
+        return;
+    }
     const float keepTo = g_keepTo.load();
     if (keepTo < 0.0f)
         return;
@@ -290,6 +327,28 @@ void KeepRaisedHealth(RE::PlayerCharacter *player)
         owner->DamageActorValue(RE::ActorValue::kHealth, health - keepTo);
     log::info("own fall: the engine healed the player to {:.0f} on standing; taken back to {:.0f}", health, keepTo);
     g_keepTo = -1.0f;
+}
+
+// The handoff is over (Revenge and Respawn's respawn has stood the player up):
+// the next fall is a fall again, the saving lock FHU left on the player for
+// the handoff is taken back off, and the handshake is told the fall is over
+// (State 0). Only a handoff: a kill still under way (LetDie) is left to LetDie
+// and its 1 s retry -- clearing g_dying there would let the own fall set the
+// essential flag again before the death has landed.
+void NoteUpAgain(RE::PlayerCharacter *player)
+{
+    if (!g_handedOff.load() || !g_dying.load() || EngineDown(player) || player->IsDead())
+        return;
+    g_dying = false;
+    g_handedOff = false;
+    g_handedRecovery = false;
+    if (g_handedSaving.exchange(false))
+    {
+        CharGenFlags(player).reset(RE::PlayerCharacter::ByCharGenFlag::kDisableSaving);
+        log::info("own fall: the handoff fall is over -- saving allowed again");
+    }
+    if (g_rr.Up() == RrStep::Clear && g_rrState)
+        g_rrState->value = 0.0f;
 }
 
 // While down by the own fall: held there and no saving; otherwise let go.
@@ -321,9 +380,18 @@ void KeepHold(RE::PlayerCharacter *player, bool down)
     {
         if (g_holding.load())
         {
-            const int times = ++g_holdLost;
-            if (times <= 3 || times % 50 == 0)
-                log::warn("own fall: the no-recovery flag was taken off (time {}); put back", times);
+            // Revenge and Respawn clears its own no-recovery pin the moment it
+            // reads the claim (State 1): when FHU's frame set the flag first,
+            // that clear is the hand-over arriving, not the flag lost. Put it
+            // back quietly. Any other clear still counts and warns.
+            if (g_rr.Claimed())
+                log::debug("own fall: no-recovery cleared by Revenge and Respawn's claim; put back");
+            else
+            {
+                const int times = ++g_holdLost;
+                if (times <= 3 || times % 50 == 0)
+                    log::warn("own fall: the no-recovery flag was taken off (time {}); put back", times);
+            }
         }
         else
             log::info("own fall: holding the player down (no recovery, no saving; save flags were {:#x})",
@@ -351,6 +419,34 @@ void LetDie(RE::PlayerCharacter *player, const char *why)
     player->KillImpl(nullptr, 0.0f, true, false);
 }
 
+// The fall is lost and Revenge and Respawn is paired: hand it the defeat
+// (State 2, Taken 0; it answers Taken 1) instead of killing the player. Its
+// respawn follows, so the hold stays on the player for it: its no-recovery
+// lock is left to Revenge and Respawn (which clears it when it restores the
+// vitals), the saving lock stays but is remembered here and taken off when
+// the fall is over (NoteUpAgain), and the essential flag is not taken off --
+// Revenge and Respawn keeps the player essential (the kill fallback clears it
+// if no answer comes).
+void HandOffToRevengeRespawn(const char *why, double downFor)
+{
+    log::info("own fall: {} -- handing the defeat to Revenge and Respawn (down {:.1f} s)", why, downFor);
+    g_dying = true;
+    g_handedOff = true;
+    g_handedRecovery = g_holding.exchange(false);
+    g_handedSaving = g_blockingSaves.exchange(false);
+    g_owned = false;
+    g_healed = false;
+    g_standsAt = 1.0e9f;
+    g_keepTo = -1.0f;
+    if (g_rr.HandOff(SteadySeconds()) == RrStep::HandOff)
+    {
+        if (g_rrState)
+            g_rrState->value = 2.0f;
+        if (g_rrTaken)
+            g_rrTaken->value = 0.0f;
+    }
+}
+
 } // namespace
 
 void InstallOwnFall()
@@ -361,8 +457,30 @@ void InstallOwnFall()
         for (const char *plugin : kOtherDeathPlugins)
             if (data->LookupModByName(plugin))
                 found += fmt::format("{}{}", found.empty() ? "" : ", ", plugin);
+        // Revenge and Respawn (RevengeRespawn.esp): paired when its two
+        // handshake globals are there; without them it is an older Revenge and
+        // Respawn that cannot be handed a defeat, so it counts as any other
+        // death-alternative mod (own fall off) rather than the two falling
+        // over each other.
+        if (data->LookupModByName("RevengeRespawn.esp"))
+        {
+            g_rrState = data->LookupForm<RE::TESGlobal>(0x81C, "RevengeRespawn.esp");
+            g_rrTaken = data->LookupForm<RE::TESGlobal>(0x81D, "RevengeRespawn.esp");
+            const char *stateID = g_rrState ? g_rrState->GetFormEditorID() : nullptr;
+            const char *takenID = g_rrTaken ? g_rrTaken->GetFormEditorID() : nullptr;
+            if (stateID && takenID && std::string_view(stateID) == "DefeatRevenge_FhuState" &&
+                std::string_view(takenID) == "DefeatRevenge_FhuTaken")
+                g_revengeRespawn = true;
+            else
+            {
+                g_rrState = nullptr;
+                g_rrTaken = nullptr;
+                found += fmt::format("{}{}", found.empty() ? "" : ", ", "RevengeRespawn.esp (old, no handshake)");
+            }
+        }
         g_brawl = data->LookupForm<RE::TESQuest>(0x47AE6, "Skyrim.esm");
         g_werewolf = data->LookupForm<RE::TESRace>(0xCDD84, "Skyrim.esm");
+        g_werebear = data->LookupForm<RE::TESRace>(0x01E17B, "Dragonborn.esm");
         g_vampireLord = data->LookupForm<RE::TESRace>(0x283A, "Dawnguard.esm");
     }
     for (const Dll &dll : kOtherDeathDlls)
@@ -374,9 +492,13 @@ void InstallOwnFall()
                   found.empty() ? "" : ": ", found);
     else
         log::info("own fall: can be switched on in the menu (no death-alternative mod installed); brawl quest {}, "
-                  "werewolf race {}, vampire lord race {}",
+                  "werewolf race {}, werebear race {}, vampire lord race {}",
                   g_brawl ? "found" : "NOT found", g_werewolf ? "found" : "NOT found",
-                  g_vampireLord ? "found" : "NOT found");
+                  g_werebear ? "found" : "NOT found", g_vampireLord ? "found" : "NOT found");
+    g_rr.Paired(g_revengeRespawn.load());
+    if (g_revengeRespawn.load() && !AnyDeathModPresent())
+        log::info("own fall: Revenge and Respawn (RevengeRespawn.esp) is paired: a lost fall is handed to its "
+                  "respawn (State 2, Taken 1) instead of killing the player");
 }
 
 bool AnyDeathModPresent() noexcept
@@ -395,8 +517,11 @@ bool PlayerDownByOwnFall()
     if (!player)
         return false;
     NoteFall(player);
-    return OwnFallOn(SwitchOn(), AnyDeathModPresent(), false, Beast()) && EngineDown(player) &&
-           !g_fallForeign.load();
+    // Not once the fall is over for us (a death, or a handoff to Revenge and
+    // Respawn): the player still lies in bleedout for a while, but the own
+    // fall is done with it -- nobody runs to them, and nothing holds them.
+    return OwnFallOn(SwitchOn(), AnyDeathModPresent(), false, Beast()) && EngineDown(player) && !g_fallForeign.load() &&
+           !g_dying.load();
 }
 
 void KeepOwnFallFlag()
@@ -405,23 +530,75 @@ void KeepOwnFallFlag()
     if (!player)
         return;
     NoteFall(player);
+    // Up again after a handoff (Revenge and Respawn's respawn): back to normal
+    // even when the tick is asleep and no look would notice.
+    NoteUpAgain(player);
+    // The handoff's wait for Revenge and Respawn to answer (Taken 1): once it
+    // answers, the defeat is its own; no answer in time and the fall dies as it
+    // did before the pairing.
+    if (g_dying.load() && g_handedOff.load())
+    {
+        const RrStep step = g_rr.Poll(g_rrTaken && g_rrTaken->value > 0.5f, SteadySeconds());
+        if (step == RrStep::Taken)
+            log::info("own fall: Revenge and Respawn took the defeat");
+        else if (step == RrStep::KillFallback)
+        {
+            log::warn("own fall: Revenge and Respawn did not take the defeat -- killing as before");
+            // Give the locks FHU left back to itself, so LetDie takes them off
+            // the player as it always did. The essential flag is on the base
+            // record (Revenge and Respawn sets it in its Setup): with it on
+            // there is no kill, so it comes off whatever put it there.
+            g_holding = g_handedRecovery.exchange(false);
+            g_blockingSaves = g_handedSaving.exchange(false);
+            g_handedOff = false;
+            if (FlagSet(player))
+                SetFlag(player, false);
+            LetDie(player, "Revenge and Respawn did not take the defeat");
+        }
+    }
     // Unticked while lying there by it: the fall ends the way a lost one does.
     if (g_giveUp.exchange(false))
     {
         const bool owned = g_owned.load(), down = EngineDown(player), foreign = g_fallForeign.load();
         log::info("own fall: switched off -- flag ours {}, in bleedout {}, down by another's doing {}", owned, down,
                   foreign);
-        if (owned && down && !foreign)
-            LetDie(player, "the own fall was switched off while down");
+        if (down && !foreign && !g_dying.load())
+        {
+            if (g_rr.Paired())
+                HandOffToRevengeRespawn("the own fall was switched off while down", 0.0);
+            else if (owned)
+                LetDie(player, "the own fall was switched off while down");
+        }
     }
-    // Asked to die a second ago and still alive: the hard way, once.
-    if (g_dying.load() && !player->IsDead() && !g_killedOnce.load() && SteadySeconds() - g_killedAt.load() >= 1.0)
+    // Asked to die a second ago and still alive: the hard way, once (not when
+    // the defeat went to Revenge and Respawn instead of a kill).
+    if (g_dying.load() && !g_handedOff.load() && !player->IsDead() && !g_killedOnce.load() &&
+        SteadySeconds() - g_killedAt.load() >= 1.0)
     {
         g_killedOnce = true;
         log::warn("own fall: still alive 1 s after the kill (life state {}) -- killing outright", LifeState(player));
         player->KillImmediate();
     }
-    KeepHold(player, PlayerDownByOwnFall() && !g_dying.load());
+    const bool downNow = PlayerDownByOwnFall();
+    // Revenge and Respawn: told the moment the own fall takes the down (State 1),
+    // and told again when a claimed down is over without a defeat (State 0).
+    switch (g_rr.Down(downNow))
+    {
+    case RrStep::Claim:
+        if (g_rrState)
+            g_rrState->value = 1.0f;
+        if (g_rrTaken)
+            g_rrTaken->value = 0.0f;
+        log::info("own fall: claiming the down to Revenge and Respawn (State 1)");
+        break;
+    case RrStep::Clear:
+        if (g_rrState)
+            g_rrState->value = 0.0f;
+        break;
+    default:
+        break;
+    }
+    KeepHold(player, downNow);
     KeepRaisedHealth(player);
     if (!FlagWanted())
     {
@@ -465,11 +642,11 @@ OwnFallEnd StepOwnFall(double now, const OwnFallLook &look)
     // In the engine's bleedout with the switch on, and yet not ours: say why, once.
     static bool saidNotOurs = false;
     const bool engineDown = EngineDown(player);
-    if (engineDown && SwitchOn() && !down && !saidNotOurs)
+    if (engineDown && SwitchOn() && !down && !g_dying.load() && !saidNotOurs)
         log::info("own fall: the player is in bleedout but not by the own fall -- down by another's doing {}, "
                   "beast form {}, death-alternative mod {}",
                   g_fallForeign.load(), Beast(), AnyDeathModPresent());
-    saidNotOurs = engineDown && !down;
+    saidNotOurs = engineDown && !down && !g_dying.load();
     if (down && !g_wasDown)
         log::info("own fall: the player is down (health {:.0f}, stands at {:.0f}, life state {}, in combat {}, in "
                   "combat as they fell {}, party fighting {}, a follower standing {}, every follower down {})",
@@ -480,8 +657,13 @@ OwnFallEnd StepOwnFall(double now, const OwnFallLook &look)
                   player->IsDead() ? "dead" : engineDown ? "still in bleedout, no longer by the own fall" : "up",
                   g_wait.Since(now), Health(player), LifeState(player));
     // Truly up again (not merely no longer ours, as when the switch went off
-    // and the kill is under way): the next fall is a fall again.
-    if (g_dying.load() && !engineDown && !player->IsDead())
+    // and the kill is under way): the next fall is a fall again. A handoff to
+    // Revenge and Respawn ends the same way, when its respawn stands the
+    // player up. Health above zero tells the two apart: a kill under way has
+    // health at or below zero and stays LetDie's.
+    if (g_handedOff.load())
+        NoteUpAgain(player);
+    else if (g_dying.load() && !engineDown && !player->IsDead() && Health(player) > 0.0f)
         g_dying = false;
     // While down, every two seconds: what the engine does with a player held this way.
     if (down && now - g_lastSaid >= 2.0)
@@ -496,16 +678,24 @@ OwnFallEnd StepOwnFall(double now, const OwnFallLook &look)
     }
     g_wasDown = down;
 
-    const OwnFallEnd end = g_wait.Step(
+    // Once the fall is over for us (a death, or a handoff to Revenge and
+    // Respawn), the wait stops: nothing more is decided or raised here.
+    const OwnFallEnd end = g_dying.load() ? OwnFallEnd::None : g_wait.Step(
         {.down = down, .helped = look.helped, .partyFighting = look.partyFighting,
          .followerStanding = look.followerStanding, .partyDown = look.partyDown,
          .waitSeconds = look.waitSeconds, .foughtAtFall = g_fallInCombat.load()},
         now);
     if (end == OwnFallEnd::Die)
-        LetDie(player, g_wait.Death() == OwnFallDeath::Cap         ? "down for the longest a fall may last"
-                       : g_wait.Death() == OwnFallDeath::NoFight   ? "no fight in it -- a fall, a trap"
-                       : g_wait.Death() == OwnFallDeath::PartyDown ? "every follower in the fight is down too"
-                                                                   : "nobody stood by them in time");
+    {
+        const char *why = g_wait.Death() == OwnFallDeath::Cap         ? "down for the longest a fall may last"
+                          : g_wait.Death() == OwnFallDeath::NoFight   ? "no fight in it -- a fall, a trap"
+                          : g_wait.Death() == OwnFallDeath::PartyDown ? "every follower in the fight is down too"
+                                                                      : "nobody stood by them in time";
+        if (g_rr.Paired())
+            HandOffToRevengeRespawn(why, g_wait.Since(now));
+        else
+            LetDie(player, why);
+    }
     else if (end == OwnFallEnd::StandUp)
         log::info("own fall: the fight is won and over -- the player stands up");
     return end;
@@ -516,6 +706,10 @@ void OwnFallBeforeSave()
     // Saving should be off while held; should a save come all the same,
     // nothing of the hold may go into it.
     LetGo(Player(), "a save");
+    // Should a save come all the same during a handoff, FHU's own saving lock
+    // never goes into it.
+    if (auto *player = Player(); player && g_handedSaving.exchange(false))
+        CharGenFlags(player).reset(RE::PlayerCharacter::ByCharGenFlag::kDisableSaving);
     if (g_owned.load())
     {
         TakeFlagOff("a save");
@@ -539,6 +733,12 @@ void OwnFallBeforeLoad()
     g_switch = false;
     g_giveUp = false;
     LetGo(Player(), "a load");
+    if (auto *player = Player(); player && g_handedSaving.exchange(false))
+        CharGenFlags(player).reset(RE::PlayerCharacter::ByCharGenFlag::kDisableSaving);
+    g_handedRecovery = false;
+    g_handedSaving = false;
+    g_handedOff = false;
+    (void)g_rr.Up();
     g_standsAt = 1.0e9f;
     g_healed = false;
     g_keepTo = -1.0f;
@@ -565,6 +765,13 @@ void SetOwnFallSwitch(bool on)
 void OwnFallAfterLoad()
 {
     g_switch = CurrentDistances().ownFall && CurrentSettings().enabled;
+    // A State/Taken left in the save from the session the game was left in is
+    // no fall of ours now: the handshake starts quiet.
+    (void)g_rr.Up();
+    if (g_rrState)
+        g_rrState->value = 0.0f;
+    if (g_rrTaken)
+        g_rrTaken->value = 0.0f;
     auto *player = Player();
     if (!player)
         return;
