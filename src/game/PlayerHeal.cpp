@@ -187,6 +187,11 @@ public:
                 Pend(g_heal, g_healAt, g_unread->casterId, g_unread->effect);
                 g_unread.reset();
             }
+            // What the engine puts there for a heal is not known (staff,
+            // scroll, perk): said, so a heal that did nothing can be read.
+            else if (g_unread && g_unread->casterId == g_hitBy && now - g_unreadAt <= kHitPairSeconds)
+                log::info("player down: a hit of the healer's with source {:08X}, not a spell carrying {} -- not paired",
+                          g_hitSource, g_unread->effect);
         }
         return RE::BSEventNotifyControl::kContinue;
     }
@@ -276,6 +281,10 @@ public:
             }
             else
             {
+                if (g_hitBy == casterActor->GetFormID() && now - g_hitAt <= kHitPairSeconds)
+                    log::info("player down: a hit of the healer's with source {:08X}, not a spell carrying {} -- not "
+                              "paired",
+                              g_hitSource, name);
                 Pend(g_unread, g_unreadAt, casterActor->GetFormID(), name);
                 if (g_unread && g_unread->effect == name)
                     g_unreadEffect = event->magicEffect;

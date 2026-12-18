@@ -66,6 +66,9 @@ struct Attempt
     std::uint32_t targetId = 0;
     HelpUpState state;
     float lastDistance = 0.0f;
+    // The farthest they were from the fallen while holding: how much room the
+    // fight's 180 leaves within the reach (review of rc3, to be read in play).
+    float farthest = 0.0f;
     // The helper's health at the last step by the fallen, for what is given
     // back of what they lose there (core's ShieldRefund); negative while
     // there is no such step yet. And how much was given back in all.
@@ -513,9 +516,11 @@ void Report(const Attempt &attempt, RE::Actor *helper, RE::Actor *target, HelpUp
                             stamina.max > 0.0f ? stamina.current / stamina.max * 100.0f : 0.0f, helper->IsInCombat(),
                             combat && combat->state ? (combat->IsFleeing() ? "true" : "false") : "unknown");
     }
-    log::info("help: {} -> {}: {} in {:.2f} s, {:.1f} s of it by them; knocked {}, out of reach {}{}{}",
+    log::info("help: {} -> {}: {} in {:.2f} s, {:.1f} s of it by them; knocked {}, out of reach {}{}{}{}",
               NameOrId(helper, attempt.helperId), NameOrId(target, attempt.targetId), what,
               now - attempt.state.startedAt, attempt.ownHeld, attempt.state.knocks, attempt.state.strays,
+              attempt.farthest > 0.0f ? fmt::format("; at most {:.0f} away while by them", attempt.farthest)
+                                      : std::string{},
               attempt.shielded > 0.0f ? fmt::format("; {:.0f} health given back to the helper", attempt.shielded)
                                       : std::string{},
               state);
@@ -610,6 +615,8 @@ bool Step(Attempt &attempt, double now)
     seen.targetDown = BleedingOut(target);
     seen.distance = DistanceBetween(helper, target);
     attempt.lastDistance = seen.distance;
+    if (!attempt.state.walking)
+        attempt.farthest = std::max(attempt.farthest, seen.distance);
 
     // By the fallen, the helper is covered: a share of what they lost since
     // the last step is given back. Not on the way over, not out of reach
@@ -743,7 +750,10 @@ bool Step(Attempt &attempt, double now)
 // area a help up within reach goes on all the same -- only a step too far
 // restarts the moment -- but a run has no way over, and is not begun: the
 // helper fights on for a rest's while rather than being asked every tick.
-void Begin(RE::Actor *helper, RE::Actor *target, float distance, double now)
+// True when the attempt stands. `counted`: a refusal rests the helper and
+// counts against them for this fallen; not for a follower being called off,
+// who goes on with the help they are at.
+bool Begin(RE::Actor *helper, RE::Actor *target, float distance, double now, bool counted = true)
 {
     Attempt attempt;
     attempt.helper = helper->GetHandle();
@@ -766,13 +776,15 @@ void Begin(RE::Actor *helper, RE::Actor *target, float distance, double now)
     {
         log::debug("help: {} cannot be drawn to {} ({:.0f} away) -- not begun", NameAndId(helper), NameAndId(target),
                    distance);
+        if (!counted)
+            return false;
         RestUntil(attempt.helperId, now + g_style.restSeconds);
         if (fall)
         {
             fall->lastFailed = attempt.helperId;
             fall->failures.push_back(attempt.helperId);
         }
-        return;
+        return false;
     }
     if (attempt.state.walking)
         log::info("help: {} runs {:.0f} to {} ({:.1f} s allowed)", NameAndId(helper), distance, NameAndId(target),
@@ -784,6 +796,7 @@ void Begin(RE::Actor *helper, RE::Actor *target, float distance, double now)
     // The ring as far as the fallen's time has come already.
     PresentHelpUpProgress(attempt, now);
     g_attempts.push_back(std::move(attempt));
+    return true;
 }
 
 // The player first (the user, 2026-12-18): the player down and nobody on the
@@ -820,22 +833,31 @@ void CallOffForThePlayer(double now, const std::vector<RE::Actor *> &down, const
     const ActorId called = CallOffForPlayer(*at, HelpersOf(at->id) > 0, busy);
     if (called == 0)
         return;
-    const auto attempt = std::ranges::find_if(g_attempts, [called](const Attempt &a) { return a.helperId == called && !a.over; });
     const auto helper = std::ranges::find_if(able, [called](RE::Actor *a) { return a->GetFormID() == called; });
-    if (attempt == g_attempts.end() || helper == able.end())
+    if (helper == able.end())
         return;
-    {
-        const auto target = attempt->target.get();
-        attempt->over = true;
-        KeepDown(*attempt, target.get(), false);
-        KeepHoldGlow(attempt->helperGlow, *helper, false, now);
-        KeepHoldGlow(attempt->targetGlow, target.get(), false, now);
-        ReleaseDraw(*helper);
-        PresentHelpUpEnd(*attempt, false);
-        Report(*attempt, *helper, target.get(), HelpUpEnd::CalledAway, now, Paid{});
-    }
+    // Sent first: one who cannot be sent (no area, no order) stays with the
+    // follower they help (review of rc3).
     const BusyHelperSeen &one = *std::ranges::find(busy, called, &BusyHelperSeen::id);
-    Begin(*helper, player, one.distanceToPlayer, now);
+    if (!Begin(*helper, player, one.distanceToPlayer, now, /*counted*/ false))
+        return;
+    // Found after Begin: it adds to g_attempts.
+    const ActorId playerId = at->id;
+    const auto attempt = std::ranges::find_if(
+        g_attempts, [&](const Attempt &a) { return a.helperId == called && a.targetId != playerId && !a.over; });
+    if (attempt == g_attempts.end())
+        return;
+    const auto target = attempt->target.get();
+    attempt->over = true;
+    KeepDown(*attempt, target.get(), false);
+    KeepHoldGlow(attempt->helperGlow, *helper, false, now);
+    KeepHoldGlow(attempt->targetGlow, target.get(), false, now);
+    // Their one area: off, then on again for the player if it can be (under
+    // the order it cannot, and must not stay aimed at the follower left).
+    ReleaseDraw(*helper);
+    DrawInCombat(*helper, player, HoldRadius(/*walking*/ true, g_style.reach));
+    PresentHelpUpEnd(*attempt, false);
+    Report(*attempt, *helper, target.get(), HelpUpEnd::CalledAway, now, Paid{});
 }
 
 // Who is down and who could help, as core asks for them, and the pairs it
