@@ -60,6 +60,7 @@ struct Standing
     double untaken{0.0};     // seconds looked at and not running it, knocked down not counted
     double lastLook{-1.0};
     int slot{-1};            // the combat run's slot (PROBE below); -1: the order in their alias array
+    bool holding{false};     // PROBE 2: the slot is the hold package's, by the player
     bool saidNoFight{false}; // "no fight of the engine's" said already
 };
 
@@ -259,16 +260,32 @@ constexpr std::uint32_t kTravelRadius = 96;
 constexpr std::uint8_t kCombatInterrupt = 4;
 constexpr std::size_t kSlots = 4;
 
-struct CombatRun
+// PROBE 2, 2026-12-18 (asked by the user after probe play 1: the helper
+// arrived under the run, was let go, and went 370 from the player after a
+// troll). By the fallen player the helper is not held by our combat area
+// but by a second package in the same list: a copy of the followers' own
+// PlayerFollowerCombatOverridePackage (0005C851: HoldPosition template
+// 000503D0, near the player within 750), radius 150. Under the game's own
+// they fight and stay within 750 or 1500 of the player; under ours, 150.
+constexpr RE::FormID kHoldSource = 0x0005C851;
+constexpr RE::FormID kHoldTemplate = 0x000503D0;
+constexpr std::uint32_t kHoldSourceRadius = 750;
+constexpr std::uint32_t kHoldRadius = 150;
+
+struct ListPackage
 {
     RE::TESPackage *package{nullptr};
-    RE::BGSListForm *list{nullptr};
-    // GetIsReference(<helper>) == 1, OR'd: the helper while their run
-    // stands, null otherwise.
+    // GetIsReference(<helper>) == 1, OR'd: the helper while it stands for
+    // them, null otherwise.
     std::array<RE::TESConditionItem *, kSlots> slots{};
     std::array<std::uint32_t, kSlots> helperOf{};
 };
+struct CombatRun : ListPackage
+{
+    RE::BGSListForm *list{nullptr};
+};
 CombatRun g_combatRun;
+ListPackage g_hold;
 
 // Input `index` of a package as a location, or null when it is not one.
 RE::PackageLocation *LocationOf(RE::TESCustomPackageData *data, std::uint16_t index)
@@ -294,18 +311,20 @@ bool InList(const RE::BGSListForm &list, const RE::TESForm *form)
 
 // The package, made from Skyrim.esm's own. Null when anything is not as it
 // was read; said in the log.
-RE::TESPackage *MakeCombatRunPackage(std::array<RE::TESConditionItem *, kSlots> &slots)
+RE::TESPackage *MakeListPackage(std::array<RE::TESConditionItem *, kSlots> &slots, RE::FormID sourceId,
+                                RE::FormID templateId, std::uint32_t sourceRadius,
+                                std::uint32_t radius)
 {
-    auto *source = RE::TESForm::LookupByID<RE::TESPackage>(kTravelSource);
+    auto *source = RE::TESForm::LookupByID<RE::TESPackage>(sourceId);
     auto *sourceData = source ? skyrim_cast<RE::TESCustomPackageData *>(source->data) : nullptr;
     RE::PackageLocation *sourcePlace = LocationOf(sourceData, 0);
-    if (!sourceData || !sourceData->templateParent || sourceData->templateParent->GetFormID() != kTravelTemplate ||
+    if (!sourceData || !sourceData->templateParent || sourceData->templateParent->GetFormID() != templateId ||
         !sourcePlace || sourcePlace->locType.get() != RE::PackageLocation::Type::kNearReference ||
-        sourcePlace->rad != kTravelSourceRadius)
+        sourcePlace->rad != sourceRadius)
     {
-        log::warn("combat run: Skyrim.esm's dunBloatedManSindingRunToPlayer ({:08X}) is not the package it should "
-                  "be (Travel, near a reference within {}) -- no combat run",
-                  kTravelSource, kTravelSourceRadius);
+        log::warn("combat run: Skyrim.esm's package {:08X} is not the package it should be (template {:08X}, near "
+                  "a reference within {}) -- not made",
+                  sourceId, templateId, sourceRadius);
         return nullptr;
     }
     RE::TESPackage *package = CreatePackage();
@@ -323,34 +342,34 @@ RE::TESPackage *MakeCombatRunPackage(std::array<RE::TESConditionItem *, kSlots> 
     // to change.
     if (data->data.dataSize != sourceData->data.dataSize || data->templateParent != sourceData->templateParent ||
         !data->nameMap || !place || place == sourcePlace ||
-        place->locType.get() != RE::PackageLocation::Type::kNearReference || place->rad != kTravelSourceRadius)
+        place->locType.get() != RE::PackageLocation::Type::kNearReference || place->rad != sourceRadius)
     {
         log::warn("combat run: the copy of {:08X} is not as its source ({} of {} inputs, template {}, name map {}, "
                   "place {}) -- no combat run",
-                  kTravelSource, data->data.dataSize, sourceData->data.dataSize,
+                  sourceId, data->data.dataSize, sourceData->data.dataSize,
                   data->templateParent == sourceData->templateParent ? "same" : "OTHER",
                   data->nameMap ? "present" : "ABSENT",
                   !place ? "ABSENT" : place == sourcePlace ? "SHARED with the source" : "other values");
         GiveOurId(package, g_ids);
         return nullptr;
     }
-    place->rad = kTravelRadius;
-    if (place->rad != kTravelRadius || sourcePlace->rad != kTravelSourceRadius)
+    place->rad = radius;
+    if (place->rad != radius || sourcePlace->rad != sourceRadius)
     {
         log::warn("combat run: the radius did not take ({} ours, {} the source's) -- no combat run", place->rad,
                   sourcePlace->rad);
-        sourcePlace->rad = kTravelSourceRadius;
+        sourcePlace->rad = sourceRadius;
         GiveOurId(package, g_ids);
         return nullptr;
     }
 
-    // The source's own: its flags (Preferred Speed alone), Run, what may
-    // interrupt it; and the mark of a package of a combat list. Not Ignore
-    // Combat: with it the engine does not ask the list at all (37172).
+    // The source's own: its flags, speed, what may interrupt it; and the
+    // mark of a package of a combat list. Not Ignore Combat: with it the
+    // engine does not ask the list at all (37172).
     package->packData.packFlags = source->packData.packFlags;
     package->packData.packFlags.reset(RE::PACKAGE_DATA::GeneralFlag::kIgnoreCombat);
     package->packData.interruptOverrideType = static_cast<RE::PACK_INTERRUPT_TARGET>(kCombatInterrupt);
-    package->packData.maxSpeed = RE::PACKAGE_DATA::PreferredSpeed::kRun;
+    package->packData.maxSpeed = source->packData.maxSpeed;
     package->packData.foBehaviorFlags = source->packData.foBehaviorFlags;
     package->packData.packageSpecificFlags = 0;
     package->combatStyle = nullptr;
@@ -381,26 +400,32 @@ RE::TESPackage *MakeCombatRunPackage(std::array<RE::TESConditionItem *, kSlots> 
     }
     log::info("combat run: package {:08X} made -- copy of {:08X}, {} inputs, near the player within {} (the source's "
               "{}), flags {:08X}, {} helper slots",
-              package->GetFormID(), kTravelSource, data->data.dataSize, place->rad, sourcePlace->rad,
+              package->GetFormID(), sourceId, data->data.dataSize, place->rad, sourcePlace->rad,
               package->packData.packFlags.underlying(), kSlots);
     return package;
 }
 
-std::size_t SlotOf(std::uint32_t helperId)
+std::size_t SlotOf(const ListPackage &of, std::uint32_t helperId)
 {
     for (std::size_t i = 0; i < kSlots; ++i)
-        if (g_combatRun.helperOf[i] == helperId)
+        if (of.helperOf[i] == helperId)
             return i;
     return kSlots;
 }
 
-void ClearSlot(int slot)
+void ClearSlot(ListPackage &of, int slot)
 {
     if (slot < 0 || static_cast<std::size_t>(slot) >= kSlots)
         return;
-    if (g_combatRun.slots[slot])
-        g_combatRun.slots[slot]->data.functionData.params[0] = nullptr;
-    g_combatRun.helperOf[slot] = 0;
+    if (of.slots[slot])
+        of.slots[slot]->data.functionData.params[0] = nullptr;
+    of.helperOf[slot] = 0;
+}
+
+void SetSlot(ListPackage &of, std::size_t slot, RE::Actor *helper)
+{
+    of.helperOf[slot] = helper->GetFormID();
+    of.slots[slot]->data.functionData.params[0] = helper;
 }
 
 using Packages = RE::BSTArray<RE::TESPackage *>;
@@ -510,10 +535,11 @@ void End(Standing &standing, const char *why)
     if (standing.slot >= 0)
     {
         // The package stays in the list; it no longer passes for them.
-        ClearSlot(standing.slot);
+        ClearSlot(standing.holding ? g_hold : static_cast<ListPackage &>(g_combatRun), standing.slot);
         if (helper)
             helper->EvaluatePackage(true, false);
-        log::info("combat run: {} let go ({}) -- now running {}, in combat {}; {} run under it",
+        log::info("{}: {} let go ({}) -- now running {}, in combat {}; {} run under it",
+                  standing.holding ? "hold" : "combat run",
                   helper ? NameAndId(helper.get()) : fmt::format("{:08X}", standing.helperId), why,
                   RunningOf(helper.get()), helper && helper->IsInCombat(),
                   standing.taken ? "it was" : "it was NEVER");
@@ -641,15 +667,14 @@ bool GiveCombatRun(RE::Actor *helper)
                   g_combatRun.package->GetFormID(), kCombatList, EntriesOf(*g_combatRun.list));
         return false;
     }
-    const std::size_t slot = SlotOf(0);
+    const std::size_t slot = SlotOf(g_combatRun, 0);
     if (slot == kSlots)
     {
         log::info("combat run: {} -- all {} slots are taken; the order as before", NameAndId(helper), kSlots);
         return false;
     }
     const RE::TESPackage *before = helper->GetCurrentPackage();
-    g_combatRun.helperOf[slot] = helper->GetFormID();
-    g_combatRun.slots[slot]->data.functionData.params[0] = helper;
+    SetSlot(g_combatRun, slot, helper);
     helper->EvaluatePackage(true, false);
     Standing standing{helper->GetFormID(), helper->GetHandle(), g_combatRun.package, 0};
     standing.slot = static_cast<int>(slot);
@@ -680,9 +705,17 @@ void InstallCombatRun()
         return;
     }
     const std::string before = EntriesOf(*list);
-    RE::TESPackage *package = MakeCombatRunPackage(g_combatRun.slots);
+    RE::TESPackage *package =
+        MakeListPackage(g_combatRun.slots, kTravelSource, kTravelTemplate, kTravelSourceRadius, kTravelRadius);
     if (!package)
         return;
+    // PROBE 2: the hold by the player, second in the list. Without it the
+    // area holds them by the player, as before.
+    g_hold.package = MakeListPackage(g_hold.slots, kHoldSource, kHoldTemplate, kHoldSourceRadius, kHoldRadius);
+    if (g_hold.package)
+        list->forms.insert(list->forms.begin(), g_hold.package);
+    else
+        log::warn("hold: no hold package -- by the fallen player the combat area holds them, as before");
     list->forms.insert(list->forms.begin(), package);
     g_combatRun.package = package;
     g_combatRun.list = list;
@@ -702,6 +735,8 @@ void LookAtCombatRunList()
     {
         // A load put the list back as the files have it: first again, here
         // where no fight runs yet.
+        if (g_hold.package && !InList(*g_combatRun.list, g_hold.package))
+            forms.insert(forms.begin(), g_hold.package);
         forms.insert(forms.begin(), g_combatRun.package);
         log::warn("combat run: our package was gone from list {:08X} after the load -- put first again [{}]",
                   kCombatList, EntriesOf(*g_combatRun.list));
@@ -718,7 +753,61 @@ const char *RunKindOf(const RE::Actor *helper)
     const auto found = std::ranges::find(g_standing, helper->GetFormID(), &Standing::helperId);
     if (found == g_standing.end())
         return "area only";
-    return found->slot >= 0 ? "combat run" : "order";
+    return found->slot < 0 ? "order" : found->holding ? "hold" : "combat run";
+}
+
+bool UnderCombatRun(const RE::Actor *helper)
+{
+    const auto found =
+        helper ? std::ranges::find(g_standing, helper->GetFormID(), &Standing::helperId) : g_standing.end();
+    return found != g_standing.end() && found->slot >= 0;
+}
+
+bool HoldsByPlayer(const RE::Actor *helper)
+{
+    const auto found =
+        helper ? std::ranges::find(g_standing, helper->GetFormID(), &Standing::helperId) : g_standing.end();
+    return found != g_standing.end() && found->slot >= 0 && found->holding;
+}
+
+bool HoldByPlayer(RE::Actor *helper)
+{
+    if (!helper || helper->IsPlayerRef() || !g_hold.package || !g_combatRun.list ||
+        !InList(*g_combatRun.list, g_hold.package))
+        return false;
+    auto found = std::ranges::find(g_standing, helper->GetFormID(), &Standing::helperId);
+    if (found != g_standing.end() && (found->slot < 0 || found->holding))
+        return found->slot >= 0;
+    // Read by the engine in a fight only, as the run is. Not for one who
+    // never took the run in this fall: the list is not theirs, and nothing
+    // would hold them.
+    if (!helper->GetActorRuntimeData().combatController || Contains(g_notTaken, helper->GetFormID()) ||
+        Contains(g_refused, helper->GetFormID()))
+        return false;
+    const std::size_t slot = SlotOf(g_hold, 0);
+    if (slot == kSlots)
+        return false;
+    const std::string before = RunningOf(helper);
+    const bool fromRun = found != g_standing.end();
+    if (fromRun)
+        ClearSlot(g_combatRun, found->slot);
+    SetSlot(g_hold, slot, helper);
+    helper->EvaluatePackage(true, false);
+    if (!fromRun)
+    {
+        g_standing.push_back({helper->GetFormID(), helper->GetHandle(), g_hold.package, 0});
+        found = g_standing.end() - 1;
+    }
+    found->package = g_hold.package;
+    found->slot = static_cast<int>(slot);
+    found->holding = true;
+    // The take-it clock is the run's: the hold says what it runs each look.
+    found->taken = true;
+    log::info("hold: {} holds within {} of the player {} -- slot {} of package {:08X}; running {} before, {} now; in "
+              "combat {}",
+              NameAndId(helper), kHoldRadius, fromRun ? "(arrived under the combat run)" : "(no run before it)",
+              slot, g_hold.package->GetFormID(), before, RunningOf(helper), helper->IsInCombat());
+    return true;
 }
 
 bool RunsOurPackage(RE::Actor *helper)
@@ -739,10 +828,17 @@ bool OrderRunToPlayer(RE::Actor *helper)
         // PROBE: their fight ended on the way, and the list is no longer
         // read for them (the engine asks it in a fight only). The combat
         // run is let go and the order below takes over, as in rc6.
-        if (standing->slot < 0 || helper->GetActorRuntimeData().combatController)
+        if (standing->slot < 0 || (helper->GetActorRuntimeData().combatController && !standing->holding))
         {
             PutBackIfGone(helper, *standing);
             return true;
+        }
+        // PROBE 2: a hold left standing as a new run begins is the run's now.
+        if (standing->holding && helper->GetActorRuntimeData().combatController)
+        {
+            End(*standing, "a run to the player begins");
+            g_standing.erase(standing);
+            return OrderRunToPlayer(helper);
         }
         End(*standing, "no fight of the engine's any more -- the order instead");
         g_standing.erase(standing);
@@ -890,7 +986,10 @@ void EndAllRunOrders(const char *why)
     g_standing.clear();
     // No slot outlives its run.
     for (std::size_t i = 0; i < kSlots; ++i)
-        ClearSlot(static_cast<int>(i));
+    {
+        ClearSlot(g_combatRun, static_cast<int>(i));
+        ClearSlot(g_hold, static_cast<int>(i));
+    }
 }
 
 void LookAtRunOrders(double now, bool playerDown)
@@ -917,6 +1016,7 @@ void LookAtRunOrders(double now, bool playerDown)
         // The combat run is read by the engine in a fight only: out of one
         // the clock stands, said once.
         const bool noFight = standing.slot >= 0 && !helper->GetActorRuntimeData().combatController;
+        // (A hold is marked taken as it is given, and does not come here.)
         if (noFight && !standing.saidNoFight)
         {
             standing.saidNoFight = true;

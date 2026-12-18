@@ -664,8 +664,10 @@ void SweepRunOrders(RE::PlayerCharacter *player, double now)
                 if (attempt->targetId != player->GetFormID())
                     why = "helping someone else";
                 else if (!attempt->state.walking)
-                    byPlayer = true;
+                    byPlayer = !UnderCombatRun(helper); // PROBE 2: Step turns a combat run into the hold
             }
+            else if (HoldsByPlayer(helper))
+                why = "no attempt by the player any more";
             else if (!Resting(id, now))
                 why = "not sent again";
             else if (!(DistanceBetween(helper, player) > g_style.reach))
@@ -687,17 +689,17 @@ void SweepRunOrders(RE::PlayerCharacter *player, double now)
 // fallen player -- what brings them (combat run, order, or the area alone),
 // whether the package they run is ours, and what they are doing instead of
 // coming when they are not.
-void SayOnTheWay(RE::Actor *helper, float distance, float before)
+void SayOnTheWay(RE::Actor *helper, float distance, float before, bool walking)
 {
     const auto &runtime = helper->GetActorRuntimeData();
     const auto *state = helper->AsActorState();
     const RE::TESPackage *package = helper->GetCurrentPackage();
     const auto foe = runtime.currentCombatTarget.get();
     const Stat health = ReadStat(helper, RE::ActorValue::kHealth);
-    log::info("way: {} {:.0f} from the player ({:+.0f}) -- {}; running {:08X}{}; in combat {}, a fight of the "
+    log::info("{}: {} {:.0f} from the player ({:+.0f}) -- {}; running {:08X}{}; in combat {}, a fight of the "
               "engine's {}, target {}; attacking {} (state {}), blocking {}, staggered {}, knock state {}, moving {}, "
               "running {}, sprinting {}, weapon out {}; health {:.0f}%",
-              NameAndId(helper), distance, distance - before, RunKindOf(helper), package ? package->GetFormID() : 0u,
+              walking ? "way" : "by", NameAndId(helper), distance, distance - before, RunKindOf(helper), package ? package->GetFormID() : 0u,
               RunsOurPackage(helper) ? " (OURS)" : "", helper->IsInCombat(), runtime.combatController != nullptr,
               foe ? fmt::format("{} {:.0f} away", NameAndId(foe.get()), DistanceBetween(helper, foe.get()))
                   : std::string{"none"},
@@ -735,8 +737,8 @@ bool Step(Attempt &attempt, double now)
     seen.targetPresent = target && !target->IsDead() && target->Is3DLoaded();
     seen.targetDown = BleedingOut(target);
     seen.distance = DistanceBetween(helper, target);
-    if (attempt.state.walking && seen.helperAble && target && target->IsPlayerRef())
-        SayOnTheWay(helper, seen.distance, attempt.lastDistance);
+    if (seen.helperAble && target && target->IsPlayerRef() && !helper->IsPlayerRef())
+        SayOnTheWay(helper, seen.distance, attempt.lastDistance, attempt.state.walking);
     attempt.lastDistance = seen.distance;
     if (!attempt.state.walking)
         attempt.farthest = std::max(attempt.farthest, seen.distance);
@@ -770,7 +772,28 @@ bool Step(Attempt &attempt, double now)
     // Arrived by the player under an order: the order ends here and they
     // fight again while they hold (asked by the user 2026-12-15: kept out of
     // combat by them, they stood and took the blows until the player stood).
-    if (helper && !attempt.state.walking && end == HelpUpEnd::None && UnderRunOrder(helper))
+    // PROBE 2: by the player they are held by the hold package, not by our
+    // area. One who came under the alias order, or is in no fight of the
+    // engine's, is held by the area as before.
+    bool holding = false;
+    if (helper && target && target->IsPlayerRef() && !attempt.state.walking && end == HelpUpEnd::None)
+    {
+        holding = HoldsByPlayer(helper);
+        if (!holding)
+        {
+            if (UnderRunOrder(helper) && !UnderCombatRun(helper))
+                EndOrderByPlayer(helper, attempt.helperId, now);
+            else
+            {
+                holding = HoldByPlayer(helper);
+                if (holding)
+                    ReleaseDraw(helper);
+                else if (UnderRunOrder(helper))
+                    EndOrderByPlayer(helper, attempt.helperId, now);
+            }
+        }
+    }
+    else if (helper && !attempt.state.walking && end == HelpUpEnd::None && UnderRunOrder(helper))
         EndOrderByPlayer(helper, attempt.helperId, now);
     DownSince *fall = FallOf(attempt.targetId);
     if (fall)
@@ -792,7 +815,7 @@ bool Step(Attempt &attempt, double now)
     {
         // Kept aimed: put back if anything turned it off. Close on the way,
         // room to fight once by them (core HoldRadius).
-        if (helper && target)
+        if (helper && target && !holding)
             DrawInCombat(helper, target, HoldRadius(attempt.state.walking, g_style.reach));
         if (attempt.state.walking && helper && target && target->IsPlayerRef())
             OrderRunToPlayer(helper);
@@ -801,6 +824,9 @@ bool Step(Attempt &attempt, double now)
     }
     if (helper)
         ReleaseDraw(helper);
+    // PROBE 2: the hold by the player ends with the attempt it held for.
+    if (helper && HoldsByPlayer(helper))
+        EndRunOrder(attempt.helperId, "the attempt by the player is over");
     // Let go too hurt to go on: no order over their rest. It would keep
     // them out of the fight, uncovered, while they get their breath back.
     if (end == HelpUpEnd::HelperHurt && helper && UnderRunOrder(helper))

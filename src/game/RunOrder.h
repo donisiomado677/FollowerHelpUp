@@ -113,6 +113,17 @@ void InstallCombatRun();
 void LookAtCombatRunList();
 // For the log's line of a helper on the way: "combat run", "order" or "area
 // only", and whether the package they run now is ours. Game thread.
+// PROBE 2: by the fallen player the helper is held by a second package in
+// the same list (the followers' own hold-position package, radius 150)
+// instead of our combat area. HoldByPlayer: give it, or turn their combat
+// run into it; true when it stands. False for one in no fight of the
+// engine's, under the alias order, or when it could not be made: the area
+// holds them then. Counted as under an order while it stands.
+bool HoldByPlayer(RE::Actor *helper);
+[[nodiscard]] bool HoldsByPlayer(const RE::Actor *helper);
+// Under the combat run or the hold, not the alias order.
+[[nodiscard]] bool UnderCombatRun(const RE::Actor *helper);
+// "combat run", "hold", "order" or "area only".
 [[nodiscard]] const char *RunKindOf(const RE::Actor *helper);
 [[nodiscard]] bool RunsOurPackage(RE::Actor *helper);
 
