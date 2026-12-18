@@ -331,10 +331,22 @@ void End(Standing &standing, const char *why)
               helper ? NameAndId(helper.get()) : fmt::format("{:08X}", standing.helperId), why, taken,
               RunningOf(helper.get()), standing.combatStops);
     // Nothing of ours may reach a save: the package should be gone from
-    // what they run now. Not seen so far; said loudly if it ever is.
+    // what they run now. Not seen so far; said loudly if it ever is, and
+    // asked once more with their AI reset -- on this path alone, which no
+    // play has taken yet.
     if (helper && standing.package && helper->GetCurrentPackage() == standing.package)
-        log::warn("order: {} still runs our package {:08X} after it was taken back ({})", NameAndId(helper.get()),
-                  standing.package->GetFormID(), why);
+    {
+        log::warn("order: {} still runs our package {:08X} after it was taken back ({}) -- asked again, with their "
+                  "AI reset",
+                  NameAndId(helper.get()), standing.package->GetFormID(), why);
+        helper->EvaluatePackage(true, true);
+        if (helper->GetCurrentPackage() == standing.package)
+            log::warn("order: {} STILL runs our package {:08X} after the reset", NameAndId(helper.get()),
+                      standing.package->GetFormID());
+        else
+            log::info("order: {} left our package after the reset, now running {}", NameAndId(helper.get()),
+                      RunningOf(helper.get()));
+    }
 }
 
 // Whether the package is in any of the helper's alias arrays. Under the lock.
