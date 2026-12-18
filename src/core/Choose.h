@@ -31,7 +31,11 @@ struct FallenSeen
     // One entry for each attempt for them that came to nothing, by whom:
     // fewer of them goes first (one who keeps failing does not keep others
     // from trying).
-    std::vector<ActorId> failures;
+    std::vector<ActorId> failures;    // Stood up a moment ago (kRaiseSettleSeconds, game side): nobody goes
+    // to them yet, once a fight or not -- a defeat mod keeps the player
+    // "down" a moment after the raise, and a second helper would raise
+    // them again and be paid twice.
+    bool justRaised{false};
 };
 
 // A follower who might help.
@@ -111,5 +115,29 @@ struct Pairing
 // fallen id, so the answer does not depend on the order asked in.
 [[nodiscard]] std::vector<Pairing> ChooseHelpers(std::span<const FallenSeen> fallen,
                                                  std::span<const HelperSeen> helpers, float holdReach);
+
+// A follower already helping another follower, as the player lies down:
+// how far from the player, how long their hold by the other has left (a
+// great number while still on the way), and why they would not go to the
+// player were they free (WhyNoHelp with `busy` false).
+struct BusyHelperSeen
+{
+    ActorId id{0};
+    float distanceToPlayer{0.0f};
+    double holdLeft{0.0};
+    NoHelp ifFree{NoHelp::None};
+};
+
+// One this close to standing the other up finishes first.
+inline constexpr double kFinishFirstSeconds = 1.0;
+
+// The player first (the user, 2026-12-18): with `player` (the fallen marked
+// `first`) down past kHelpDelaySeconds, neither raised this fight nor just
+// raised, and nobody on the way to them or by them (`playerHasHelper`), the
+// nearest busy follower who could go to them and has more than
+// kFinishFirstSeconds left by the other is called off; 0 for nobody. Asked
+// after the free ones were sent: one sent this look is a helper.
+[[nodiscard]] ActorId CallOffForPlayer(const FallenSeen &player, bool playerHasHelper,
+                                       std::span<const BusyHelperSeen> busy) noexcept;
 
 } // namespace fhu

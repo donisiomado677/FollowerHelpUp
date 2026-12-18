@@ -502,3 +502,9 @@ TEST_CASE("the time by the fallen is the fallen's: the next attempt goes on from
     REQUIRE(HelpUpProgress(running, 12.0, style) == Catch::Approx(0.5f));
     REQUIRE(HelpUpFillRate(running, style) == 0.0f);
 }
+
+TEST_CASE("called to the fallen player: said, and no rest after it", "[helpup]")
+{
+    REQUIRE(std::string{ToString(HelpUpEnd::CalledAway)} == "called to the fallen player");
+    REQUIRE_FALSE(RestsAfter(HelpUpEnd::CalledAway));
+}

@@ -63,6 +63,8 @@ const char *ToString(HelpUpEnd end) noexcept
         return "walked away";
     case HelpUpEnd::Strayed:
         return "pulled out of reach";
+    case HelpUpEnd::CalledAway:
+        return "called to the fallen player";
     }
     return "?";
 }

@@ -84,7 +84,8 @@ enum class HelpUpEnd : std::uint8_t
     CombatOver, // the fight ended; the engine stands them up itself
     Abandoned,  // the save or a load ended it
     WalkedAway, // the player helping stayed out of reach, on their feet, a while (kWalkAwaySeconds)
-    Strayed     // a follower helping stayed out of reach, on their feet, a while (kStraySeconds)
+    Strayed,    // a follower helping stayed out of reach, on their feet, a while (kStraySeconds)
+    CalledAway  // a follower helping another was sent to the fallen player instead (core/Choose.h)
 };
 
 // The player helping who is out of reach this long, on their feet, has
