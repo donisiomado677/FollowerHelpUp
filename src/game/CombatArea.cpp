@@ -181,8 +181,12 @@ Area *TakeBackOrphan(RE::CombatController *controller)
     for (auto *entry : controller->GetRuntimeData().areas)
     {
         auto *area = reinterpret_cast<Area *>(entry);
+        // At the address remembered, and still as the save left it: a
+        // reference area of this controller, ours by its priority, with
+        // no owner, off.
         if (area && area == wanted && reinterpret_cast<std::uintptr_t>(area->vtable) == g_referenceVtable &&
-            area->controller == controller && area->owner == nullptr)
+            area->controller == controller && area->owner == nullptr && area->priority == kPriority &&
+            !area->enabled)
         {
             area->owner = &g_ours;
             return area;
