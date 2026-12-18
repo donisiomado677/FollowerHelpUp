@@ -396,6 +396,33 @@ TEST_CASE("the one who failed last for a fallen lets another go first, resting o
             std::vector<Pairing>{{kLydia, kPlayer, 300.0f}});
 }
 
+TEST_CASE("fewer failures for a fallen go first: three who could not get there let a fourth go", "[choose]")
+{
+    // The review of rc1 (2026-12-16): only the last one who failed was told
+    // apart, so three who could not get through took turns and the fourth,
+    // farthest, was never sent.
+    constexpr ActorId kPlayer = 0x14;
+    FallenSeen player = Down(kPlayer);
+    player.first = true;
+    player.failures = {kLydia, kJenassa, kFaendal};
+    player.lastFailed = kFaendal;
+    const std::vector<HelperSeen> four{Helper(kLydia, {300.0f}), Helper(kJenassa, {350.0f}),
+                                       Helper(kFaendal, {400.0f}), Helper(kUthgerd, {1200.0f})};
+    REQUIRE(ChooseHelpers(std::vector{player}, four, kHold) == std::vector<Pairing>{{kUthgerd, kPlayer, 1200.0f}});
+
+    // Each failed once more than Uthgerd still: the one with fewer goes,
+    // whoever is nearer.
+    player.failures = {kLydia, kLydia, kJenassa, kFaendal, kUthgerd};
+    player.lastFailed = kUthgerd;
+    REQUIRE(ChooseHelpers(std::vector{player}, four, kHold) == std::vector<Pairing>{{kJenassa, kPlayer, 350.0f}});
+
+    // As many failures each: the one who failed last still waits.
+    player.failures = {kLydia, kJenassa};
+    player.lastFailed = kLydia;
+    const std::vector<HelperSeen> two{Helper(kLydia, {300.0f}), Helper(kJenassa, {900.0f})};
+    REQUIRE(ChooseHelpers(std::vector{player}, two, kHold) == std::vector<Pairing>{{kJenassa, kPlayer, 900.0f}});
+}
+
 TEST_CASE("one who fought in this fall goes to the fallen player though out of combat a moment", "[choose]")
 {
     // Under the run order and just after it, a helper is out of combat by

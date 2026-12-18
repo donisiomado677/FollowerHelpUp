@@ -28,6 +28,10 @@ struct FallenSeen
     bool first{false};           // helped before anyone else down: the player
     double downFor{kHelpDelaySeconds}; // how long since they were first seen down
     ActorId lastFailed{0};       // whose attempt for them last came to nothing; 0 for nobody's
+    // One entry for each attempt for them that came to nothing, by whom:
+    // fewer of them goes first (one who keeps failing does not keep others
+    // from trying).
+    std::vector<ActorId> failures;
 };
 
 // A follower who might help.
@@ -95,8 +99,8 @@ struct Pairing
 };
 
 // The pairs to begin now: the fallen marked `first` (the player) before
-// anyone else, then a helper who did not fail that fallen last before the
-// one who did, then nearest first. A fallen takes one helper and a
+// anyone else, then the helper who failed that fallen fewest times, then
+// one who did not fail them last before the one who did, then nearest first. A fallen takes one helper and a
 // helper one fallen. A pair is possible when the fallen is neither raised
 // this fight nor being helped and has been down kHelpDelaySeconds, and the helper is able, in the fight, not
 // busy, not resting, has the stamina (neither asked of one going to the
