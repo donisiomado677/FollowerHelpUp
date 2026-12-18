@@ -170,6 +170,17 @@ struct HelpUpSeen
 // while the last step was a broken one.
 [[nodiscard]] float HelpUpFillRate(const HelpUpState &state, const HelpUpStyle &style) noexcept;
 
+// How close a combat area holds a helper to the fallen: on the way 100,
+// well inside the reach, so that they come into the ring and not to its
+// edge; by the fallen, room to fight -- 180, 20 inside a reach of 200 so a
+// step at its edge does not take them out of the ring (the user,
+// 2026-12-18: held within 100, an archer stood idle by the fallen player).
+// Never less than the way's 100.
+inline constexpr float kWayRadius = 100.0f;
+inline constexpr float kFightRadius = 180.0f;
+inline constexpr float kFightRadiusInside = 20.0f;
+[[nodiscard]] float HoldRadius(bool walking, float reach) noexcept;
+
 // How much health to give back to a helper holding by the fallen, who had
 // `before` at the last step and has `now`: `share` of what they lost, all of
 // it at the most, and nothing if they lost nothing.

@@ -52,10 +52,6 @@ void TakeBalance()
 }
 
 
-// How close the area holds the helper to the fallen while the moment
-// lasts: well inside the reach, so fighting on within it does not take
-// them out of it.
-constexpr float kHoldRadius = 100.0f;
 
 // After the one raised has been out of the fight this long, the fight they
 // were raised in is over, and they may be raised once again in the next.
@@ -664,9 +660,10 @@ bool Step(Attempt &attempt, double now)
     KeepDown(attempt, target, end == HelpUpEnd::None && !attempt.state.walking && seen.targetDown);
     if (end == HelpUpEnd::None)
     {
-        // Kept aimed: put back if anything turned it off.
+        // Kept aimed: put back if anything turned it off. Close on the way,
+        // room to fight once by them (core HoldRadius).
         if (helper && target)
-            DrawInCombat(helper, target, kHoldRadius);
+            DrawInCombat(helper, target, HoldRadius(attempt.state.walking, g_style.reach));
         if (attempt.state.walking && helper && target && target->IsPlayerRef())
             OrderRunToPlayer(helper);
         PresentHelpUpProgress(attempt, now);
@@ -763,7 +760,8 @@ void Begin(RE::Actor *helper, RE::Actor *target, float distance, double now)
     if (!attempt.state.walking || CoversOnTheWay(helper))
         attempt.lastHealth = ReadStat(helper, RE::ActorValue::kHealth).current;
     // An order is a way over of its own, area or not.
-    const bool held = DrawInCombat(helper, target, kHoldRadius) || UnderRunOrder(helper);
+    const bool held = DrawInCombat(helper, target, HoldRadius(attempt.state.walking, g_style.reach)) ||
+                      UnderRunOrder(helper);
     if (attempt.state.walking && !held)
     {
         log::debug("help: {} cannot be drawn to {} ({:.0f} away) -- not begun", NameAndId(helper), NameAndId(target),

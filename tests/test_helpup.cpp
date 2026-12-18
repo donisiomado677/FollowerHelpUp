@@ -508,3 +508,17 @@ TEST_CASE("called to the fallen player: said, and no rest after it", "[helpup]")
     REQUIRE(std::string{ToString(HelpUpEnd::CalledAway)} == "called to the fallen player");
     REQUIRE_FALSE(RestsAfter(HelpUpEnd::CalledAway));
 }
+
+TEST_CASE("the area holds a helper close on the way, and gives room to fight once by the fallen", "[helpup]")
+{
+    // The user, 2026-12-18: Jenassa stood idle by the fallen player held
+    // within 100; 100 on the way brings them well inside the ring, 180 by
+    // the fallen leaves room to fight and keeps them in the ring of 200.
+    REQUIRE(HoldRadius(/*walking*/ true, 200.0f) == 100.0f);
+    REQUIRE(HoldRadius(false, 200.0f) == 180.0f);
+    // A wider reach does not widen the room past 180; a narrow one keeps
+    // 20 inside it, and never less than the way's 100.
+    REQUIRE(HoldRadius(false, 600.0f) == 180.0f);
+    REQUIRE(HoldRadius(false, 150.0f) == 130.0f);
+    REQUIRE(HoldRadius(false, 100.0f) == 100.0f);
+}

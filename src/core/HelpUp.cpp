@@ -193,6 +193,13 @@ float HelpUpFillRate(const HelpUpState &state, const HelpUpStyle &style) noexcep
     return static_cast<float>(1.0 / style.holdSeconds);
 }
 
+float HoldRadius(bool walking, float reach) noexcept
+{
+    if (walking)
+        return kWayRadius;
+    return std::clamp(reach - kFightRadiusInside, kWayRadius, kFightRadius);
+}
+
 float ShieldRefund(float before, float now, float share) noexcept
 {
     if (!std::isfinite(before) || !std::isfinite(now))
