@@ -72,10 +72,12 @@ void __stdcall Render()
     // (game/OwnFall.h).
     else if (!AnyDeathModPresent())
     {
-        // What is in force, not only what was chosen: after a load that
-        // failed the switch stays off until a game is loaded.
-        bool ownFall = OwnFallSwitchOn();
-        if (Im::Checkbox("Fall instead of dying", &ownFall))
+        // After a load that failed the switch stays off until a game is
+        // loaded: said instead of a box that would show the save's choice.
+        bool ownFall = CurrentDistances().ownFall;
+        if (OwnFallLoadUnfinished())
+            Note("Fall instead of dying: off until a game is loaded (the last load did not finish).");
+        else if (Im::Checkbox("Fall instead of dying", &ownFall))
         {
             CurrentDistances().ownFall = ownFall;
             SetOwnFallSwitch(ownFall);
@@ -87,8 +89,6 @@ void __stdcall Render()
                          "you die all the same. "
                          "Switching this off while down ends the fall.",
                          CurrentSettings().fallWaitSeconds));
-        if (CurrentDistances().ownFall && !OwnFallSwitchOn())
-            Note("Off until a game is loaded (the last load did not finish).");
     }
     bool playerHelps = CurrentDistances().playerHelps;
     if (Im::Checkbox("You help followers up", &playerHelps))

@@ -552,8 +552,12 @@ void ReleaseOwnFallHold(float standWith)
     LetGo(Player(), "raised");
 }
 
+// A load began and did not finish (OwnFallLoadUnfinished).
+static std::atomic<bool> g_loadUnfinished{false};
+
 void OwnFallBeforeLoad()
 {
+    g_loadUnfinished = true;
     g_switch = false;
     g_giveUp = false;
     LetGo(Player(), "a load");
@@ -572,9 +576,9 @@ void OwnFallBeforeLoad()
     g_wait.Forget();
 }
 
-bool OwnFallSwitchOn()
+bool OwnFallLoadUnfinished()
 {
-    return SwitchOn();
+    return g_loadUnfinished.load();
 }
 
 void SetOwnFallSwitch(bool on)
@@ -587,6 +591,7 @@ void SetOwnFallSwitch(bool on)
 
 void OwnFallAfterLoad()
 {
+    g_loadUnfinished = false;
     g_switch = CurrentDistances().ownFall && CurrentSettings().enabled;
     auto *player = Player();
     if (!player)

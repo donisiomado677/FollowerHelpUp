@@ -71,9 +71,9 @@ void OwnFallBeforeLoad();
 // The menu's switch was clicked (saved in core/Distances.h by the menu).
 // Switched off while the player lies there by it: they die, on the next frame.
 void SetOwnFallSwitch(bool on);
-// Whether the switch is on now, as the menu shows it: off after a load that
-// failed, whatever the save's choice was (review of rc1).
-[[nodiscard]] bool OwnFallSwitchOn();
+// A load began and did not finish: the own fall is off until a game is
+// loaded, whatever the save's choice (review of rc1). The menu says so.
+[[nodiscard]] bool OwnFallLoadUnfinished();
 
 // After a load or a new game, with the save's records read and the state
 // locked: the switch as saved, and what the save brought, for the log.
