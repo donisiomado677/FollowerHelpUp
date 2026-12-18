@@ -31,8 +31,26 @@ std::optional<HealOnPlayer> g_heal;
 double g_healAt = 0.0;
 std::optional<HealOnPlayer> g_unread; // a heal whose amount was not found
 double g_unreadAt = 0.0;
+RE::FormID g_unreadEffect = 0;
 std::uint32_t g_hitBy = 0;
 double g_hitAt = 0.0;
+RE::FormID g_hitSource = 0;
+
+// A follower's concentration heal too small at once: it pours so much a
+// second while the caster holds it, and is added up while it stays on the
+// player (review of rc1: concentration heals never stood them up). How much
+// it gives once on them is not known for a player held down (the engine does
+// not heal them): the effect's own magnitude, a second at a time, is what is
+// counted.
+struct Pouring
+{
+    std::uint32_t casterId{0};
+    const RE::EffectSetting *effect{nullptr};
+    std::string name;
+    float given{0.0f};
+    double lastAt{0.0};
+};
+std::vector<Pouring> g_pouring;
 
 double SteadySeconds()
 {
@@ -129,6 +147,19 @@ void Pend(std::optional<HealOnPlayer> &slot, double &at, std::uint32_t casterId,
     at = now;
 }
 
+// The hit came from a spell that carries this effect: an aimed or touched
+// heal, not a blow or an arrow of the same follower's.
+bool SpellCarries(RE::FormID source, RE::FormID effect)
+{
+    auto *form = source ? RE::TESForm::LookupByID<RE::TESForm>(source) : nullptr;
+    auto *item = form ? skyrim_cast<RE::MagicItem *>(form) : nullptr;
+    if (!item || !effect)
+        return false;
+    return std::ranges::any_of(item->effects, [effect](const RE::Effect *e) {
+        return e && e->baseEffect && e->baseEffect->GetFormID() == effect;
+    });
+}
+
 bool OnDownedPlayer(RE::TESObjectREFR *target)
 {
     return target && target->IsPlayerRef() && PlayerDownByOwnFall();
@@ -148,7 +179,9 @@ public:
             std::scoped_lock guard{g_lock};
             g_hitBy = cause->GetFormID();
             g_hitAt = now;
-            if (g_unread && g_unread->casterId == g_hitBy && now - g_unreadAt <= kHitPairSeconds)
+            g_hitSource = event->source;
+            if (g_unread && g_unread->casterId == g_hitBy && now - g_unreadAt <= kHitPairSeconds &&
+                SpellCarries(g_hitSource, g_unreadEffect))
             {
                 log::info("player down: {} came with a hit of theirs -- stands them up", g_unread->effect);
                 Pend(g_heal, g_healAt, g_unread->casterId, g_unread->effect);
@@ -170,7 +203,8 @@ public:
         const bool byParty = casterActor && !casterActor->IsPlayerRef() && InParty(casterActor);
         const std::string name = FormName(effect, event->magicEffect);
         std::string what;
-        enum class Verdict { None, Stands, Small, Constant, Unread } verdict = Verdict::None;
+        enum class Verdict { None, Stands, Small, Constant, Unread, Pours } verdict = Verdict::None;
+        RE::ActiveEffect *pours = nullptr;
         if (heals && byParty)
         {
             auto *player = event->target.get()->As<RE::Actor>();
@@ -194,6 +228,11 @@ public:
                                    CastingName(casting));
                 if (!spell || casting == RE::MagicSystem::CastingType::kConstantEffect)
                     verdict = Verdict::Constant;
+                else if (total + 0.5f < kHealShare * max && casting == RE::MagicSystem::CastingType::kConcentration)
+                {
+                    verdict = Verdict::Pours;
+                    pours = laid;
+                }
                 else if (total + 0.5f < kHealShare * max)
                     verdict = Verdict::Small;
                 else
@@ -206,26 +245,41 @@ public:
         case Verdict::Stands: said = " -- a follower's heal: stands them up"; break;
         case Verdict::Small: said = " -- a follower's heal, too small to stand them up"; break;
         case Verdict::Constant: said = " -- a follower's ability or perk: does not stand them up"; break;
-        case Verdict::Unread: said = " -- a follower's heal of unknown size: stands them up with a hit of theirs"; break;
+        case Verdict::Unread: said = " -- a follower's heal of unknown size: stands them up with a hit of that spell"; break;
+        case Verdict::Pours: said = " -- a follower's concentration heal: added up while it lasts"; break;
         default: break;
         }
         // One line for each follower's heal on the downed player, with what
         // came of it; nothing for anything else that lands on them.
         if (verdict != Verdict::None)
             log::info("player down: {} from {} -- {}{}", name, RefName(caster), what, said);
+        if (verdict == Verdict::Pours && pours)
+        {
+            std::scoped_lock guard{g_lock};
+            const auto found = std::ranges::find_if(g_pouring, [&](const Pouring &p) {
+                return p.casterId == casterActor->GetFormID() && p.effect == effect;
+            });
+            if (found == g_pouring.end())
+                g_pouring.push_back({casterActor->GetFormID(), effect, name, 0.0f, SteadySeconds()});
+        }
         if (verdict == Verdict::Stands || verdict == Verdict::Unread)
         {
             const double now = SteadySeconds();
             std::scoped_lock guard{g_lock};
             if (verdict == Verdict::Stands)
                 Pend(g_heal, g_healAt, casterActor->GetFormID(), name);
-            else if (g_hitBy == casterActor->GetFormID() && now - g_hitAt <= kHitPairSeconds)
+            else if (g_hitBy == casterActor->GetFormID() && now - g_hitAt <= kHitPairSeconds &&
+                     SpellCarries(g_hitSource, event->magicEffect))
             {
                 log::info("player down: {} came with a hit of theirs -- stands them up", name);
                 Pend(g_heal, g_healAt, casterActor->GetFormID(), name);
             }
             else
+            {
                 Pend(g_unread, g_unreadAt, casterActor->GetFormID(), name);
+                if (g_unread && g_unread->effect == name)
+                    g_unreadEffect = event->magicEffect;
+            }
         }
         return RE::BSEventNotifyControl::kContinue;
     }
@@ -252,9 +306,40 @@ void InstallPlayerHeal()
         log::warn("own fall: the game's events cannot be listened for -- a healing spell will not stand the player up");
 }
 
+// Each look: what the concentration heals on the player have poured since
+// the last, a second at most between two looks; one that has given a tenth
+// of their health stands them up, one no longer on them is let go.
+void AddUpPouring(double now)
+{
+    if (g_pouring.empty())
+        return;
+    auto *player = RE::PlayerCharacter::GetSingleton();
+    auto *owner = player ? player->AsActorValueOwner() : nullptr;
+    const float needed = kHealShare * (owner ? owner->GetPermanentActorValue(RE::ActorValue::kHealth) : 0.0f);
+    std::erase_if(g_pouring, [&](Pouring &p) {
+        auto *caster = RE::TESForm::LookupByID<RE::Actor>(p.casterId);
+        RE::ActiveEffect *laid = caster && player ? Laid(player, p.effect, caster) : nullptr;
+        if (!laid)
+        {
+            log::info("player down: {} from {} let go at {:.0f} of the {:.0f} it takes", p.name,
+                      caster ? NameAndId(caster) : fmt::format("{:08X}", p.casterId), p.given, needed);
+            return true;
+        }
+        p.given += laid->magnitude * static_cast<float>(std::clamp(now - p.lastAt, 0.0, 1.0));
+        p.lastAt = now;
+        if (p.given + 0.5f < needed)
+            return false;
+        log::info("player down: {} from {} has given {:.0f} of the {:.0f} it takes -- stands them up", p.name,
+                  NameAndId(caster), p.given, needed);
+        Pend(g_heal, g_healAt, p.casterId, p.name);
+        return true;
+    });
+}
+
 std::optional<HealOnPlayer> TakeHealOnPlayer()
 {
     std::scoped_lock guard{g_lock};
+    AddUpPouring(SteadySeconds());
     std::optional<HealOnPlayer> heal;
     if (g_heal && SteadySeconds() - g_healAt <= kHealKeptSeconds)
         heal = g_heal;
@@ -267,7 +352,10 @@ void ForgetHealOnPlayer()
     std::scoped_lock guard{g_lock};
     g_heal.reset();
     g_unread.reset();
+    g_unreadEffect = 0;
     g_hitBy = 0;
+    g_hitSource = 0;
+    g_pouring.clear();
 }
 
 } // namespace fhu::game
