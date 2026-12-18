@@ -173,7 +173,15 @@ std::vector<DownSince> g_downSince;
 // Kept while the player is down, by the own fall or a defeat mod; read for
 // who may run to them (core/Choose.h) and for a fight won (core/OwnFall.h).
 std::vector<std::uint32_t> g_fallFighters;
-std::vector<std::uint32_t> g_fallFoes;
+// A foe by handle as well as by id: the id of one made for the fight (FF...)
+// is free once they are cleaned up, and the game may give it to another
+// actor; a handle is never given twice.
+struct FallFoe
+{
+    std::uint32_t id{0};
+    RE::ActorHandle handle;
+};
+std::vector<FallFoe> g_fallFoes;
 
 bool FoughtThisFall(std::uint32_t id)
 {
@@ -1097,8 +1105,13 @@ void NoteFallFight(RE::PlayerCharacter *player, const std::vector<RE::Actor *> &
         if (a && !Down(a) && InFight(a) && !FoughtThisFall(a->GetFormID()))
             g_fallFighters.push_back(a->GetFormID());
     for (RE::Actor *foe : FoesOfParty().all)
-        if (std::ranges::find(g_fallFoes, foe->GetFormID()) == g_fallFoes.end())
-            g_fallFoes.push_back(foe->GetFormID());
+    {
+        const auto known = std::ranges::find(g_fallFoes, foe->GetFormID(), &FallFoe::id);
+        if (known == g_fallFoes.end())
+            g_fallFoes.push_back({foe->GetFormID(), foe->GetHandle()});
+        else if (known->handle.get().get() != foe)
+            known->handle = foe->GetHandle(); // another actor under a foe's old id: they are the foe now
+    }
 }
 
 // Of the foes this fall has seen fight the party, how many are alive and
@@ -1107,8 +1120,8 @@ void NoteFallFight(RE::PlayerCharacter *player, const std::vector<RE::Actor *> &
 // nobody left to fight (Last Man Standing counts the same).
 int FallFoesLeft()
 {
-    return static_cast<int>(std::ranges::count_if(g_fallFoes, [](std::uint32_t id) {
-        auto *foe = RE::TESForm::LookupByID<RE::Actor>(id);
+    return static_cast<int>(std::ranges::count_if(g_fallFoes, [](const FallFoe &known) {
+        const auto foe = known.handle.get();
         return foe && !foe->IsDead() && foe->Is3DLoaded();
     }));
 }
