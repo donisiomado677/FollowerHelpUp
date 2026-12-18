@@ -58,7 +58,6 @@ struct Standing
     bool taken{false};       // seen running our package at some look
     double untaken{0.0};     // seconds looked at and not running it, knocked down not counted
     double lastLook{-1.0};
-    RE::ActorHandle foe;     // their combat target as the order was given
 };
 
 std::vector<Standing> g_standing;
@@ -461,12 +460,10 @@ bool OrderRunToPlayer(RE::Actor *helper)
     // Out of the fight they are in, so that the package's IgnoreCombat has
     // nothing to give back to the combat AI.
     const bool was = helper->IsInCombat();
-    const RE::ActorHandle foe = helper->GetActorRuntimeData().currentCombatTarget;
     helper->StopCombat();
     const std::string stopped = fmt::format("; combat stopped (in combat {} -> {})", was, helper->IsInCombat());
     helper->EvaluatePackage(true, false);
     g_standing.push_back({made->helperId, helper->GetHandle(), made->package, 1});
-    g_standing.back().foe = foe;
     log::info("order: {} runs to the player -- package {:08X} first in {}; running {} before, {} now{}",
               NameAndId(helper), made->package->GetFormID(), where,
               before ? fmt::format("{:08X}", before->GetFormID()) : std::string{"none"}, RunningOf(helper), stopped);
@@ -530,10 +527,20 @@ void EndRunOrder(std::uint32_t helperId, const char *why)
     g_standing.erase(found);
 }
 
-RE::ActorHandle RunOrderFoe(std::uint32_t helperId)
+void RefuseRunOrderThisFall(std::uint32_t helperId, const char *why)
 {
     const auto found = std::ranges::find(g_standing, helperId, &Standing::helperId);
-    return found == g_standing.end() ? RE::ActorHandle{} : found->foe;
+    if (found == g_standing.end())
+        return;
+    End(*found, why);
+    g_standing.erase(found);
+    if (!Contains(g_notTaken, helperId))
+        g_notTaken.push_back(helperId);
+}
+
+bool RunOrderOpenTo(std::uint32_t helperId)
+{
+    return !Contains(g_refused, helperId) && !Contains(g_notTaken, helperId);
 }
 
 bool CoversOnTheWay(const RE::Actor *helper)
