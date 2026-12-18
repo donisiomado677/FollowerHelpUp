@@ -4,6 +4,7 @@
 #include "core/OwnFall.h"
 #include "game/Log.h"
 #include "game/PlayerDown.h"
+#include "game/PlayerHeal.h"
 #include "game/Settings.h"
 #include "game/State.h"
 
@@ -293,15 +294,25 @@ void KeepRaisedHealth(RE::PlayerCharacter *player)
 }
 
 // While down by the own fall: held there and no saving; otherwise let go.
+// Down by the own fall at the last frame: a heal left pending from a fall
+// is forgotten once they stand (harness S4: a heal in the raise's own tick
+// stood the player up from the next fall at once).
+std::atomic<bool> g_heldLastFrame{false};
+
 void KeepHold(RE::PlayerCharacter *player, bool down)
 {
     if (!down)
     {
+        // Not while the death is being done: a heal in that window still
+        // stands them up, as before (harness S5).
+        if (g_heldLastFrame.exchange(false) && !g_dying.load())
+            ForgetHealOnPlayer();
         g_healed = false;
         g_standsAt = 1.0e9f;
         LetGo(player, "not down by the own fall");
         return;
     }
+    g_heldLastFrame = true;
     if (g_healed.load())
         return;
     if (g_holding.load() && Health(player) >= g_standsAt.load())
