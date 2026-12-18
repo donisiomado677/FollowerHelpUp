@@ -46,11 +46,26 @@ helped, and goes back to sleep.
   leaves them for a moment) is sent back to you.
 - With Shadow of Skyrim installed the order is not used (its own revive reads whether your
   followers are in combat): they are drawn over by the combat area, as in 0.3.0.
+- **You come first.** When you go down and nobody is on the way to you, a follower who is helping
+  another follower up leaves them and runs to you, unless they are a second or less from done
+  (then they finish first). The follower they left keeps the time already spent by them.
+- **Room to fight while helping up.** On the way the fight holds a helper within 100 units of the
+  fallen, so they come well into the ring; once there it gives them 180, so they can step to a
+  foe or turn and shoot without leaving the ring of 200.
+- A follower helping another is no longer let go as "the fight is over" while enemies fight on.
+- Three followers who could not get through no longer take turns while a fourth stands by: who
+  failed a fallen most often goes last.
+- Heals on you while you are down: a concentration heal (Healing Hands and the like) adds up while
+  it lasts; a heal left over from one fall no longer stands you up from the next; a heal whose size
+  could not be read counts only together with a hit of that spell, not any blow of that follower.
+- Nobody sets out to someone just raised until they are seen on their feet: a defeat mod slow to
+  stand you up made the raise paid twice with *once a fight* off.
+- The *Compatibility* page says so when another mod changed the package the order is made from.
 - **The menu's balance survives updates.** It is kept in a file of its own,
   `SKSE\Plugins\FollowerHelpUp_Balance.ini`, which no release ships. Updating from 0.3.0, the
   numbers set in the menu are back at their defaults once.
 - Unticking *once a fight* takes effect at once.
-- A failed load leaves your own fall off; the menu never writes over an ini it could only read in part,
+- A failed load leaves your own fall off, and the menu shows it off; the menu never writes over an ini it could only read in part,
   and a balance file another program kept open at load is named in the log and read before the menu
   writes it.
 - Clearer log lines.
@@ -69,7 +84,8 @@ helped, and goes back to sleep.
 4. Within 200 units of the fallen they have to spend **3 seconds** on their feet, in all.
    A stagger, a knockdown or a step too far stops the count. The count is the fallen's: a
    helper the fight pulls out of reach for 2 s is the helper no more, and whoever comes
-   next goes on from where it was. While they hold there, within reach, they are covered:
+   next goes on from where it was. While they hold there the fight keeps them within 180 of
+   the fallen, room to go on fighting. Within reach, they are covered:
    **half of the health they lose is given back** to them. While a helper is by them the
    fallen follower does not get up by themself: the game would otherwise stand them up with
    next to no health before the count is through. The moment the helper is gone, it may again.
@@ -94,7 +110,7 @@ The numbers that keep it from being a free revive:
   help at all while that hurt;
 - an attempt that gets nowhere is given up after 20 s by the fallen;
 - a helper whose attempt failed fights on for 5 s before trying again, and lets another
-  go first;
+  go first (who failed a fallen most often goes last);
 - one helper per fallen (two may go to you), one fallen per helper.
 
 ## The player
@@ -128,8 +144,9 @@ within 3 s is let go, and the combat area draws them over instead. Not with Shad
 installed: its own revive reads whether your followers are in combat, so they are drawn over by the
 combat area, as in 0.3.0.
 
-A follower who is free goes to you before a downed follower (one already helping a follower finishes
-that first), and goes tired or not: stamina does not hold them back from
+A follower goes to you before a downed follower: with nobody on the way to you, one already helping a
+follower leaves them for you (unless a second or less from done), and the follower left keeps the
+time spent by them. They go tired or not: stamina does not hold them back from
 you (they pay what they have), nor does the rest after an attempt given up. Two followers may set
 out to you at once, so that one who cannot get there does not keep the help from you: the first to
 arrive begins, and the ring goes on with whoever stands by you. Otherwise the rules are a follower's
@@ -145,7 +162,8 @@ dying*, off unless you switch it on. A killing blow then puts you down instead:
 
 - a follower can help you up, as they help each other (the ring, 3 s, 30% of your health);
 - a follower's healing spell on you stands you up as well (a real heal: not an aura or a perk
-  that keeps restoring a little, not a fortify, and at least a tenth of your health);
+  that keeps restoring a little, not a fortify, and at least a tenth of your health; a
+  concentration heal counts what it pours while the follower holds it on you);
 - once the fight is won, you stand up by yourself: a follower who fought in it stands by you, or
   every enemy of it is dead or gone, whoever killed them (a follower who only stood by while the
   enemies live won nothing);
