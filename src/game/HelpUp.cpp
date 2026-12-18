@@ -869,10 +869,11 @@ bool Step(Attempt &attempt, double now)
         {
             // PROBE 3: the fallback the user asked for -- stuck this long
             // under the area alone (standing, or walking into bodies).
+            const bool given = OrderRunToPlayer(helper);
             log::info("order: {} not getting to the player under the area alone ({:.0f} away; no {:.0f} closer in "
-                      "{:.0f} s, or out of time) -- the order as the fallback",
-                      NameAndId(helper), seen.distance, kStallProgress, kStallSeconds);
-            OrderRunToPlayer(helper);
+                      "{:.0f} s, or out of time) -- {}",
+                      NameAndId(helper), seen.distance, kStallProgress, kStallSeconds,
+                      given ? "the order as the fallback" : "the fallback NOT given (refused this fall or not taken)");
         }
     }
     // Let go too hurt to go on: red, once.
@@ -957,9 +958,11 @@ bool Begin(RE::Actor *helper, RE::Actor *target, float distance, double now, boo
     const bool drawn = DrawInCombat(helper, target, HoldRadius(attempt.state.walking, g_style.reach));
     if (attempt.state.walking && target->IsPlayerRef() && (!drawn || UnderRunOrder(helper)))
     {
-        if (!drawn && !UnderRunOrder(helper))
-            log::info("order: no area could be put on {} -- the order instead", NameAndId(helper));
-        OrderRunToPlayer(helper);
+        const bool already = UnderRunOrder(helper);
+        const bool given = OrderRunToPlayer(helper);
+        if (!drawn && !already)
+            log::info("order: no area could be put on {} -- {}", NameAndId(helper),
+                      given ? "the order instead" : "and no order given either");
     }
     // Begun by them already, or on the way under a covering order: covered
     // from this moment.
