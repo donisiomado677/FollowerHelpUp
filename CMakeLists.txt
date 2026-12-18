@@ -135,6 +135,7 @@ if(FHU_PLUGIN)
             src/game/Log.cpp
             src/game/Menu.cpp
             src/game/OwnFall.cpp
+            src/game/OwnIds.cpp
             src/game/Party.cpp
             src/game/PlayerPulse.cpp
             src/game/PlayTime.cpp

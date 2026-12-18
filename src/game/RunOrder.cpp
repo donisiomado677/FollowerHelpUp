@@ -2,6 +2,7 @@
 
 #include "game/Addresses.h"
 #include "game/Log.h"
+#include "game/OwnIds.h"
 #include "game/Party.h"
 #include "game/PlayerDown.h"
 
@@ -25,10 +26,8 @@ constexpr float kSourceFar = 512.0f;
 constexpr float kNear = 64.0f;
 constexpr float kFar = 128.0f;
 
-// Our packages' ids: a range of our own, high above where a save's created
-// objects begin (FF000800) and below Follower Tactics' (FF3F0800 up).
-constexpr RE::FormID kFirstId = 0xFF3E0800;
-constexpr RE::FormID kLastId = 0xFF3E0FFF;
+// Our packages' ids: a range of our own (game/OwnIds.h).
+IdRange g_ids{kFirstPackageId, kLastPackageId};
 
 // One package per helper, made the first time they are ordered and kept for
 // the session; its condition's parameter is the helper while the order
@@ -87,21 +86,6 @@ RE::TESPackage *CreatePackage()
     using func_t = RE::TESPackage *(*)(RE::PACKAGE_TYPE);
     static REL::Relocation<func_t> func{addr::kCreatePackage};
     return func(RE::PACKAGE_TYPE::kPackage);
-}
-
-// A free id of our range, checked against the forms in memory and against
-// what the loaded save holds, and the form moved onto it.
-bool GiveOurId(RE::TESForm *form)
-{
-    static RE::FormID next = kFirstId;
-    auto *save = RE::BGSSaveLoadGame::GetSingleton();
-    while (next <= kLastId && (RE::TESForm::LookupByID(next) || (save && save->IsFormIDInUse(next))))
-        ++next;
-    if (next > kLastId)
-        return false;
-    const RE::FormID id = next++;
-    form->SetFormID(id, false);
-    return form->GetFormID() == id && RE::TESForm::LookupByID(id) == form;
 }
 
 // The input `index` of a copied package, as its data object.
@@ -193,7 +177,7 @@ Made *PackageFor(RE::Actor *helper)
     condition->data.object = RE::CONDITIONITEMOBJECT::kSelf;
     package->packConditions.head = condition;
 
-    if (!GiveOurId(package))
+    if (!GiveOurId(package, g_ids))
     {
         log::warn("order: no free id for the package -- no order");
         return nullptr;

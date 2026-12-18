@@ -1,6 +1,7 @@
 #include "game/Glow.h"
 
 #include "game/Log.h"
+#include "game/OwnIds.h"
 #include "game/Party.h"
 
 #include <algorithm>
@@ -68,7 +69,8 @@ RE::Color Recoloured(const RE::Color &c, Recolour recolour)
 
 // The copies, one for each shader listed, made the first time each is
 // wanted, on the game thread, and kept until the game is closed. Never in a
-// save (ForgetGlowsBeforeSave).
+// save (ForgetGlowsBeforeSave), and on ids of our own, not the loaded
+// save's (game/OwnIds.h).
 struct Made
 {
     const GlowShader *glow = nullptr;
@@ -141,6 +143,12 @@ RE::TESEffectShader *MakeCopy(RE::TESEffectShader *from, const GlowShader &glow)
     auto *made = factory ? factory->Create() : nullptr;
     if (!made)
         return nullptr;
+    // Off the id the engine gave it, one of the loaded save's own. Not
+    // moved: it glows all the same, where it is, as it did until 0.3.0.
+    static IdRange ids{kFirstShaderId, kLastShaderId};
+    if (const RE::FormID given = made->GetFormID(); !GiveOurId(made, ids))
+        log::warn("glow: the copy for {} took no id of our own (given {:08X}, now {:08X}) -- left where it is",
+                  glow.name, given, made->GetFormID());
     made->data = from->data;
     auto &d = made->data;
     for (RE::Color *c : {&d.fillTextureEffectColorKey1, &d.fillTextureEffectColorKey2, &d.fillTextureEffectColorKey3,
