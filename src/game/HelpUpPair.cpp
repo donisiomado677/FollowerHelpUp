@@ -39,6 +39,12 @@ constexpr const char *kTargetVariable = "bFHUP_HelpTarget";
 
 constexpr float kGlideSeconds = 0.25f;
 constexpr float kPlayerGlide = 70.0f;      // the player is moved a metre at the most (the user, 2026-12-19)
+// The player and the fallen collide in a fight and stand no nearer than 65:
+// put on a side mark, 55 from them, the player is pushed out and counts as in
+// the air, and Animation Injector refuses (7 of 7, 2026-12-19). It slides the
+// rest by itself.
+constexpr float kPlayerApart = 68.0f;
+constexpr float kLandsWithin = 0.3f;       // waited for at most, once put there
 constexpr float kSeekSeconds = 2.0f;       // no side in this long: none will play
 constexpr float kSeekEvery = 0.25f;
 constexpr float kRefusedAfter = 0.5f;      // no answer in this long: refused, and asked once more
@@ -70,6 +76,12 @@ bool Synced(RE::Actor *actor)
 {
     bool synced = false;
     return actor->GetGraphVariableBool("bIsSynced", synced) && synced;
+}
+
+bool InAir(RE::Actor *actor)
+{
+    const auto *controller = actor->GetCharController();
+    return controller && controller->context.currentState == RE::hkpCharacterStateType::kInAir;
 }
 
 // The engine's own bleedout, not a defeat mod's hold.
@@ -267,7 +279,10 @@ bool TakeSide(PairRun &run, RE::Actor *fallen, RE::Actor *helper, bool say)
     run.there = false;
     run.from = helperAt;
     run.fromHeading = helper->GetAngleZ();
-    run.markZ = fallenAt.z + rises[side];
+    run.apart = helper->IsPlayerRef() ? kPlayerApart : 0.0f;
+    // Further out than the mark, the ground goes on as it went up to it.
+    const float further = (std::max)(run.apart, kHelpSides[side].distance) / kHelpSides[side].distance;
+    run.markZ = fallenAt.z + rises[side] * further;
     ToStage(run, PairRun::Stage::Glide);
     return true;
 }
@@ -442,11 +457,17 @@ PairStep StepPair(PairRun &run, float seconds, bool helperDown, bool helperKnock
         }
         if (run.there)
         {
+            const bool air = InAir(helper);
+            if (air && inStage < kGlideSeconds + kLandsWithin)
+                break;
+            if (air || inStage > kGlideSeconds + 0.1f)
+                log::info("pair: {} {} {:.2f} s after being put there", NameAndId(helper),
+                          air ? "still in the air" : "on the ground", inStage - kGlideSeconds);
             Ask(run, fallen, helper, raise);
             break;
         }
         const HelpSide &side = kHelpSides[run.side];
-        const Flat mark = SideMark(FlatOf(fallen), fallen->GetAngleZ(), side);
+        const Flat mark = SideStand(FlatOf(fallen), fallen->GetAngleZ(), side, run.apart);
         const float t = std::clamp(inStage / kGlideSeconds, 0.0f, 1.0f);
         const float eased = t * t * (3.0f - 2.0f * t);
         const float turn = Radians(TurnDegrees(run.fromHeading, fallen->GetAngleZ() + Radians(side.facing)));

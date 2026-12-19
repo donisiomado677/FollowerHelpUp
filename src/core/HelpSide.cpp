@@ -12,6 +12,13 @@ Flat SideMark(Flat at, float heading, const HelpSide &side) noexcept
     return FrontPoint(at, heading + side.bearing * std::numbers::pi_v<float> / 180.0f, side.distance);
 }
 
+Flat SideStand(Flat at, float heading, const HelpSide &side, float apart) noexcept
+{
+    HelpSide stand = side;
+    stand.distance = (std::max)(side.distance, apart);
+    return SideMark(at, heading, stand);
+}
+
 float BearingOf(Flat at, float heading, Flat other) noexcept
 {
     return TurnDegrees(heading, HeadingTo(at, other));

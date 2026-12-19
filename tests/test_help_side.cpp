@@ -117,3 +117,15 @@ TEST_CASE("a side already tried is not taken again", "[helpside]")
     REQUIRE(Choose({10.0f, 400.0f}, kLevel, (1u << kFront) | (1u << kRight)) == kLeft);
     REQUIRE(Choose({10.0f, 400.0f}, kLevel, 7u) == -1);
 }
+
+TEST_CASE("kept apart, a helper stands on the side's line and further out", "[helpside]")
+{
+    const Flat at{10.0f, 20.0f};
+    for (const HelpSide &side : kHelpSides)
+    {
+        const SideMiss miss = MissOf(at, 1.0f, SideStand(at, 1.0f, side, 68.0f), side);
+        REQUIRE(miss.bearing == Approx(0.0f).margin(0.05));
+        // The front mark is far enough as it is; the two at the hands are not.
+        REQUIRE(miss.distance == Approx(side.distance < 68.0f ? 68.0f - side.distance : 0.0f).margin(0.01));
+    }
+}

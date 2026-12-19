@@ -5,6 +5,8 @@
      event of one of that side's clips, picked at random. The helper starts the pair (bones without a prefix, actor 1),
      the fallen is the 2_ side (actor 2). The partner is the nearest upright actor, whichever way the helper looks
      (angle 360), and the check lets the pair go only if that is the one marked.
+     air="both": a helper pushed about by somebody's body counts as in the air for a moment, standing on the ground
+     all the same.
      Clips by the mod's author. Exit at: the long ones let go half a second early, the combat ones 0.2 s, the short
      front one not at all (without it 0.05 s before the end). -->
 <AnimationSet version="6" id="FollowerHelpUp">
@@ -29,43 +31,43 @@
   <Start event="FHUP_HelpUpLeftCombat" to="FHUP_PairLeftCombat">
     <Check kind="graphVariable" variable="bFHUP_HelpTarget" type="bool" compare="eq" value="1" subject="partner"/>
   </Start>
-  <Pair id="FHUP_PairFront" clip="Animations\FollowerHelpUp\helpup_pull.hkx" lostBlend="0.4">
+  <Pair id="FHUP_PairFront" clip="Animations\FollowerHelpUp\helpup_pull.hkx" air="both" lostBlend="0.4">
     <FindPartner range="150" angle="360"/>
     <Do at="0" op="armorOn" target="both"/>
     <Do at="0" op="iframeOn" target="both"/>
     <Exit blend="0.4"/>
   </Pair>
-  <Pair id="FHUP_PairFrontHeavy" clip="Animations\FollowerHelpUp\helpup_heavy.hkx" lostBlend="0.4">
+  <Pair id="FHUP_PairFrontHeavy" clip="Animations\FollowerHelpUp\helpup_heavy.hkx" air="both" lostBlend="0.4">
     <FindPartner range="150" angle="360"/>
     <Do at="0" op="armorOn" target="both"/>
     <Do at="0" op="iframeOn" target="both"/>
     <Exit at="end-0.55" blend="0.4"/>
   </Pair>
-  <Pair id="FHUP_PairRight" clip="Animations\FollowerHelpUp\helpup_right.hkx" lostBlend="0.4">
+  <Pair id="FHUP_PairRight" clip="Animations\FollowerHelpUp\helpup_right.hkx" air="both" lostBlend="0.4">
     <FindPartner range="150" angle="360"/>
     <Do at="0" op="armorOn" target="both"/>
     <Do at="0" op="iframeOn" target="both"/>
     <Exit at="end-0.55" blend="0.4"/>
   </Pair>
-  <Pair id="FHUP_PairLeft" clip="Animations\FollowerHelpUp\helpup_left.hkx" lostBlend="0.4">
+  <Pair id="FHUP_PairLeft" clip="Animations\FollowerHelpUp\helpup_left.hkx" air="both" lostBlend="0.4">
     <FindPartner range="150" angle="360"/>
     <Do at="0" op="armorOn" target="both"/>
     <Do at="0" op="iframeOn" target="both"/>
     <Exit at="end-0.55" blend="0.4"/>
   </Pair>
-  <Pair id="FHUP_PairRightCombat" clip="Animations\FollowerHelpUp\helpup_combat_right.hkx" lostBlend="0.4">
+  <Pair id="FHUP_PairRightCombat" clip="Animations\FollowerHelpUp\helpup_combat_right.hkx" air="both" lostBlend="0.4">
     <FindPartner range="150" angle="360"/>
     <Do at="0" op="armorOn" target="both"/>
     <Do at="0" op="iframeOn" target="both"/>
     <Exit at="end-0.25" blend="0.4"/>
   </Pair>
-  <Pair id="FHUP_PairRightCombat2" clip="Animations\FollowerHelpUp\helpup_combat_right2.hkx" lostBlend="0.4">
+  <Pair id="FHUP_PairRightCombat2" clip="Animations\FollowerHelpUp\helpup_combat_right2.hkx" air="both" lostBlend="0.4">
     <FindPartner range="150" angle="360"/>
     <Do at="0" op="armorOn" target="both"/>
     <Do at="0" op="iframeOn" target="both"/>
     <Exit at="end-0.25" blend="0.4"/>
   </Pair>
-  <Pair id="FHUP_PairLeftCombat" clip="Animations\FollowerHelpUp\helpup_combat_left.hkx" lostBlend="0.4">
+  <Pair id="FHUP_PairLeftCombat" clip="Animations\FollowerHelpUp\helpup_combat_left.hkx" air="both" lostBlend="0.4">
     <FindPartner range="150" angle="360"/>
     <Do at="0" op="armorOn" target="both"/>
     <Do at="0" op="iframeOn" target="both"/>

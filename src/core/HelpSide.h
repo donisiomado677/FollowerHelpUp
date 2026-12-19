@@ -31,6 +31,10 @@ inline constexpr int kHelpSideCount = 3;
 // Where the helper stands for this side of someone at `at` with this heading.
 [[nodiscard]] Flat SideMark(Flat at, float heading, const HelpSide &side) noexcept;
 
+// Where a helper is put who must not stand in the fallen: on the side's line,
+// `apart` from them at the least. The pair slides them the rest.
+[[nodiscard]] Flat SideStand(Flat at, float heading, const HelpSide &side, float apart) noexcept;
+
 // Which way `other` is from someone at `at` with this heading: -180..180.
 [[nodiscard]] float BearingOf(Flat at, float heading, Flat other) noexcept;
 

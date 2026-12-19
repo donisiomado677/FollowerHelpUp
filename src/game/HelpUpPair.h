@@ -53,6 +53,7 @@ struct PairRun
     RE::NiPoint3 from;
     float fromHeading = 0.0f;
     float markZ = 0.0f;
+    float apart = 0.0f;      // from the fallen at the least, when put there
 };
 
 enum class PairStep
