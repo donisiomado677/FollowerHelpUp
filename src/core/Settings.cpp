@@ -178,6 +178,11 @@ constexpr Entry kEntries[] = {
          return Held(s.fallWaitSeconds, v, 5.0, 60.0, why, n, "FallWaitSeconds");
      },
      [](const Settings &s) { return Said(s.fallWaitSeconds); }},
+    {"Balance", "Animations",
+     [](Settings &s, std::string_view v, std::string &why, std::vector<std::string> &) {
+         return Switch(s.animations, v, why);
+     },
+     [](const Settings &s) { return std::string{s.animations ? "true" : "false"}; }},
     {"Balance", "HelpKey",
      [](Settings &s, std::string_view v, std::string &why, std::vector<std::string> &) {
          return Named(s.helpKey, KeyNamed(v), why);
@@ -297,6 +302,7 @@ void CopyBalance(Settings &to, const Settings &from) noexcept
     to.restSeconds = from.restSeconds;
     to.oncePerFight = from.oncePerFight;
     to.fallWaitSeconds = from.fallWaitSeconds;
+    to.animations = from.animations;
     to.helpKey = from.helpKey;
     to.helpButton = from.helpButton;
 }

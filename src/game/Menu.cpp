@@ -68,8 +68,11 @@ void KeyChoices()
     Settings changed = CurrentSettings();
     const bool key = KeyChoice("Key", Keys(), changed.helpKey);
     const bool button = KeyChoice("Gamepad button", Buttons(), changed.helpButton);
-    Note("Pressed once the ring is full, in front of them or at their side: you help them up. The game does not "
-         "get that press. In first person there is no animation, they just stand up.");
+    if (changed.helpKey == 0 && changed.helpButton == 0)
+        Note("With no key: once the ring is full, stand still in front of them or at their side for a second.");
+    else
+        Note("Pressed once the ring is full, in front of them or at their side: you help them up. The game does not "
+             "get that press. In first person there is no animation, they just stand up.");
     if (!key && !button)
         return;
     const bool wrote = SaveBalance(changed);
@@ -140,8 +143,6 @@ void __stdcall Render()
         log::info("menu: the player helps followers up: {}", playerHelps ? "on" : "off");
     }
     Note("Stand by a downed follower until the ring fills. Costs stamina, as it does for them.");
-    if (PairsOn())
-        KeyChoices();
     bool glow = CurrentDistances().glow;
     if (Im::Checkbox("Followers glow", &glow))
     {
@@ -194,6 +195,57 @@ void __stdcall Render()
 
     Im::Separator();
     Note(fmt::format("Followers you have not set use the default: {}.", RunDistanceLabel(iniDistance)));
+}
+
+// The help-up animation: on or off, the player's key for it, and whether what
+// plays it was found (game/HelpUpPair.h).
+void __stdcall RenderAnimations()
+{
+    const auto lock = LockState();
+    if (!CurrentSettings().enabled)
+    {
+        Im::TextWrapped("%s", "Follower Help Up is turned off (Enabled = false in SKSE\\Plugins\\FollowerHelpUp.ini).");
+        return;
+    }
+    Settings changed = CurrentSettings();
+    if (Im::Checkbox("Help-up animations", &changed.animations))
+    {
+        const bool wrote = SaveBalance(changed);
+        ApplyBalance();
+        log::info("menu: the help-up animations: {}{}", changed.animations ? "on" : "off",
+                  wrote ? "" : " (NOT written to FollowerHelpUp_Balance.ini)");
+    }
+    Note("Once the ring is full, the helper takes the fallen by the hand and pulls them up. Off: they stand up as the "
+         "ring fills, and you press nothing. A help up already under way is finished first.");
+    const PairsFound found = WhatPairsFound();
+    if (changed.animations && found.injector && found.gameFits && !found.givenUp)
+        KeyChoices();
+    Im::Separator();
+
+    if (!found.injector)
+    {
+        Im::TextUnformatted("Animation Injector: not found");
+        Note("The animations are played by the mod Animation Injector. Without it everyone is helped up without one.");
+        return;
+    }
+    Im::TextUnformatted(
+        fmt::format("Animation Injector: {}", found.version.empty() ? "found" : found.version + " found").c_str());
+    if (found.tooOld)
+        Note("This version is too old for the animations: they need 1.1.0 or later.");
+    if (!found.gameFits)
+        Note("The animations are not for this version of the game.");
+    if (found.filesMissing == 0)
+        Im::TextUnformatted("Animation files: all there");
+    else
+    {
+        Im::TextUnformatted(fmt::format("Animation files: {} of {} not found", found.filesMissing, found.files).c_str());
+        Note(fmt::format("The first of them: {}. Install Follower Help Up again.", found.firstMissing));
+    }
+    if (found.givenUp)
+        Note("Animation Injector is there but did not play the animation three times in a row. Everyone is helped up "
+             "without it until you start the game again. AnimationInjector.log says why.");
+    else if (found.played)
+        Im::TextUnformatted("Played since the game was started: yes");
 }
 
 // The defeat mods found in this load order, and what to set in each. Only
@@ -334,8 +386,9 @@ void __stdcall RenderBalance()
     }
     if (Im::Button("Reset to defaults"))
     {
-        // The key is not balance, and not on this page.
+        // The animations and their key are not balance, and not on this page.
         Settings defaults;
+        defaults.animations = b.animations;
         defaults.helpKey = b.helpKey;
         defaults.helpButton = b.helpButton;
         CopyBalance(b, defaults);
@@ -370,9 +423,10 @@ void InstallMenu()
     SKSEMenuFramework::SetSection("Follower Help Up");
     SKSEMenuFramework::AddSectionItem("Settings", Render);
     SKSEMenuFramework::AddSectionItem("Balance", RenderBalance);
+    SKSEMenuFramework::AddSectionItem("Animations", RenderAnimations);
     SKSEMenuFramework::AddSectionItem("Compatibility", RenderCompatibility);
-    log::info("menu: pages \"Follower Help Up / Settings\", \"Balance\" and \"Compatibility\" registered with SKSE "
-              "Menu Framework");
+    log::info("menu: pages \"Follower Help Up / Settings\", \"Balance\", \"Animations\" and \"Compatibility\" "
+              "registered with SKSE Menu Framework");
 }
 
 } // namespace fhu::game

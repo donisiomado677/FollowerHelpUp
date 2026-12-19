@@ -9,14 +9,17 @@
 #include "game/Party.h"
 #include "game/PlayerDown.h"
 #include "game/PlayerPulse.h"
+#include "game/State.h"
 
 #include <Windows.h>
 
 #include <algorithm>
 #include <cmath>
+#include <filesystem>
 #include <numbers>
 #include <random>
 #include <string>
+#include <system_error>
 #include <vector>
 
 namespace fhu::game
@@ -27,6 +30,21 @@ namespace
 bool g_there = false;
 bool g_wanted = true;
 PairRefusals g_refusals; // for the life of the process
+PairsFound g_found;
+
+// The first Animation Injector that knows everything FollowerHelpUp.xml says:
+// the check on the fallen's graph variable came with it (by its source, read
+// 2026-12-19). Only 1.1.7 was played with, so an older one is told of on the
+// menu's page and not refused.
+const REL::Version kOldestInjector{1, 1, 0, 0};
+
+// Where the mod's files are, from the game's folder. For the page alone:
+// packed in an archive of somebody's making they would not be seen here.
+constexpr const char *kPairsFile = "Data/SKSE/Plugins/AnimationInjector/FollowerHelpUp/FollowerHelpUp.xml";
+constexpr const char *kClipsFolder = "Data/meshes/actors/character/animations/FollowerHelpUp/";
+constexpr const char *kClips[] = {"helpup_pull.hkx",          "helpup_heavy.hkx",        "helpup_right.hkx",
+                                  "helpup_left.hkx",          "helpup_combat_right.hkx", "helpup_combat_right2.hkx",
+                                  "helpup_combat_left.hkx"};
 
 // One event and one pair in FollowerHelpUp.xml for each clip, by
 // core/HelpSide.h's sides in their order. All the clips of a side are made
@@ -383,9 +401,48 @@ PairStep Ended(PairRun &run, PairStep how, const char *why)
 
 void InstallPairs()
 {
-    g_there = GetModuleHandleW(L"AnimationInjector.dll") != nullptr && PlayerPulseKnown();
+    PairsFound found;
+    found.injector = GetModuleHandleW(L"AnimationInjector.dll") != nullptr;
+    found.gameFits = PlayerPulseKnown();
+    if (found.injector)
+    {
+        if (const auto *info = SKSE::GetPluginInfo("AnimationInjector"))
+        {
+            const auto version = REL::Version::unpack(info->version);
+            found.version = fmt::format("{}.{}.{}", version.major(), version.minor(), version.patch());
+            found.tooOld = version < kOldestInjector;
+        }
+        const auto look = [&found](const std::string &path) {
+            ++found.files;
+            std::error_code error;
+            if (std::filesystem::exists(path, error))
+                return;
+            if (found.filesMissing++ == 0)
+                found.firstMissing = path;
+        };
+        look(kPairsFile);
+        for (const char *clip : kClips)
+            look(std::string{kClipsFolder} + clip);
+    }
+    const auto lock = LockState();
+    g_found = found;
+    g_there = found.injector && found.gameFits;
     log::info("pair: {}", g_there ? "Animation Injector is there -- a raise plays its animation, in third person"
                                   : "no Animation Injector (or VR) -- raised without an animation, as before");
+    if (found.injector)
+        log::info("pair: Animation Injector {}{}; {} of our {} files seen{}",
+                  found.version.empty() ? "of a version it did not say" : found.version,
+                  found.tooOld ? " -- older than 1.1.0, which the animations need" : "",
+                  found.files - found.filesMissing, found.files,
+                  found.filesMissing > 0 ? ", the first not seen: " + found.firstMissing : std::string{});
+}
+
+PairsFound WhatPairsFound()
+{
+    PairsFound found = g_found;
+    found.played = g_refusals.played;
+    found.givenUp = g_refusals.GivenUp();
+    return found;
 }
 
 bool PairsOn()

@@ -352,6 +352,7 @@ TEST_CASE("settings: every value the menu writes comes back from the balance fil
     menu.fallWaitSeconds = 60.0;
     menu.helpKey = KeyNamed("V");
     menu.helpButton = ButtonNamed("LB");
+    menu.animations = false;
     const Settings back = ParseBalanceOver(Settings{}, WithBalance("", menu), notes);
     REQUIRE(notes.empty());
     Settings expected;
@@ -382,6 +383,14 @@ TEST_CASE("settings: the key that helps up is read by its name, X and the gamepa
     REQUIRE(notes.empty());
     REQUIRE(none.helpKey == 0);
     REQUIRE(none.helpButton == 0);
+}
+
+TEST_CASE("settings: the help-up animations are on unless switched off")
+{
+    std::vector<std::string> notes;
+    REQUIRE(Settings{}.animations);
+    REQUIRE_FALSE(ParseSettings("[Balance]\nAnimations = false\n", notes).animations);
+    REQUIRE(notes.empty());
 }
 
 TEST_CASE("settings: a key nobody knows leaves the default and says so")

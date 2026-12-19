@@ -53,6 +53,9 @@ struct Settings
     // 5 to 60: how long the player down by the own fall waits for a helper
     // before they die after all (core/OwnFall.h).
     double fallWaitSeconds{20.0};
+    // With Animation Injector: a raise plays its animation (game/HelpUpPair.h).
+    // Off: the fallen is raised as the ring fills, as without it.
+    bool animations{true};
     // What the player presses to help up once the ring is full, by name in
     // the file (core/Keys.h); 0 is none. Not balance, but kept with it: the
     // menu writes this one section alone.

@@ -7,6 +7,7 @@
 // (branch anim-probe, probes 10 to 19, December 2026). Game thread only.
 
 #include <functional>
+#include <string>
 
 namespace fhu::game
 {
@@ -18,6 +19,22 @@ void InstallPairs();
 [[nodiscard]] bool PairsOn();
 // The menu's switch. Taken with the balance, once no help up is under way.
 void SetPairsWanted(bool wanted);
+
+// What the menu's Animations page says of it: looked for once, as the game
+// starts, the two last as they are now. With the state lock held.
+struct PairsFound
+{
+    bool injector = false;     // AnimationInjector.dll is loaded
+    std::string version;       // its own, "1.1.7"; empty if it did not say
+    bool tooOld = false;       // older than the first that reads our file
+    bool gameFits = false;     // not on VR
+    int files = 0;             // ours: the pairs and their clips
+    int filesMissing = 0;
+    std::string firstMissing;
+    bool played = false;       // at least one has, since the game was started
+    bool givenUp = false;      // refused every time so far: none asked for any more
+};
+[[nodiscard]] PairsFound WhatPairsFound();
 
 // Whether an animation may play for these two at all: it is there, the fallen
 // lies in the engine's own bleedout (a defeat mod's has animations of its

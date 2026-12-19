@@ -45,14 +45,16 @@ void TakeBalance()
 {
     const Settings &settings = CurrentSettings();
     g_style = StyleOf(settings);
+    SetPairsWanted(settings.animations);
     SetHelpKeys(settings.helpKey, settings.helpButton);
     g_oncePerFight = settings.oncePerFight;
     g_balancePending = false;
     log::info("balance: {:.1f} s by the fallen, raised to {:.0f}% health, costs {:.0f}% stamina, cover {:.0f}%, "
-              "lets go under {:.0f}% health, rests {:.1f} s, {}; the fallen player waits {:.0f} s",
+              "lets go under {:.0f}% health, rests {:.1f} s, {}; the fallen player waits {:.0f} s; animations {}",
               g_style.holdSeconds, g_style.raiseHealth * 100.0f, g_style.staminaCost * 100.0f, g_style.shield * 100.0f,
               g_style.bailHealth * 100.0f, g_style.restSeconds,
-              g_oncePerFight ? "once a fight" : "as often as they fall", settings.fallWaitSeconds);
+              g_oncePerFight ? "once a fight" : "as often as they fall", settings.fallWaitSeconds,
+              settings.animations ? "on" : "off");
 }
 
 
