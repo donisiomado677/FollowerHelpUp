@@ -95,6 +95,7 @@ struct Attempt
     // before it has played out.
     std::optional<PairRun> pair;
     bool raised = false;
+    float pairClock = -1.0f; // the animation's own clock at the last look
     // The player by a full ring: the fallen's heading, held so that their
     // sides stay where they are, and how long the player stood at one (only
     // where there is no key to press).
@@ -843,7 +844,20 @@ bool Step(Attempt &attempt, double now)
             PresentHelpUpProgress(attempt, now);
         }
         attempt.state.lastStepAt = now;
-        return false;
+        // Its frames come with the player's update, which a defeat mod may
+        // stop while it holds the player down: then it goes nowhere, and the
+        // fallen would lie there for good. Raised plainly instead.
+        const bool moves = attempt.pair->clock != attempt.pairClock;
+        attempt.pairClock = attempt.pair->clock;
+        if (moves)
+            return false;
+        log::info("pair: no frame of the player's since the last look -- {}",
+                  attempt.raised ? "let go" : "raised without the animation");
+        EndPair(attempt);
+        if (!attempt.raised)
+            RaiseNow(attempt, now);
+        attempt.over = true;
+        return true;
     }
 
     HelpUpSeen seen;
@@ -936,7 +950,10 @@ bool Step(Attempt &attempt, double now)
         // the key (TickHelpUpFrame).
         if (RingFull(attempt.state) && helper && target && !helper->IsPlayerRef() && !PairedBy(attempt.targetId) &&
             WaitsForPair(target, helper))
+        {
             attempt.pair = BeginPair(target, helper, g_style.reach);
+            attempt.pairClock = -1.0f;
+        }
         return false;
     }
     if (helper)
@@ -1600,7 +1617,10 @@ void AskThePlayer(Attempt &attempt, RE::Actor *player, RE::Actor *target, float 
         attempt.over = true;
     }
     else
+    {
         attempt.pair = BeginPair(target, player, g_style.reach);
+        attempt.pairClock = -1.0f;
+    }
 }
 
 } // namespace
