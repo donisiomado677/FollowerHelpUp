@@ -466,7 +466,6 @@ void InstallPairs()
 PairsFound WhatPairsFound()
 {
     PairsFound found = g_found;
-    found.played = g_refusals.played;
     found.givenUp = g_refusals.GivenUp();
     return found;
 }

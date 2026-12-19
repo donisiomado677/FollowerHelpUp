@@ -38,6 +38,12 @@ void Note(const std::string &text)
     Im::PopTextWrapPos();
 }
 
+// In place of every page while the ini has the mod off.
+void ModOff()
+{
+    Im::TextWrapped("%s", "Follower Help Up is off. Set Enabled = true in FollowerHelpUp.ini and load a save.");
+}
+
 // A list of keys by name; true when another is picked.
 bool KeyChoice(const char *label, std::span<const NamedKey> keys, int &code)
 {
@@ -69,10 +75,9 @@ void KeyChoices()
     const bool key = KeyChoice("Key", Keys(), changed.helpKey);
     const bool button = KeyChoice("Gamepad button", Buttons(), changed.helpButton);
     if (changed.helpKey == 0 && changed.helpButton == 0)
-        Note("With no key: once the ring is full, stand still in front of them or at their side for a second.");
+        Note("No key: stand still by them for a second when the ring is full.");
     else
-        Note("Pressed once the ring is full, in front of them or at their side: you help them up. The game does not "
-             "get that press. In first person there is no animation, they just stand up.");
+        Note("Press it when the ring is full. No animation in first person.");
     if (!key && !button)
         return;
     const bool wrote = SaveBalance(changed);
@@ -97,8 +102,7 @@ void __stdcall Render()
 
     if (!CurrentSettings().enabled)
     {
-        Im::TextWrapped("%s", "Follower Help Up is turned off (Enabled = false in SKSE\\Plugins\\FollowerHelpUp.ini). "
-                              "Set it to true and load a save.");
+        ModOff();
         return;
     }
 
@@ -112,7 +116,7 @@ void __stdcall Render()
             CurrentDistances().helpPlayer = helpPlayer;
             log::info("menu: followers help the player up: {}", helpPlayer ? "on" : "off");
         }
-        Note("When your defeat mod puts you down. See Compatibility for its settings.");
+        Note("When your defeat mod puts you down. What to set in it: see Compatibility.");
     }
     // Without any death-alternative mod: the mod's own, off unless chosen
     // (game/OwnFall.h).
@@ -122,18 +126,15 @@ void __stdcall Render()
         // loaded: said instead of a box that would show the save's choice.
         bool ownFall = CurrentDistances().ownFall;
         if (OwnFallLoadUnfinished())
-            Note("Fall instead of dying: off until a game is loaded (the last load did not finish).");
+            Note("Fall instead of dying: off until you load a game.");
         else if (Im::Checkbox("Fall instead of dying", &ownFall))
         {
             CurrentDistances().ownFall = ownFall;
             SetOwnFallSwitch(ownFall);
             log::info("menu: the player's own fall: {}", ownFall ? "on" : "off");
         }
-        Note(fmt::format("A killing blow puts you down instead. A follower can help you up, a healing spell can, and "
-                         "you stand up once your followers win the fight. With nobody helping you up for {:.0f} s in "
-                         "all, or every follower in the fight down too, you die; outside a fight (a fall, a trap) "
-                         "you die all the same. "
-                         "Switching this off while down ends the fall.",
+        Note(fmt::format("A killing blow in a fight puts you down. You get up when a follower helps or heals you, or "
+                         "the fight is won. No help for {:.0f} s: you die.",
                          CurrentSettings().fallWaitSeconds));
     }
     bool playerHelps = CurrentDistances().playerHelps;
@@ -142,7 +143,7 @@ void __stdcall Render()
         CurrentDistances().playerHelps = playerHelps;
         log::info("menu: the player helps followers up: {}", playerHelps ? "on" : "off");
     }
-    Note("Stand by a downed follower until the ring fills. Costs stamina, as it does for them.");
+    Note("Stand by them until the ring fills. Costs stamina.");
     bool glow = CurrentDistances().glow;
     if (Im::Checkbox("Followers glow", &glow))
     {
@@ -150,14 +151,13 @@ void __stdcall Render()
         SetGlowOn(glow);
         log::info("menu: followers glow: {}", glow ? "on" : "off");
     }
-    Note("Gold on helper and fallen while a help up holds. A moment of green on a follower too tired to help "
-         "someone up, of red on one too hurt to.");
+    Note("Gold: helping. Green: too tired to help. Red: too hurt to help.");
     Im::Separator();
 
     Im::TextUnformatted("Run distance");
-    Note("How far each follower will run to help someone up. Off: never.");
+    Note("How far each follower runs to help.");
     if (roster.empty())
-        Im::TextUnformatted("No followers nearby. Followers told to wait show up when they rejoin you.");
+        Im::TextUnformatted("No followers nearby.");
 
     for (std::size_t i = 0; i < roster.size(); ++i)
     {
@@ -194,7 +194,7 @@ void __stdcall Render()
     }
 
     Im::Separator();
-    Note(fmt::format("Followers you have not set use the default: {}.", RunDistanceLabel(iniDistance)));
+    Note(fmt::format("Default: {}.", RunDistanceLabel(iniDistance)));
 }
 
 // The help-up animation: on or off, the player's key for it, and whether what
@@ -204,7 +204,7 @@ void __stdcall RenderAnimations()
     const auto lock = LockState();
     if (!CurrentSettings().enabled)
     {
-        Im::TextWrapped("%s", "Follower Help Up is turned off (Enabled = false in SKSE\\Plugins\\FollowerHelpUp.ini).");
+        ModOff();
         return;
     }
     Settings changed = CurrentSettings();
@@ -215,8 +215,7 @@ void __stdcall RenderAnimations()
         log::info("menu: the help-up animations: {}{}", changed.animations ? "on" : "off",
                   wrote ? "" : " (NOT written to FollowerHelpUp_Balance.ini)");
     }
-    Note("Once the ring is full, the helper takes the fallen by the hand and pulls them up. Off: they stand up as the "
-         "ring fills, and you press nothing. A help up already under way is finished first.");
+    Note("Played when the ring is full. Off: they just stand up.");
     const PairsFound found = WhatPairsFound();
     if (changed.animations && found.injector && found.gameFits && !found.givenUp)
         KeyChoices();
@@ -225,27 +224,24 @@ void __stdcall RenderAnimations()
     if (!found.injector)
     {
         Im::TextUnformatted("Animation Injector: not found");
-        Note("The animations are played by the mod Animation Injector. Without it everyone is helped up without one.");
+        Note("Needed only for the animations.");
         return;
     }
     Im::TextUnformatted(
-        fmt::format("Animation Injector: {}", found.version.empty() ? "found" : found.version + " found").c_str());
+        fmt::format("Animation Injector: {}", found.version.empty() ? "found" : found.version).c_str());
     if (found.tooOld)
-        Note("This version is too old for the animations: they need 1.1.0 or later.");
+        Note("Too old: 1.1.0 or later is needed.");
     if (!found.gameFits)
-        Note("The animations are not for this version of the game.");
+        Note("No animations on this version of the game.");
     if (found.filesMissing == 0)
-        Im::TextUnformatted("Animation files: all there");
+        Im::TextUnformatted("Animation files: OK");
     else
     {
-        Im::TextUnformatted(fmt::format("Animation files: {} of {} not found", found.filesMissing, found.files).c_str());
-        Note(fmt::format("The first of them: {}. Install Follower Help Up again.", found.firstMissing));
+        Im::TextUnformatted(fmt::format("Animation files: {} of {} missing", found.filesMissing, found.files).c_str());
+        Note("Reinstall Follower Help Up.");
     }
     if (found.givenUp)
-        Note("Animation Injector is there but did not play the animation three times in a row. Everyone is helped up "
-             "without it until you start the game again. AnimationInjector.log says why.");
-    else if (found.played)
-        Im::TextUnformatted("Played since the game was started: yes");
+        Note("The animations failed and are off until you restart the game. See AnimationInjector.log.");
 }
 
 // The defeat mods found in this load order, and what to set in each. Only
@@ -263,16 +259,20 @@ void __stdcall RenderCompatibility()
         Im::Text("%s detected", mod.name);
         Note(mod.advice);
     }
-    if (found == 0)
+    if (found == 0 && AnyDeathModPresent())
     {
-        Im::TextWrapped("%s", "No supported defeat mod detected.");
-        Note("Followers help each other up, and you can help them. With a supported defeat mod installed, they "
-             "help you up too.");
+        Im::TextWrapped("%s", "Your defeat mod is not supported.");
+        Note("Followers help each other up, but not you.");
+    }
+    else if (found == 0)
+    {
+        Im::TextWrapped("%s", "No defeat mod installed.");
+        Note("Followers can help you up too: switch on \"Fall instead of dying\" in Settings.");
     }
     else if (found > 1)
     {
         Im::Separator();
-        Note("More than one defeat mod is installed. They are meant to be used one at a time.");
+        Note("Use only one defeat mod at a time.");
     }
     // Said only in the log until rc3 (review of rc1).
     if (const std::string trouble = RunOrderSourceTrouble(); !trouble.empty())
@@ -341,7 +341,7 @@ void __stdcall RenderBalance()
     const auto lock = LockState();
     if (!CurrentSettings().enabled)
     {
-        Im::TextWrapped("%s", "Follower Help Up is turned off (Enabled = false in SKSE\\Plugins\\FollowerHelpUp.ini).");
+        ModOff();
         return;
     }
     // Nothing being dragged: what the mod runs on, which a load may have changed.
@@ -349,38 +349,34 @@ void __stdcall RenderBalance()
         g_balanceEdit = CurrentSettings();
     Settings &b = g_balanceEdit;
 
-    Note("The numbers of a help up, for every save: they are kept in FollowerHelpUp_Balance.ini, which an update of the mod leaves alone. A help up already under "
-         "way finishes on the numbers it began with; the rest is taken at once.");
+    Note("The same for every save. Mod updates keep them.");
     Im::Separator();
 
     bool done = false;
-    done |= SecondsSlider("Time by the fallen", "How long the helper stays by them. A knock pauses it, it adds up.",
+    done |= SecondsSlider("Time by the fallen", "How long the helper has to stay by them.",
                           b.holdSeconds, 0.5, 10.0);
-    done |= PercentSlider("Health on standing", "What the one raised stands with, of their maximum.",
+    done |= PercentSlider("Health on standing", "Share of their maximum health.",
                           b.raiseHealthPercent, 5, 90);
-    done |= PercentSlider("Stamina cost", "What a raise costs the helper, of their maximum. A follower with less "
-                                          "does not go -- except to you: they pay what they have.",
+    done |= PercentSlider("Stamina cost", "Share of the helper's maximum. With less, they help only you.",
                           b.staminaCostPercent, 0, 100);
-    done |= PercentSlider("Cover while helping", "How much of the damage a helper takes by the fallen, or on the way to "
-                                                 "you when you are down, is given back.",
+    done |= PercentSlider("Cover while helping", "Share of the damage the helper gets back.",
                           b.coverPercent, 0, 100);
-    done |= PercentSlider("Too hurt to help under", "A follower under this health does not go, and lets go.",
+    done |= PercentSlider("Too hurt to help under", "Below this health a follower does not help.",
                           b.retreatHealthPercent, 0, 90);
-    done |= SecondsSlider("Rest after a failed attempt", "Before the same follower tries again. Not when it is you who is down.",
+    done |= SecondsSlider("Rest after a failed attempt", "Before the same follower tries again. None when you are down.",
                           b.restSeconds, 0.0, 30.0);
     if (Im::Checkbox("Once a fight", &b.oncePerFight))
     {
         g_balanceDirty = true;
         done = true;
     }
-    Note("Each of the party is helped up once a fight. Off: as often as they fall.");
+    Note("Each can be helped up once a fight. Off: every time they fall.");
     Im::Separator();
     // Only where the own fall can be had at all, as its switch on Settings.
     if (!AnyDefeatModLoaded() && !AnyDeathModPresent())
     {
         done |= SecondsSlider("Fallen: wait for a helper",
-                              "With \"Fall instead of dying\": how long you lie there with nobody by you before you "
-                              "die after all; the time a helper stands by you is not counted. Taken at once.",
+                              "\"Fall instead of dying\": how long before you die without help.",
                               b.fallWaitSeconds, 5.0, 60.0, /*whole*/ true);
         Im::Separator();
     }

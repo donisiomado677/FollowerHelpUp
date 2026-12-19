@@ -31,7 +31,6 @@ struct PairsFound
     int files = 0;             // ours: the pairs and their clips
     int filesMissing = 0;
     std::string firstMissing;
-    bool played = false;       // at least one has, since the game was started
     bool givenUp = false;      // refused every time so far: none asked for any more
 };
 [[nodiscard]] PairsFound WhatPairsFound();
