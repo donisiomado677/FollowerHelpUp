@@ -2,6 +2,7 @@
 
 #include "core/FacePoint.h"
 #include "core/HelpSide.h"
+#include "core/PairRefusals.h"
 #include "game/Acheron.h"
 #include "game/Log.h"
 #include "game/OwnFall.h"
@@ -24,6 +25,8 @@ namespace
 {
 
 bool g_there = false;
+bool g_wanted = true;
+PairRefusals g_refusals; // for the life of the process
 
 // One event and one pair in FollowerHelpUp.xml for each clip, by
 // core/HelpSide.h's sides in their order. All the clips of a side are made
@@ -50,8 +53,10 @@ constexpr float kLandsWithin = 0.3f;       // waited for at most, once put there
 constexpr float kPlayerFarGlide = 140.0f;
 constexpr float kSeekSeconds = 2.0f;       // no side in this long: none will play
 constexpr float kSeekEvery = 0.25f;
-constexpr float kRefusedAfter = 0.5f;      // no answer in this long: refused, and asked once more
-constexpr float kGivenUpAfter = 1.0f;      // the second time
+// No answer in this long: refused, and asked once more; and the last time. It
+// began 0.02 s after the event in 55 of 56 starts, 0.05 s in one (2026-12-19).
+constexpr float kRefusedAfter = 0.25f;
+constexpr float kGivenUpAfter = 0.5f;
 constexpr float kPlaysAtMost = 8.0f;       // the longest clip is 3.2 s
 constexpr float kMaxRise = 7.5f;           // ground higher at the mark than under the fallen: it refuses from 9.6
 constexpr float kMaxDrop = 50.0f;
@@ -383,9 +388,14 @@ void InstallPairs()
                                   : "no Animation Injector (or VR) -- raised without an animation, as before");
 }
 
-bool PairsThere()
+bool PairsOn()
 {
-    return g_there;
+    return g_there && g_wanted && !g_refusals.GivenUp();
+}
+
+void SetPairsWanted(bool wanted)
+{
+    g_wanted = wanted;
 }
 
 bool InFirstPerson()
@@ -405,7 +415,7 @@ const char *PlayerTakenUp(RE::Actor *player)
 
 bool PairMayPlay(RE::Actor *fallen, RE::Actor *helper, bool cameraToo)
 {
-    if (!g_there || !fallen || !helper || !Bleeding(fallen) || AcheronDefeated(fallen))
+    if (!PairsOn() || !fallen || !helper || !Bleeding(fallen) || AcheronDefeated(fallen))
         return false;
     if (fallen->IsPlayerRef() && !PlayerDownByOwnFall())
         return false;
@@ -537,16 +547,26 @@ PairStep StepPair(PairRun &run, float seconds, bool helperDown, bool helperKnock
             }
             log::info("pair: on, {:.2f} s after the event; {:.0f} apart", inStage,
                       Apart(FlatOf(fallen), FlatOf(helper)));
+            g_refusals.Played();
             ToStage(run, PairRun::Stage::Playing);
         }
-        else if (run.tries < 2 && inStage > kRefusedAfter)
+        // Asked once more only with the fallen still down. Raised for the
+        // first try, the player has their controls back and is not pulled
+        // into it a second time.
+        else if (!run.raised && inStage > kRefusedAfter)
         {
             log::info("pair: refused (AnimationInjector.log says why); asked once more");
             ToStage(run, PairRun::Stage::Seek);
             run.nextTry = 0.0f;
         }
-        else if (run.tries >= 2 && inStage > kGivenUpAfter)
-            return Ended(run, PairStep::NoPlay, "refused twice");
+        else if (run.raised && inStage > kGivenUpAfter)
+        {
+            if (g_refusals.Refused())
+                log::warn("pair: Animation Injector is there, but {} in a row were refused and none has played -- no "
+                          "animation until the game is started again; AnimationInjector.log says why",
+                          kRefusalsAllowed);
+            return Ended(run, PairStep::NoPlay, run.tries > 1 ? "refused twice" : "refused, and the player is up");
+        }
         break;
     default:
         break;

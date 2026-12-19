@@ -13,7 +13,11 @@ namespace fhu::game
 
 // Once, after the game's data is loaded: whether Animation Injector is there.
 void InstallPairs();
-[[nodiscard]] bool PairsThere();
+// Whether animations are asked for at all: it is there, the menu's switch is
+// on, and it has not refused every one so far (core/PairRefusals.h).
+[[nodiscard]] bool PairsOn();
+// The menu's switch. Taken with the balance, once no help up is under way.
+void SetPairsWanted(bool wanted);
 
 // Whether an animation may play for these two at all: it is there, the fallen
 // lies in the engine's own bleedout (a defeat mod's has animations of its

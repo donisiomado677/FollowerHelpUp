@@ -96,6 +96,7 @@ struct Attempt
     std::optional<PairRun> pair;
     bool raised = false;
     float pairClock = -1.0f; // the animation's own clock at the last look
+    int pairStalls = 0;      // looks in a row that found it where it was
     // The player by a full ring: the fallen's heading, held so that their
     // sides stay where they are, and how long the player stood at one (only
     // where there is no key to press).
@@ -865,11 +866,12 @@ bool Step(Attempt &attempt, double now)
         // Its frames come with the player's update, which a defeat mod may
         // stop while it holds the player down: then it goes nowhere, and the
         // fallen would lie there for good. Raised plainly instead.
-        const bool moves = attempt.pair->clock != attempt.pairClock;
+        // Two looks in a row: a pause may fall between one look and the next.
+        attempt.pairStalls = attempt.pair->clock != attempt.pairClock ? 0 : attempt.pairStalls + 1;
         attempt.pairClock = attempt.pair->clock;
-        if (moves)
+        if (attempt.pairStalls < 2)
             return false;
-        log::info("pair: no frame of the player's since the last look -- {}",
+        log::info("pair: no frame of the player's for two looks -- {}",
                   attempt.raised ? "let go" : "raised without the animation");
         EndPair(attempt);
         if (!attempt.raised)
@@ -940,7 +942,7 @@ bool Step(Attempt &attempt, double now)
                   seen.distance);
         end = HelpUpEnd::Raised;
     }
-    if (end == HelpUpEnd::Raised && helper && helper->IsPlayerRef() && PairsThere())
+    if (end == HelpUpEnd::Raised && helper && helper->IsPlayerRef() && PairsOn())
         if (const char *taken = PlayerTakenUp(helper))
             log::info("help: the player is {} -- raised without the animation", taken);
     attempt.ownHeld += (std::max)(0.0, attempt.state.held - heldBefore);
@@ -988,6 +990,7 @@ bool Step(Attempt &attempt, double now)
         {
             attempt.pair = BeginPair(target, helper, g_style.reach);
             attempt.pairClock = -1.0f;
+            attempt.pairStalls = 0;
         }
         return false;
     }
@@ -1661,6 +1664,7 @@ void AskThePlayer(Attempt &attempt, RE::Actor *player, RE::Actor *target, float 
     {
         attempt.pair = BeginPair(target, player, g_style.reach);
         attempt.pairClock = -1.0f;
+        attempt.pairStalls = 0;
     }
 }
 

@@ -85,6 +85,7 @@ if(FHU_TESTS)
             tests/test_helpup.cpp
             tests/test_keys.cpp
             tests/test_own_fall.cpp
+            tests/test_pair_refusals.cpp
             tests/test_playclock.cpp
             tests/test_rearm.cpp
             tests/test_savedata.cpp

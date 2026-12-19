@@ -140,7 +140,7 @@ void __stdcall Render()
         log::info("menu: the player helps followers up: {}", playerHelps ? "on" : "off");
     }
     Note("Stand by a downed follower until the ring fills. Costs stamina, as it does for them.");
-    if (PairsThere())
+    if (PairsOn())
         KeyChoices();
     bool glow = CurrentDistances().glow;
     if (Im::Checkbox("Followers glow", &glow))
