@@ -151,3 +151,45 @@ TEST_CASE("moved to another side, a helper goes round the fallen, not through th
         }
     }
 }
+
+TEST_CASE("a long clip three times in four out of a fight, a short one in a fight", "[helpside]")
+{
+    constexpr int kRolls = 10000;
+    struct Side
+    {
+        int count;
+        unsigned longs;
+    };
+    // Front: short, long. Right: long and two short. Left: long, short.
+    for (const Side side : {Side{2, 0b10u}, Side{3, 0b001u}, Side{2, 0b01u}})
+        for (const bool fight : {false, true})
+        {
+            int played[3] = {};
+            for (int i = 0; i < kRolls; ++i)
+            {
+                const int pick = PickClip(side.count, side.longs, fight, (i + 0.5f) / kRolls);
+                REQUIRE(pick >= 0);
+                REQUIRE(pick < side.count);
+                ++played[pick];
+            }
+            for (int i = 0; i < side.count; ++i)
+            {
+                const bool isLong = (side.longs & (1u << i)) != 0;
+                const float part = isLong != fight ? 0.75f : 0.25f;
+                const float sharing = isLong ? 1.0f : static_cast<float>(side.count - 1);
+                REQUIRE(static_cast<float>(played[i]) / kRolls == Approx(part / sharing).margin(0.001));
+            }
+        }
+}
+
+TEST_CASE("a side with one kind of clip plays those, fight or not", "[helpside]")
+{
+    for (const bool fight : {false, true})
+        for (const unsigned longs : {0b00u, 0b11u})
+        {
+            REQUIRE(PickClip(2, longs, fight, 0.0f) == 0);
+            REQUIRE(PickClip(2, longs, fight, 0.49f) == 0);
+            REQUIRE(PickClip(2, longs, fight, 0.51f) == 1);
+            REQUIRE(PickClip(2, longs, fight, 1.0f) == 1);
+        }
+}

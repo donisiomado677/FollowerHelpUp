@@ -48,11 +48,17 @@ constexpr const char *kClips[] = {"helpup_pull.hkx",          "helpup_heavy.hkx"
 
 // One event and one pair in FollowerHelpUp.xml for each clip, by
 // core/HelpSide.h's sides in their order. All the clips of a side are made
-// for the same place and heading: one is picked at random.
-const std::vector<const char *> kEvents[kHelpSideCount] = {
-    {"FHUP_HelpUpFront", "FHUP_HelpUpFrontHeavy"},
-    {"FHUP_HelpUpRight", "FHUP_HelpUpRightCombat", "FHUP_HelpUpRightCombat2"},
-    {"FHUP_HelpUpLeft", "FHUP_HelpUpLeftCombat"},
+// for the same place and heading: one is picked at random, a long one (3.2 s)
+// rather out of a fight, a short one (2.0 to 2.4 s) rather in one.
+struct SideClips
+{
+    std::vector<const char *> events;
+    unsigned longs; // the long ones' bits
+};
+const SideClips kEvents[kHelpSideCount] = {
+    {{"FHUP_HelpUpFront", "FHUP_HelpUpFrontHeavy"}, 0b10u},
+    {{"FHUP_HelpUpRight", "FHUP_HelpUpRightCombat", "FHUP_HelpUpRightCombat2"}, 0b001u},
+    {{"FHUP_HelpUpLeft", "FHUP_HelpUpLeftCombat"}, 0b01u},
 };
 // The fallen's graph carries this while the pair is for them: the XML lets it
 // start with nobody else.
@@ -370,12 +376,14 @@ void Ask(PairRun &run, RE::Actor *fallen, RE::Actor *helper, const std::function
         raise();
         run.raised = true;
     }
-    const auto &events = kEvents[run.side];
-    const char *event = events[std::uniform_int_distribution<std::size_t>{0, events.size() - 1}(random)];
+    const SideClips &clips = kEvents[run.side];
+    const bool fight = helper->IsInCombat() || fallen->IsInCombat();
+    const char *event = clips.events[PickClip(static_cast<int>(clips.events.size()), clips.longs, fight,
+                                              std::uniform_real_distribution<float>{0.0f, 1.0f}(random))];
     const bool answered = helper->NotifyAnimationGraph(event);
     const SideMiss miss = MissOf(FlatOf(fallen), fallen->GetAngleZ(), FlatOf(helper), kHelpSides[run.side]);
-    log::info("pair: try {}, {} sent to {}: the graph answered {}; off the mark {:+.0f} deg and {:+.0f} out; {} {}{}",
-              run.tries, event, NameAndId(helper), answered, miss.bearing, miss.distance, NameAndId(fallen),
+    log::info("pair: try {}, {} ({}) sent to {}: the graph answered {}; off the mark {:+.0f} deg and {:+.0f} out; {} {}{}",
+              run.tries, event, fight ? "a fight" : "no fight", NameAndId(helper), answered, miss.bearing, miss.distance, NameAndId(fallen),
               run.raised ? "raised first" : "still down", marked ? "" : "; NO such graph variable on the fallen");
     ToStage(run, PairRun::Stage::Sent);
 }

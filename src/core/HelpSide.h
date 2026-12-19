@@ -66,4 +66,10 @@ struct SideMiss
 [[nodiscard]] int ChooseHelpSide(Flat at, float heading, Flat helper, const float (&rises)[kHelpSideCount],
                                  unsigned tried, float maxRise, float maxDrop) noexcept;
 
+// Which of a side's `count` clips plays; a long one has its bit set in `longs`.
+// Out of a fight a long one three times in four, in a fight a short one (the
+// user, 2026-12-19); the clips of one kind share its part evenly. `roll` is
+// 0 up to 1. With one kind only, that one.
+[[nodiscard]] int PickClip(int count, unsigned longs, bool fight, float roll) noexcept;
+
 } // namespace fhu

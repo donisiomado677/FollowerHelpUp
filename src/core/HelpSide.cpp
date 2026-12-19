@@ -76,4 +76,24 @@ int ChooseHelpSide(Flat at, float heading, Flat helper, const float (&rises)[kHe
     return pick < 0 ? -1 : sides[pick];
 }
 
+int PickClip(int count, unsigned longs, bool fight, float roll) noexcept
+{
+    constexpr float kFitting = 0.75f;
+    int longOnes = 0;
+    for (int i = 0; i < count; ++i)
+        longOnes += (longs >> i) & 1u;
+    const int shortOnes = count - longOnes;
+    float longPart = fight ? 1.0f - kFitting : kFitting;
+    if (longOnes == 0 || shortOnes == 0)
+        longPart = longOnes == 0 ? 0.0f : 1.0f;
+    for (int i = 0; i < count; ++i)
+    {
+        const bool isLong = ((longs >> i) & 1u) != 0;
+        roll -= isLong ? longPart / static_cast<float>(longOnes) : (1.0f - longPart) / static_cast<float>(shortOnes);
+        if (roll < 0.0f)
+            return i;
+    }
+    return count - 1;
+}
+
 } // namespace fhu

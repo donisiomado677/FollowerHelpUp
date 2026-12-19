@@ -2,7 +2,8 @@
 <!-- Follower Help Up's help-up animations, for Animation Injector (optional: without it the mod raises people with
      no animation). Seven pairs for the three sides the helper can come from: front 2, right 3, left 2; the plugin
      puts the helper on a side, marks the fallen with the graph variable bFHUP_HelpTarget, and sends the helper the
-     event of one of that side's clips, picked at random. The helper starts the pair (bones without a prefix, actor 1),
+     event of one of that side's clips, picked at random (the long ones rather out
+     of a fight, the short ones rather in one). The helper starts the pair (bones without a prefix, actor 1),
      the fallen is the 2_ side (actor 2). The partner is the nearest upright actor, whichever way the helper looks
      (angle 360), and the check lets the pair go only if that is the one marked.
      air="both": a helper pushed about by somebody's body counts as in the air for a moment, standing on the ground
