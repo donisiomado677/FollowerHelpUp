@@ -54,8 +54,8 @@ bool Look(RE::InputEvent *event)
     return g_swallow.load();
 }
 
-// The framework asks before the game reads its input: true keeps the event
-// from it.
+// The framework asks before the game's own listeners hear of it, one event at
+// a time: true takes the event out (its InputEventHandler, read 2026-12-19).
 bool __stdcall Before(RE::InputEvent *event)
 {
     return Look(event);
@@ -86,14 +86,14 @@ void InstallHelpKey()
         input->AddEventSink(&g_sink);
     // Kept for the life of the process.
     static const auto *before = SKSEMenuFramework::AddInputEvent(Before);
-    log::info("key: {} or the gamepad's {} helps up once the ring is full{}", KeyName(g_key.load()),
-              ButtonName(g_button.load()), before ? "" : " (the framework's input could not be listened to)");
+    log::info("key: listened for{}", before ? ", and kept from the game while a full ring asks for it" : "");
 }
 
 void SetHelpKeys(int key, int button)
 {
-    g_key = key;
-    g_button = button;
+    const bool changed = g_key.exchange(key) != key;
+    if (g_button.exchange(button) != button || changed)
+        log::info("key: {} or the gamepad's {} helps up once the ring is full", KeyName(key), ButtonName(button));
 }
 
 std::string_view HelpKeyLabel()
