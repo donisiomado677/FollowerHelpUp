@@ -11,12 +11,23 @@ is drawn the same way, and ordered through the fight only when stuck (see *The p
 Followers also help the player up: when a death-alternative mod puts the player down, or, with
 none installed, through the mod's own fall, off unless you switch it on (see below).
 
-**Status:** 0.3.5, built and played on Skyrim SE 1.6.1170; what is new is under *Changes in
-0.3.5*. Licence: GPL-3.0.
+**Status:** 0.4.0, built and played on Skyrim SE 1.6.1170; what is new is under *Changes in
+0.4.0*. Licence: GPL-3.0.
 
 The mod does nothing while everyone is on their feet. It wakes when the game itself says
 one of your followers went into bleedout, works for as long as someone is down or being
 helped, and goes back to sleep.
+
+## Changes in 0.4.0
+
+- **Help-up animations**, with [Animation Injector](https://www.nexusmods.com/skyrimspecialedition/mods/197945)
+  installed: once the ring is full, the helper takes the fallen by the hand and pulls them up.
+  Followers with followers, followers with you, and you with a follower; seven animations for
+  three sides (front, right, left). See *Animations*. Without Animation Injector everything goes
+  as in 0.3.5.
+- **You help up by a key.** With the animations on, the full ring stays over the follower with a key
+  in it (X, or A on a gamepad): bright where you can do it from, dim where you cannot.
+- A new page in the menu, **Animations**: a switch, the key, and what was found.
 
 ## Changes in 0.3.5
 
@@ -110,6 +121,21 @@ green when too tired (not the stamina a raise costs) or still resting after an a
 up, red when too hurt. Once for each reason,
 never a light that stays on. The switch is *Followers glow* in the menu, on by default.
 
+**Animations.** Optional: they need [Animation Injector](https://www.nexusmods.com/skyrimspecialedition/mods/197945)
+(tested with 1.1.7), no Nemesis or Pandora run. When the ring is full, the helper is put by the
+fallen's side that suits best, at most a few steps away, and the two play the help up; neither can
+be hurt while it plays. Until then a follower fights on as before. Out of a fight mostly the long
+animations are picked, in a fight mostly the short ones (3 to 1).
+
+- Where none can be played (steep ground, walls, somebody in the way), the fallen simply
+  stands up when the ring is full, as without Animation Injector.
+- Third person only: in first person a raise you are part of has no animation.
+- Not for creatures, nor for someone a defeat mod holds down. You are pulled up with one from this
+  mod's own *Fall instead of dying*.
+- The page *Follower Help Up / Animations* has the switch and the key, and says whether Animation
+  Injector and the files were found. If it refuses three times and none has played, the mod goes on
+  without animations until the game is started again, and the page says so.
+
 The numbers that keep it from being a free revive:
 
 - each follower can be helped up **once per fight** (the fight is over when they have been
@@ -200,6 +226,14 @@ costs 30% of your stamina as it costs a follower, with the same cover against bl
 out of one. A blow that throws you back only pauses the ring; walk
 away and stay away 3 s and it lets go, so a follower can come instead.
 
+With the animations on, the full ring waits for you with a key in it: X, or A on a gamepad (both can
+be changed on the *Animations* page). Bright, it can be pressed; dim, it cannot be done from where
+you stand: too far from the follower's front or sides, steep ground, or somebody in the way. Walk
+round to another side. Not pressed for 10 s, or you walk away, and the follower stands up without
+the animation: a full ring is never lost. The same goes at once when you are on a mount or swimming. With None for both
+keys, stand still by them for a second instead. The key is kept from the game only while it is
+bright. Without SKSE Menu Framework there is no ring to show it in, so your help has no animation.
+
 Each has a switch in the menu (*Followers help you up*, *Fall instead of dying*, *You help
 followers up*), saved with the run distances; all on by default but the fall. *Followers help you up* is shown only when a supported defeat mod is
 installed. The page **Follower Help Up / Compatibility** names the defeat mod found in your load
@@ -251,6 +285,9 @@ no release ships. It is read over `FollowerHelpUp.ini` each time a save is loade
 | `RestSeconds` | 5 | 0 to 30 | pause after an attempt given up |
 | `OncePerFight` | true | true, false | each follower is helped up once a fight |
 | `FallWaitSeconds` | 20 | 5 to 60 | with *Fall instead of dying*: how long you lie with nobody by you |
+| `Animations` | true | true, false | play the help-up animations (the *Animations* page) |
+| `HelpKey` | X | a key's name, None | the key in the full ring |
+| `HelpButton` | A | a button's name, None | the same on a gamepad |
 
 A number outside its range is brought to the nearest end of it, and the log says so. The
 log's `balance:` line shows the numbers in use.
@@ -267,6 +304,8 @@ defaults once.)
   settings page and the ring over the fallen. Without it the mod still loads and followers
   help each other with the ini's distance, but there is no ring and no way to switch anything
   off in game.
+- Optional: [Animation Injector](https://www.nexusmods.com/skyrimspecialedition/mods/197945)
+  for the help-up animations.
 
 On Skyrim 1.5.97 and VR the plugin loads, but the parts that draw a follower through a
 fight and order them to you were read on 1.6.1170 only: there a follower helps only someone
@@ -351,6 +390,9 @@ GPL-3.0-or-later, so the plugin as a whole is under the GPL too. The notices of 
 library compiled into the DLL are in `THIRD-PARTY-NOTICES.txt`, and go into the archive
 beside it.
 
+- The help-up animations are the mod author's own. They are played by
+  [Animation Injector](https://www.nexusmods.com/skyrimspecialedition/mods/197945) (skypia0147), a mod
+  of its own; none of its code is in this one.
 - The help-up mechanic began as our own work in a fork of
   [Follower Tactics](https://github.com/Whocares66-Dev/SkyrimFollowerTactics), where the
   idea was tried first. This mod is written separately and contains none of Follower
