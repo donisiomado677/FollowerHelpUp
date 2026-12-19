@@ -11,8 +11,8 @@ is drawn the same way, and ordered through the fight only when stuck (see *The p
 Followers also help the player up: when a death-alternative mod puts the player down, or, with
 none installed, through the mod's own fall, off unless you switch it on (see below).
 
-**Status:** 0.4.0, built and played on Skyrim SE 1.6.1170; what is new is under *Changes in
-0.4.0*. Licence: GPL-3.0.
+**Status:** 0.4.0 release candidate, for Skyrim SE 1.6.1170, still being tested; the released
+version is 0.3.5. What is new is under *Changes in 0.4.0*. Licence: GPL-3.0.
 
 The mod does nothing while everyone is on their feet. It wakes when the game itself says
 one of your followers went into bleedout, works for as long as someone is down or being
@@ -391,7 +391,7 @@ library compiled into the DLL are in `THIRD-PARTY-NOTICES.txt`, and go into the 
 beside it.
 
 - The help-up animations are the mod author's own. They are played by
-  [Animation Injector](https://www.nexusmods.com/skyrimspecialedition/mods/197945) (skypia0147), a mod
+  [Animation Injector](https://www.nexusmods.com/skyrimspecialedition/mods/197945) ([skypia0147](https://github.com/skypia0147-dev/Animation-Injector) on GitHub), a mod
   of its own; none of its code is in this one.
 - The help-up mechanic began as our own work in a fork of
   [Follower Tactics](https://github.com/Whocares66-Dev/SkyrimFollowerTactics), where the
