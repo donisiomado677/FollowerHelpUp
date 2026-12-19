@@ -750,7 +750,10 @@ void Conclude(Attempt &attempt, RE::Actor *helper, RE::Actor *target, HelpUpEnd 
             fall->held = fall->heldNext = 0.0;
         for (Attempt &other : g_attempts)
             if (&other != &attempt && other.targetId == attempt.targetId)
+            {
                 other.state.held = 0.0;
+                EmptyRing(other.state);
+            }
         paid = RaiseUp(helper, target);
         if (paid.stood)
         {
@@ -880,7 +883,8 @@ bool Step(Attempt &attempt, double now)
     seen.targetPresent = target && !target->IsDead() && target->Is3DLoaded();
     seen.targetDown = BleedingOut(target);
     seen.distance = DistanceBetween(helper, target);
-    seen.fullWaits = WaitsForPair(target, helper) || PairedBy(attempt.targetId);
+    seen.pairedByAnother = PairedBy(attempt.targetId); // this one has no pair here: stepped above
+    seen.fullWaits = WaitsForPair(target, helper) || seen.pairedByAnother;
     attempt.lastDistance = seen.distance;
     if (!attempt.state.walking)
         attempt.farthest = std::max(attempt.farthest, seen.distance);
@@ -908,7 +912,16 @@ bool Step(Attempt &attempt, double now)
     seen.helperHealthShare = health.max > 0.0f ? health.current / health.max : 1.0f;
 
     const double heldBefore = attempt.state.held;
-    const HelpUpEnd end = AdvanceHelpUp(attempt.state, seen, now, g_style);
+    HelpUpEnd end = AdvanceHelpUp(attempt.state, seen, now, g_style);
+    // The ring was full and only the animation was waited for: raised plainly
+    // whatever became of the helper (the user, 2026-12-19).
+    if (FullRingRaises(attempt.state, seen, end))
+    {
+        log::info("help: the ring over {} was full as it came to \"{}\" ({}, {:.0f} away) -- raised all the same",
+                  NameOrId(target, attempt.targetId), ToString(end), NameOrId(helper, attempt.helperId),
+                  seen.distance);
+        end = HelpUpEnd::Raised;
+    }
     attempt.ownHeld += (std::max)(0.0, attempt.state.held - heldBefore);
     attempt.over = end != HelpUpEnd::None;
     // Arrived by the player under an order: the order ends here and they

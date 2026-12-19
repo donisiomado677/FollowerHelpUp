@@ -133,10 +133,19 @@ struct HelpUpState
     double awayFor{0.0};
     // When the time by them was first seen to be all there; -1 before that.
     double fullSince{-1.0};
+    // The full ring waited for a paired animation (HelpUpSeen::fullWaits).
+    bool waited{false};
 };
 
 // The time by the fallen is all there: their ring is full.
 [[nodiscard]] inline bool RingFull(const HelpUpState &state) noexcept { return state.fullSince >= 0.0; }
+
+// The time is spent or short again: the ring is not full, and waited for nothing.
+inline void EmptyRing(HelpUpState &state) noexcept
+{
+    state.fullSince = -1.0;
+    state.waited = false;
+}
 
 // An attempt begun `distance` from the fallen. With `run`, and from further
 // than the reach, a walk over comes first, bounded by `maxWalkSeconds`.
@@ -163,6 +172,9 @@ struct HelpUpSeen
     // The ring full, the raise waits for the paired animation
     // (kFullWaitSeconds). Without it the raise comes with the full ring.
     bool fullWaits{false};
+    // Another helper's animation with this fallen is under way: the raise is
+    // theirs.
+    bool pairedByAnother{false};
 };
 
 // The step from what is seen. Everything that makes the raise pointless or
@@ -171,6 +183,13 @@ struct HelpUpSeen
 // health, the fight ending or the time allowed does.
 [[nodiscard]] HelpUpEnd AdvanceHelpUp(HelpUpState &state, const HelpUpSeen &seen, double now,
                                       const HelpUpStyle &style) noexcept;
+
+// Whether an attempt that ends so raises the fallen all the same: their ring
+// was full and only the animation was waited for, so the raise is earned
+// whatever became of the helper -- walked off, pulled away, down, too hurt, or
+// out of time (the user, 2026-12-19). Not one who is gone or up already, not
+// as the fight ends (the engine stands them up), and never without the wait.
+[[nodiscard]] bool FullRingRaises(const HelpUpState &state, const HelpUpSeen &seen, HelpUpEnd end) noexcept;
 
 // How far the time by them has come, 0 to 1, for the look of it (a ring
 // over the fallen filling as the helper stays): the share of `holdSeconds`
