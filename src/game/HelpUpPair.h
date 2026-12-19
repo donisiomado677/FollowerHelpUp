@@ -47,8 +47,9 @@ struct PairsFound
 [[nodiscard]] const char *PlayerTakenUp(RE::Actor *player);
 
 // Whether the player stands within a metre of one of the fallen's sides, and
-// there is one the animation can be played from. By a side and none will do:
-// `why` says what was wrong with each.
+// there is one the animation can be played from; none with somebody else in the
+// way at the side nearest to them. By a side and none will do: `why` says what
+// was wrong with each.
 [[nodiscard]] bool PlayerBySide(RE::Actor *fallen, RE::Actor *player, std::string &why);
 
 // Keeps someone from turning: the sides are round their face. Not the player.

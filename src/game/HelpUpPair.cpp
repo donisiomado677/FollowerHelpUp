@@ -264,6 +264,9 @@ void ToStage(PairRun &run, PairRun::Stage stage)
 // on the way or between it and the fallen, nobody nearer to it than the
 // fallen. The nearest that will do, and -1 for none. The player is put on one
 // within a metre; only if none of those will do, on another one further off.
+// With somebody in the way at the side they stand by, the player is put
+// nowhere: the key is dim and they go round by themselves (the user,
+// 2026-12-19).
 struct SideLook
 {
     int side = -1;
@@ -283,6 +286,9 @@ SideLook LookForSide(RE::Actor *fallen, RE::Actor *helper, float reach)
     RisesAtMarks(fallen, look.rises);
     unsigned out = 0;
     unsigned beyond = 0; // the player's metre
+    const float apart = player ? kPlayerApart : 0.0f;
+    float nearest = kPlayerFarGlide;
+    bool othersThere = false; // at the side nearest to the player
     for (int i = 0; i < kHelpSideCount; ++i)
     {
         const Flat mark = SideMark(at, fallen->GetAngleZ(), kHelpSides[i]);
@@ -305,8 +311,18 @@ SideLook LookForSide(RE::Actor *fallen, RE::Actor *helper, float reach)
             no = "a wall on the way";
         else if (CastRay(fallen, fallenAt + up, place + up).hit)
             no = "a wall by the fallen";
-        else if (RE::Actor *partner = PartnerAt(helper, place); partner != fallen)
-            no = partner ? fmt::format("{} is nearer", NameAndId(partner)) : std::string{"nobody to see there"};
+        // Asked from where they will stand, not from the mark: 13 further
+        // out for the player, which let two third persons by (2026-12-19).
+        const Flat stand = SideStand(at, fallen->GetAngleZ(), kHelpSides[i], apart);
+        RE::Actor *partner = PartnerAt(helper, {stand.x, stand.y, place.z});
+        const bool taken = partner && partner != fallen;
+        if (no.empty() && partner != fallen)
+            no = taken ? fmt::format("{} is nearer", NameAndId(partner)) : std::string{"nobody to see there"};
+        if (player && off < nearest)
+        {
+            nearest = off;
+            othersThere = taken;
+        }
         if (!no.empty())
             out |= 1u << i;
         if (over)
@@ -315,6 +331,8 @@ SideLook LookForSide(RE::Actor *fallen, RE::Actor *helper, float reach)
                                    kHelpSides[i].name, off, look.rises[i],
                                    !no.empty() ? no : over ? std::string{"fits, over a metre"} : std::string{"fits"});
     }
+    if (othersThere)
+        return look;
     constexpr unsigned kAll = (1u << kHelpSideCount) - 1;
     for (const unsigned left : {out | beyond, out})
         if (look.side < 0 && left != kAll)
@@ -620,7 +638,9 @@ PairStep StepPair(PairRun &run, float seconds, bool helperDown, bool helperKnock
         // into it a second time.
         else if (!run.raised && inStage > kRefusedAfter)
         {
-            log::info("pair: refused (AnimationInjector.log says why); asked once more");
+            RE::Actor *partner = PartnerAt(helper, helper->GetPosition());
+            log::info("pair: refused (AnimationInjector.log says why); the nearest to {} is {}; asked once more",
+                      NameAndId(helper), partner ? NameAndId(partner) : "nobody");
             ToStage(run, PairRun::Stage::Seek);
             run.nextTry = 0.0f;
         }
