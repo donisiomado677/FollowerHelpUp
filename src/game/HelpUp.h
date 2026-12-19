@@ -12,6 +12,7 @@
 // While they hold there, half of the health they lose is given back to them. A ring over the fallen fills for that moment
 // (game/HelpUpRing.h). The player is neither raised nor a helper.
 
+#include <cstdint>
 #include <vector>
 
 namespace RE
@@ -34,6 +35,13 @@ namespace fhu::game
 // are released first. (Not before a save: an attempt carries on through
 // one, plugin.cpp.)
 void EndAllHelpUps(const char *why);
+
+// Let every attempt for one target go at once, as EndAllHelpUps does for all:
+// attempts and their pairs, rings. For the player also: every run order is a
+// run to them, so the helpers on their way are let go and sent back to the
+// fight, and a heal waiting to be taken is forgotten. The state lock is the
+// caller's, as for EndAllHelpUps; none is taken here.
+void EndHelpUpsFor(std::uint32_t targetId, const char *why);
 
 // Each frame, from the player's update: while the player is down, who is in
 // their fight is noted from the frame they fall, not from the next look.

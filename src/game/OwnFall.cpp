@@ -2,6 +2,7 @@
 
 #include "core/Distances.h"
 #include "core/OwnFall.h"
+#include "game/HelpUp.h"
 #include "game/Log.h"
 #include "game/PlayerDown.h"
 #include "game/PlayerHeal.h"
@@ -438,15 +439,19 @@ void LetDie(RE::PlayerCharacter *player, const char *why)
 
 // The fall is lost and Revenge and Respawn is paired: hand it the defeat
 // (State 2, Taken 0; it answers Taken 1) instead of killing the player. Its
-// respawn follows, so the hold stays on the player for it: its no-recovery
-// lock is left to Revenge and Respawn (which clears it when it restores the
-// vitals), the saving lock stays but is remembered here and taken off when
-// the fall is over (NoteUpAgain), and the essential flag is not taken off --
-// Revenge and Respawn keeps the player essential (the kill fallback clears it
-// if no answer comes).
+// respawn follows, so the hold goes over with the defeat: the no-recovery flag
+// is left on the player for Revenge and Respawn (set here if nothing holds it
+// any more -- its own pin is released on the claim), to clear when it restores
+// the vitals; the saving lock stays on the player but is remembered here and
+// taken off when the fall is over (NoteUpAgain); the essential flag is not
+// taken off -- Revenge and Respawn keeps the player essential (the kill
+// fallback clears it if no answer comes). Whatever of FHU's is still treating
+// the player as its own -- attempts with their pairs, the ring, a run order to
+// them, a heal waiting to be taken -- is let go at once (EndHelpUpsFor).
 void HandOffToRevengeRespawn(const char *why, double downFor)
 {
     log::info("own fall: {} -- handing the defeat to Revenge and Respawn (down {:.1f} s)", why, downFor);
+    auto *player = Player();
     g_dying = true;
     g_handedOff = true;
     g_handedRecovery = g_holding.exchange(false);
@@ -455,6 +460,20 @@ void HandOffToRevengeRespawn(const char *why, double downFor)
     g_healed = false;
     g_standsAt = 1.0e9f;
     g_keepTo = -1.0f;
+    if (player && !BoolFlags(player).all(RE::Actor::BOOL_FLAGS::kNoBleedoutRecovery))
+    {
+        // Nothing holds them down just now (Revenge and Respawn's own pin went
+        // with the claim): set for the handoff, and let the kill fallback's
+        // LetDie take it off again as one of ours.
+        BoolFlags(player).set(RE::Actor::BOOL_FLAGS::kNoBleedoutRecovery);
+        g_handedRecovery = true;
+    }
+    // FHU is done with the player: whatever of ours is still on them is let
+    // go at once -- an attempt and its pair, the ring, a helper on the way
+    // under the run order, a heal waiting to be taken -- so nothing of FHU's
+    // stands them up while Revenge and Respawn has the defeat.
+    if (player)
+        EndHelpUpsFor(player->GetFormID(), "handed to Revenge and Respawn");
     if (g_rr.HandOff(SteadySeconds()) == RrStep::HandOff)
     {
         if (g_rrState)
@@ -573,6 +592,15 @@ void KeepOwnFallFlag()
             LetDie(player, "Revenge and Respawn did not take the defeat");
         }
     }
+    // A save that came all the same during the handoff took FHU's saving lock off
+    // the player for the save (OwnFallBeforeSave): put it back while the handoff
+    // is still under way, so the rest of it stays save-free too.
+    if (g_dying.load() && g_handedOff.load() && g_handedSaving.load())
+    {
+        auto &chargen = CharGenFlags(player);
+        if (!chargen.all(RE::PlayerCharacter::ByCharGenFlag::kDisableSaving))
+            chargen.set(RE::PlayerCharacter::ByCharGenFlag::kDisableSaving);
+    }
     // Unticked while lying there by it: the fall ends the way a lost one does.
     if (g_giveUp.exchange(false))
     {
@@ -582,7 +610,14 @@ void KeepOwnFallFlag()
         if (down && !foreign && !g_dying.load())
         {
             if (g_rr.Paired())
+            {
+                // The handoff lets go of help-ups (EndHelpUpsFor), which reads lists
+                // the menu thread guards with the state lock (ApplyBalance): this
+                // pulse runs without it (PlayerPulse); the look that hands off has
+                // it already.
+                const auto lock = LockState();
                 HandOffToRevengeRespawn("the own fall was switched off while down", 0.0);
+            }
             else if (owned)
                 LetDie(player, "the own fall was switched off while down");
         }
@@ -731,8 +766,9 @@ void OwnFallBeforeSave()
     // nothing of the hold may go into it.
     LetGo(Player(), "a save");
     // Should a save come all the same during a handoff, FHU's own saving lock
-    // never goes into it.
-    if (auto *player = Player(); player && g_handedSaving.exchange(false))
+    // never goes into it: taken off the player for the save, and put back on the
+    // next frame (KeepOwnFallFlag) while the handoff is still under way.
+    if (auto *player = Player(); player && g_handedSaving.load())
         CharGenFlags(player).reset(RE::PlayerCharacter::ByCharGenFlag::kDisableSaving);
     if (g_owned.load())
     {

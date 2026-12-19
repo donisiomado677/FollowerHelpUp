@@ -152,8 +152,9 @@ class RrHandshake
     // However long Revenge and Respawn has to take the defeat. Its player
     // script sees State 2 on its next look (0.5 s) and answers Taken 1; the
     // wait is generous because the VM can hold its stack for seconds (3-8 s
-    // seen on this setup) -- an answered fall pays none of it.
-    inline static constexpr double kTakenWaitSeconds = 15.0;
+    // seen on this setup, and it can be held twice over between the look and
+    // the answer) -- an answered fall pays none of it.
+    inline static constexpr double kTakenWaitSeconds = 45.0;
 
     // Revenge and Respawn is paired (the handshake globals were found at data load).
     void Paired(bool paired) noexcept
