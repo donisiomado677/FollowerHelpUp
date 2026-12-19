@@ -8,6 +8,8 @@
 #include "game/Acheron.h"
 #include "game/CombatArea.h"
 #include "game/Glow.h"
+#include "game/HelpKey.h"
+#include "game/HelpUpPair.h"
 #include "game/HelpUpRing.h"
 #include "game/Log.h"
 #include "game/OwnFall.h"
@@ -22,6 +24,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <limits>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -42,6 +45,7 @@ void TakeBalance()
 {
     const Settings &settings = CurrentSettings();
     g_style = StyleOf(settings);
+    SetHelpKeys(settings.helpKey, settings.helpButton);
     g_oncePerFight = settings.oncePerFight;
     g_balancePending = false;
     log::info("balance: {:.1f} s by the fallen, raised to {:.0f}% health, costs {:.0f}% stamina, cover {:.0f}%, "
@@ -83,6 +87,20 @@ struct Attempt
     // The fallen follower is kept from standing up by themself while this
     // helper is by them (KeepDown): the flag is ours, set by this attempt.
     bool keepsDown = false;
+    bool flagLost = false; // taken off by something else once, for the log
+    // The ring full, the animation of the raise (game/HelpUpPair.h), from the
+    // search for a side to the end of the clip: stepped each frame, and the
+    // rule's own steps wait meanwhile. `raised`: the fallen was raised in it,
+    // and the attempt stays only so that the helper is not sent elsewhere
+    // before it has played out.
+    std::optional<PairRun> pair;
+    bool raised = false;
+    // The player by a full ring: the fallen's heading, held so that their
+    // sides stay where they are, and how long the player stood at one (only
+    // where there is no key to press).
+    std::optional<float> heading;
+    float stoodFor = 0.0f;
+    RE::NiPoint3 stoodAt;
     // Ended in this tick's step; taken off the list once all have stepped.
     bool over = false;
 };
@@ -199,6 +217,10 @@ DownSince *FallOf(std::uint32_t id)
     const auto found = std::ranges::find(g_downSince, id, &DownSince::id);
     return found == g_downSince.end() ? nullptr : &*found;
 }
+
+// The time of the last look, and the frames' since: what a raise between two
+// looks is dated with.
+double g_now = 0.0;
 
 // Who has glowed for whom (core/Glow.h): once a reason, no flicker.
 GlowMemory g_glows;
@@ -362,7 +384,7 @@ void PresentHelpUpProgress(const Attempt &attempt, double now)
     float progress = HelpUpProgress(attempt.state, now, g_style);
     float rate = HelpUpFillRate(attempt.state, g_style);
     for (const Attempt &other : g_attempts)
-        if (&other != &attempt && other.targetId == attempt.targetId && !other.over)
+        if (&other != &attempt && other.targetId == attempt.targetId && !other.over && !other.raised)
         {
             progress = (std::max)(progress, HelpUpProgress(other.state, now, g_style));
             rate = (std::max)(rate, HelpUpFillRate(other.state, g_style));
@@ -375,6 +397,7 @@ void PresentHelpUpProgress(const Attempt &attempt, double now)
 // only if nobody else is helping them. `attempt` is over by now.
 void PresentHelpUpEnd(const Attempt &attempt, bool stood)
 {
+    KeyInHelpUpRing(attempt.targetId, RingKey::None);
     if (stood)
     {
         FinishHelpUpRing(attempt.targetId);
@@ -534,6 +557,13 @@ void Report(const Attempt &attempt, RE::Actor *helper, RE::Actor *target, HelpUp
               state);
 }
 
+void EndPair(Attempt &attempt)
+{
+    if (attempt.pair)
+        DropPair(*attempt.pair);
+    attempt.pair.reset();
+}
+
 // Another helper raised the one this attempt was for: over, with nothing
 // owed and no rest.
 void EndAlongside(Attempt &attempt, double now)
@@ -541,6 +571,7 @@ void EndAlongside(Attempt &attempt, double now)
     const auto helper = attempt.helper.get();
     const auto target = attempt.target.get();
     attempt.over = true;
+    EndPair(attempt);
     KeepDown(attempt, target.get(), false);
     KeepHoldGlow(attempt.helperGlow, helper.get(), false, now);
     KeepHoldGlow(attempt.targetGlow, target.get(), false, now);
@@ -703,6 +734,96 @@ void SweepRunOrders(RE::PlayerCharacter *player, double now)
     KeepOrderedOutOfCombat();
 }
 
+// What an attempt's end comes to: the raise itself where it was one, the
+// rest and the count against a helper who failed, the ring, the log.
+void Conclude(Attempt &attempt, RE::Actor *helper, RE::Actor *target, HelpUpEnd end, double now, bool failed)
+{
+    Paid paid;
+    DownSince *fall = FallOf(attempt.targetId);
+    if (end == HelpUpEnd::Raised && target)
+    {
+        // The time by them is spent, stood or not: another by them now does
+        // not raise them again on its strength.
+        if (fall)
+            fall->held = fall->heldNext = 0.0;
+        for (Attempt &other : g_attempts)
+            if (&other != &attempt && other.targetId == attempt.targetId)
+                other.state.held = 0.0;
+        paid = RaiseUp(helper, target);
+        if (paid.stood)
+        {
+            // The ring closes first: the others' ends below leave a closing
+            // ring alone.
+            FinishHelpUpRing(attempt.targetId);
+            // Raised: anyone else on their way to them, or by them, is done
+            // too. A defeat mod keeps the player "down" a moment longer, and
+            // the second helper must not raise them once more.
+            for (Attempt &other : g_attempts)
+                if (&other != &attempt && other.targetId == attempt.targetId && !other.over)
+                    EndAlongside(other, now);
+            if (g_oncePerFight)
+                g_raised.push_back({attempt.targetId, -1.0});
+            NoteStoodUp(attempt.targetId, now);
+            if (helper)
+                RE::SendHUDMessage::ShowHUDMessage(
+                    fmt::format("{} helps {} up", NameOf(helper), NameOf(target)).c_str());
+        }
+        else
+        {
+            // Still down: not their one raise of this fight, and the helper
+            // fights on a while before trying again, as after any attempt
+            // that came to nothing.
+            failed = true;
+            EmptyHelpUpRing(attempt.targetId);
+        }
+    }
+    if (failed && g_style.restSeconds > 0.0)
+        RestUntil(attempt.helperId, now + g_style.restSeconds);
+    // Another goes first next time, whatever the rest is (core/Choose.h).
+    if (failed && fall)
+    {
+        fall->lastFailed = attempt.helperId;
+        fall->failures.push_back(attempt.helperId);
+    }
+    PresentHelpUpEnd(attempt, (end == HelpUpEnd::Raised && paid.stood) ||
+                                  (end == HelpUpEnd::AlreadyUp && !attempt.state.walking));
+    Report(attempt, helper, target, end, now, paid);
+}
+
+// The raise with everything that was held for it let go first: for a raise
+// that does not come out of a step (the animation, the player's key).
+void RaiseNow(Attempt &attempt, double now)
+{
+    const auto helper = attempt.helper.get();
+    const auto target = attempt.target.get();
+    KeepDown(attempt, target.get(), false);
+    KeepHoldGlow(attempt.helperGlow, helper.get(), false, now);
+    KeepHoldGlow(attempt.targetGlow, target.get(), false, now);
+    if (helper)
+        ReleaseDraw(helper.get());
+    Conclude(attempt, helper.get(), target.get(), HelpUpEnd::Raised, now, false);
+}
+
+// Whether somebody is already being helped up with the animation: one pair
+// for a fallen at a time.
+bool PairedBy(std::uint32_t targetId)
+{
+    return std::ranges::any_of(
+        g_attempts, [targetId](const Attempt &a) { return a.targetId == targetId && a.pair && !a.over; });
+}
+
+// Whether the full ring waits for the animation. The player helping is asked
+// for the key in first person too, where the raise then has no animation;
+// with no key to show, first person waits for nothing.
+bool KeyShown()
+{
+    return HelpUpRingsDrawn() && !HelpKeyLabel().empty();
+}
+bool WaitsForPair(RE::Actor *fallen, RE::Actor *helper)
+{
+    return PairMayPlay(fallen, helper, /*cameraToo*/ !(helper && helper->IsPlayerRef() && KeyShown()));
+}
+
 // One step of one attempt: true when it is over. Every way out of it lets
 // the helper's area go.
 bool Step(Attempt &attempt, double now)
@@ -711,6 +832,19 @@ bool Step(Attempt &attempt, double now)
     const auto targetPtr = attempt.target.get();
     RE::Actor *helper = helperPtr.get();
     RE::Actor *target = targetPtr.get();
+
+    // The animation has them: stepped each frame (TickHelpUpFrame). Kept
+    // down until it raises them, a save's letting go included.
+    if (attempt.pair)
+    {
+        if (!attempt.raised)
+        {
+            KeepDown(attempt, target, BleedingOut(target));
+            PresentHelpUpProgress(attempt, now);
+        }
+        attempt.state.lastStepAt = now;
+        return false;
+    }
 
     HelpUpSeen seen;
     // Dismissed on the way counts as gone: they are nobody's helper now.
@@ -731,6 +865,7 @@ bool Step(Attempt &attempt, double now)
     seen.targetPresent = target && !target->IsDead() && target->Is3DLoaded();
     seen.targetDown = BleedingOut(target);
     seen.distance = DistanceBetween(helper, target);
+    seen.fullWaits = WaitsForPair(target, helper) || PairedBy(attempt.targetId);
     attempt.lastDistance = seen.distance;
     if (!attempt.state.walking)
         attempt.farthest = std::max(attempt.farthest, seen.distance);
@@ -797,6 +932,11 @@ bool Step(Attempt &attempt, double now)
         if (attempt.state.walking && helper && target && target->IsPlayerRef() && UnderRunOrder(helper))
             OrderRunToPlayer(helper);
         PresentHelpUpProgress(attempt, now);
+        // The ring full: a follower plays it at once. The player is asked for
+        // the key (TickHelpUpFrame).
+        if (RingFull(attempt.state) && helper && target && !helper->IsPlayerRef() && !PairedBy(attempt.targetId) &&
+            WaitsForPair(target, helper))
+            attempt.pair = BeginPair(target, helper, g_style.reach);
         return false;
     }
     if (helper)
@@ -844,56 +984,7 @@ bool Step(Attempt &attempt, double now)
     if (const Glow glow = GlowFor(end); glow != Glow::None && helper && !helper->IsPlayerRef() &&
                                         g_glows.ShouldGlow(attempt.targetId, attempt.helperId, glow, now))
         FlashGlow(helper, glow, ToString(end));
-    Paid paid;
-    bool failed = RestsAfter(end) && !onUnderArea;
-    if (end == HelpUpEnd::Raised && target)
-    {
-        // The time by them is spent, stood or not: another by them now does
-        // not raise them again on its strength.
-        if (fall)
-            fall->held = fall->heldNext = 0.0;
-        for (Attempt &other : g_attempts)
-            if (&other != &attempt && other.targetId == attempt.targetId)
-                other.state.held = 0.0;
-        paid = RaiseUp(helper, target);
-        if (paid.stood)
-        {
-            // The ring closes first: the others' ends below leave a closing
-            // ring alone.
-            FinishHelpUpRing(attempt.targetId);
-            // Raised: anyone else on their way to them, or by them, is done
-            // too. A defeat mod keeps the player "down" a moment longer, and
-            // the second helper must not raise them once more.
-            for (Attempt &other : g_attempts)
-                if (&other != &attempt && other.targetId == attempt.targetId && !other.over)
-                    EndAlongside(other, now);
-            if (g_oncePerFight)
-                g_raised.push_back({attempt.targetId, -1.0});
-            NoteStoodUp(attempt.targetId, now);
-            if (helper)
-                RE::SendHUDMessage::ShowHUDMessage(
-                    fmt::format("{} helps {} up", NameOf(helper), NameOf(target)).c_str());
-        }
-        else
-        {
-            // Still down: not their one raise of this fight, and the helper
-            // fights on a while before trying again, as after any attempt
-            // that came to nothing.
-            failed = true;
-            EmptyHelpUpRing(attempt.targetId);
-        }
-    }
-    if (failed && g_style.restSeconds > 0.0)
-        RestUntil(attempt.helperId, now + g_style.restSeconds);
-    // Another goes first next time, whatever the rest is (core/Choose.h).
-    if (failed && fall)
-    {
-        fall->lastFailed = attempt.helperId;
-        fall->failures.push_back(attempt.helperId);
-    }
-    PresentHelpUpEnd(attempt, (end == HelpUpEnd::Raised && paid.stood) ||
-                                  (end == HelpUpEnd::AlreadyUp && !attempt.state.walking));
-    Report(attempt, helper, target, end, now, paid);
+    Conclude(attempt, helper, target, end, now, RestsAfter(end) && !onUnderArea);
     return true;
 }
 
@@ -977,7 +1068,7 @@ void CallOffForThePlayer(double now, const std::vector<RE::Actor *> &down, const
     std::vector<BusyHelperSeen> busy;
     for (const Attempt &attempt : g_attempts)
     {
-        if (attempt.over || attempt.targetId == at->id)
+        if (attempt.over || attempt.pair || attempt.targetId == at->id)
             continue;
         const auto seen = std::ranges::find(helpers, attempt.helperId, &HelperSeen::id);
         if (seen == helpers.end())
@@ -1284,6 +1375,7 @@ int FallFoesLeft()
 
 bool TickHelpUps(double now, const std::vector<RE::Actor *> &followers)
 {
+    g_now = now;
     if (g_balancePending && g_attempts.empty())
     {
         TakeBalance();
@@ -1424,6 +1516,9 @@ void EndAllHelpUps(const char *why)
         if (helper)
             ReleaseDraw(helper.get());
         attempt.over = true;
+        EndPair(attempt);
+        if (attempt.raised)
+            continue; // told already
         KeepDown(attempt, target.get(), false);
         PresentHelpUpEnd(attempt, false);
         Report(attempt, helper.get(), target.get(), HelpUpEnd::Abandoned, now, Paid{});
@@ -1444,6 +1539,7 @@ void ApplyBalance()
         log::info("balance: once a fight is off -- {} raised this fight may be helped up again", g_raised.size());
         g_raised.clear();
     }
+    SetHelpKeys(CurrentSettings().helpKey, CurrentSettings().helpButton);
     if (g_attempts.empty())
         TakeBalance();
     else if (!g_balancePending)
@@ -1451,6 +1547,127 @@ void ApplyBalance()
         g_balancePending = true;
         log::info("balance: changed in the menu -- taken once the help up under way ends");
     }
+}
+
+namespace
+{
+
+// The player at a full ring: the key in it, bright where pressing it will do,
+// and what the press does. Without a key to show (no SKSE Menu Framework, or
+// none set), standing at a side for a second does it.
+constexpr float kStandFor = 1.0f;
+constexpr float kStandingBelow = 30.0f; // units a second
+void AskThePlayer(Attempt &attempt, RE::Actor *player, RE::Actor *target, float seconds, bool &wantsKey)
+{
+    if (!attempt.heading)
+        attempt.heading = target->GetAngleZ();
+    HoldHeading(target, *attempt.heading);
+    const bool firstPerson = InFirstPerson();
+    const bool here = attempt.state.clear && !Knocked(player) && PlayerInControl() &&
+                      DistanceBetween(player, target) <= g_style.reach &&
+                      (firstPerson || PlayerBySide(target, player));
+    bool go = false;
+    if (KeyShown())
+    {
+        // One press is for one fallen: the first by whom the player stands.
+        const bool asks = here && !wantsKey;
+        KeyInHelpUpRing(attempt.targetId, asks ? RingKey::Bright : RingKey::Dim, HelpKeyLabel());
+        if (asks)
+        {
+            wantsKey = true;
+            WantHelpKey(true);
+            go = TakeHelpKeyPress();
+        }
+    }
+    else
+    {
+        const RE::NiPoint3 at = player->GetPosition();
+        const bool still = seconds > 0.0f && at.GetDistance(attempt.stoodAt) <= kStandingBelow * seconds;
+        attempt.stoodAt = at;
+        attempt.stoodFor = here && still ? attempt.stoodFor + seconds : 0.0f;
+        go = attempt.stoodFor >= kStandFor;
+    }
+    if (!go)
+        return;
+    attempt.stoodFor = 0.0f;
+    KeyInHelpUpRing(attempt.targetId, RingKey::None);
+    log::info("help: the player helps {} up from {:.0f} away, {:.1f} s after the ring was full{}", NameAndId(target),
+              DistanceBetween(player, target), g_now - attempt.state.fullSince,
+              firstPerson ? " -- in first person, no animation" : "");
+    if (firstPerson)
+    {
+        RaiseNow(attempt, g_now);
+        attempt.over = true;
+    }
+    else
+        attempt.pair = BeginPair(target, player, g_style.reach);
+}
+
+} // namespace
+
+void TickHelpUpFrame(float seconds)
+{
+    // The list is this thread's alone: read without the lock.
+    static bool wanted = false;
+    if (g_attempts.empty())
+    {
+        if (wanted)
+            WantHelpKey(false);
+        wanted = false;
+        return;
+    }
+    const auto lock = LockState();
+    g_now += seconds;
+    bool wantsKey = false;
+    for (Attempt &attempt : g_attempts) // nothing below adds to the list or takes from it
+    {
+        if (attempt.over)
+            continue;
+        const auto helper = attempt.helper.get();
+        const auto target = attempt.target.get();
+        // Something of the game's took the flag off (seen in play with the
+        // probe): put back the same frame, or they would stand up by themself.
+        if (attempt.keepsDown && target)
+            if (auto &flags = target->GetActorRuntimeData().boolFlags;
+                !flags.all(RE::Actor::BOOL_FLAGS::kNoBleedoutRecovery))
+            {
+                flags.set(RE::Actor::BOOL_FLAGS::kNoBleedoutRecovery);
+                if (!attempt.flagLost)
+                    log::info("help: {} was let up by something else; kept down again", NameAndId(target.get()));
+                attempt.flagLost = true;
+            }
+        if (!attempt.pair)
+        {
+            if (RingFull(attempt.state) && helper && target && helper->IsPlayerRef() && !Down(helper.get()) &&
+                !PairedBy(attempt.targetId) && WaitsForPair(target.get(), helper.get()))
+                AskThePlayer(attempt, helper.get(), target.get(), seconds, wantsKey);
+            else if (attempt.heading)
+            {
+                attempt.heading.reset();
+                attempt.stoodFor = 0.0f;
+                KeyInHelpUpRing(attempt.targetId, RingKey::None);
+            }
+            continue;
+        }
+        const auto raise = [&attempt] {
+            RaiseNow(attempt, g_now);
+            attempt.raised = true;
+        };
+        const PairStep step =
+            StepPair(*attempt.pair, seconds, !helper || Down(helper.get()), Knocked(helper.get()), raise);
+        if (step == PairStep::Going)
+            continue;
+        attempt.pair.reset();
+        // Nothing will play: plainly, as without the animation.
+        if (step == PairStep::NoPlay && !attempt.raised)
+            raise();
+        // Lost before the raise: back to the rule. The ring is full still,
+        // and the next step says what becomes of it.
+        attempt.over = step != PairStep::Lost || attempt.raised;
+    }
+    if (wanted && !wantsKey)
+        WantHelpKey(false);
+    wanted = wantsKey;
 }
 
 void NoteFallFrame()
@@ -1469,6 +1686,7 @@ void LetFallenStandBeforeSave()
 void ResetHelpUps()
 {
     HideAllHelpUpRings();
+    WantHelpKey(false);
     g_attempts.clear();
     g_rests.clear();
     g_raised.clear();

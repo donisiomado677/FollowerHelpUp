@@ -1,0 +1,494 @@
+#include "game/HelpUpPair.h"
+
+#include "core/FacePoint.h"
+#include "core/HelpSide.h"
+#include "game/Acheron.h"
+#include "game/Log.h"
+#include "game/OwnFall.h"
+#include "game/Party.h"
+#include "game/PlayerDown.h"
+#include "game/PlayerPulse.h"
+
+#include <Windows.h>
+
+#include <algorithm>
+#include <cmath>
+#include <numbers>
+#include <random>
+#include <string>
+#include <vector>
+
+namespace fhu::game
+{
+namespace
+{
+
+bool g_there = false;
+
+// One event and one pair in FollowerHelpUp.xml for each clip, by
+// core/HelpSide.h's sides in their order. All the clips of a side are made
+// for the same place and heading: one is picked at random.
+const std::vector<const char *> kEvents[kHelpSideCount] = {
+    {"FHUP_HelpUpFront", "FHUP_HelpUpFrontHeavy"},
+    {"FHUP_HelpUpRight", "FHUP_HelpUpRightCombat", "FHUP_HelpUpRightCombat2"},
+    {"FHUP_HelpUpLeft", "FHUP_HelpUpLeftCombat"},
+};
+// The fallen's graph carries this while the pair is for them: the XML lets it
+// start with nobody else.
+constexpr const char *kTargetVariable = "bFHUP_HelpTarget";
+
+constexpr float kGlideSeconds = 0.25f;
+constexpr float kPlayerGlide = 70.0f;      // the player is moved a metre at the most (the user, 2026-12-19)
+constexpr float kSeekSeconds = 2.0f;       // no side in this long: none will play
+constexpr float kSeekEvery = 0.25f;
+constexpr float kRefusedAfter = 0.5f;      // no answer in this long: refused, and asked once more
+constexpr float kGivenUpAfter = 1.0f;      // the second time
+constexpr float kPlaysAtMost = 8.0f;       // the longest clip is 3.2 s
+constexpr float kMaxRise = 7.5f;           // ground higher at the mark than under the fallen: it refuses from 9.6
+constexpr float kMaxDrop = 50.0f;
+constexpr float kPairRange = 150.0f;       // the XML's
+
+float Radians(float degrees) { return degrees * std::numbers::pi_v<float> / 180.0f; }
+
+// A heading as the engine keeps it: 0 up to a whole turn.
+float Wrapped(float heading)
+{
+    const float turn = 2.0f * std::numbers::pi_v<float>;
+    heading = std::fmod(heading, turn);
+    return heading < 0.0f ? heading + turn : heading;
+}
+
+Flat FlatOf(RE::Actor *actor)
+{
+    const RE::NiPoint3 at = actor->GetPosition();
+    return {at.x, at.y};
+}
+
+float Apart(Flat a, Flat b) { return std::hypot(a.x - b.x, a.y - b.y); }
+
+bool Synced(RE::Actor *actor)
+{
+    bool synced = false;
+    return actor->GetGraphVariableBool("bIsSynced", synced) && synced;
+}
+
+// The engine's own bleedout, not a defeat mod's hold.
+bool Bleeding(RE::Actor *actor)
+{
+    const auto *state = actor->AsActorState();
+    return state && state->IsBleedingOut();
+}
+
+const char *SkeletonOf(RE::Actor *actor)
+{
+    auto *race = actor->GetRace();
+    const char *model = race ? race->behaviorGraphs[0].GetModel() : nullptr;
+    return model ? model : "";
+}
+
+// Whom Animation Injector would take for the partner of a helper standing at
+// `from`: the nearest upright one on the same skeleton within the pair's
+// range, the player too. Is that not the fallen, the pair does not start, and
+// nobody else is looked at.
+RE::Actor *PartnerAt(RE::Actor *helper, const RE::NiPoint3 &from)
+{
+    RE::Actor *best = nullptr;
+    float nearest = kPairRange;
+    const auto consider = [&](RE::Actor *actor) {
+        if (!actor || actor == helper || !actor->Is3DLoaded() || actor->IsDead() || actor->IsChild() ||
+            _stricmp(SkeletonOf(actor), SkeletonOf(helper)) != 0)
+            return;
+        if (const float away = actor->GetPosition().GetDistance(from); away < nearest)
+        {
+            nearest = away;
+            best = actor;
+        }
+    };
+    if (auto *lists = RE::ProcessLists::GetSingleton())
+        for (const RE::ActorHandle &handle : lists->highActorHandles)
+        {
+            const auto actor = handle.get();
+            const auto *state = actor ? actor->AsActorState() : nullptr;
+            if (state && !actor->IsInRagdollState() && state->GetKnockState() == RE::KNOCK_STATE_ENUM::kNormal)
+                consider(actor.get());
+        }
+    consider(RE::PlayerCharacter::GetSingleton());
+    return best;
+}
+
+// ---- the ground and the walls -------------------------------------------------
+
+// What a straight line through the world meets first: walls, floors, the land.
+// People are met too, and gone past.
+struct Ray
+{
+    bool hit = false;
+    bool people = false;  // somebody was on the line
+    bool unknown = false; // people all the way: what is behind them is not known
+    float fraction = 1.0f;
+};
+constexpr int kPastPeople = 64;
+constexpr float kPersonStep = 2.0f; // small: one lying is near the floor, which must not be stepped through
+
+Ray CastRay(RE::Actor *by, const RE::NiPoint3 &from, const RE::NiPoint3 &to)
+{
+    Ray ray;
+    auto *cell = by->GetParentCell();
+    auto *world = cell ? cell->GetbhkWorld() : nullptr;
+    const RE::NiPoint3 way = to - from;
+    const float length = way.Length();
+    if (!world || length <= 0.0f)
+        return ray;
+    const float scale = RE::bhkWorld::GetWorldScale();
+    const RE::BSReadLockGuard lock(world->worldLock);
+    float start = 0.0f;
+    for (int i = 0; i < kPastPeople && start < 1.0f; ++i)
+    {
+        const RE::NiPoint3 at = from + way * start;
+        RE::bhkPickData pick;
+        pick.rayInput.from = RE::hkVector4(at.x * scale, at.y * scale, at.z * scale, 0.0f);
+        pick.rayInput.to = RE::hkVector4(to.x * scale, to.y * scale, to.z * scale, 0.0f);
+        pick.rayInput.filterInfo.SetCollisionLayer(RE::COL_LAYER::kLOS);
+        world->PickObject(pick);
+        if (!pick.rayOutput.HasHit())
+            return ray;
+        const float fraction = start + (1.0f - start) * pick.rayOutput.hitFraction;
+        auto *ref = RE::TESHavokUtilities::FindCollidableRef(*pick.rayOutput.rootCollidable);
+        if (ref && ref->As<RE::Actor>())
+        {
+            ray.people = true;
+            start = fraction + kPersonStep / length;
+            continue;
+        }
+        ray.hit = true;
+        ray.fraction = fraction;
+        return ray;
+    }
+    ray.unknown = start < 1.0f;
+    return ray;
+}
+
+constexpr float kChest = 70.0f;
+constexpr float kFloorBelow = 150.0f;
+constexpr float kNoFloor = -1000.0f;
+constexpr float kOnFloorWithin = 40.0f; // a floor this near the fallen's feet is the one they lie on
+
+// The floor's height at a place, against the fallen's feet: kNoFloor for none
+// near, level when people are all there is to see.
+float FloorAt(RE::Actor *fallen, Flat at)
+{
+    const float z = fallen->GetPosition().z;
+    const Ray ray = CastRay(fallen, {at.x, at.y, z + kChest}, {at.x, at.y, z - kFloorBelow});
+    if (ray.unknown || (!ray.hit && ray.people))
+        return 0.0f;
+    return ray.hit ? kChest - ray.fraction * (kChest + kFloorBelow) : kNoFloor;
+}
+
+bool LandAt(Flat at, float nearZ, float &height)
+{
+    auto *tes = RE::TES::GetSingleton();
+    return tes && tes->GetLandHeight(RE::NiPoint3{at.x, at.y, nearZ}, height);
+}
+
+// The ground at each mark against the fallen's: by rays if they see the floor
+// the fallen lies on, else by the land, else taken as level.
+void RisesAtMarks(RE::Actor *fallen, float (&rises)[kHelpSideCount])
+{
+    const Flat at = FlatOf(fallen);
+    const float z = fallen->GetPosition().z;
+    const float own = FloorAt(fallen, at);
+    const bool rays = std::abs(own) <= kOnFloorWithin;
+    float under = 0.0f;
+    const bool land = !rays && LandAt(at, z, under) && std::abs(under - z) <= kOnFloorWithin;
+    for (int i = 0; i < kHelpSideCount; ++i)
+    {
+        const Flat mark = SideMark(at, fallen->GetAngleZ(), kHelpSides[i]);
+        float height = 0.0f;
+        rises[i] = rays ? FloorAt(fallen, mark) - own : land && LandAt(mark, z, height) ? height - under : 0.0f;
+    }
+}
+
+// ---- the steps ----------------------------------------------------------------
+
+void ToStage(PairRun &run, PairRun::Stage stage)
+{
+    run.stage = stage;
+    run.stageAt = run.clock;
+}
+
+// The nearest side the helper can be put on, and the glide to it begun. All
+// is looked at before anyone is moved: the ground there, no wall on the way
+// or between it and the fallen, nobody nearer to it than the fallen. False,
+// and nobody moved, when none will do; `say` writes why.
+bool TakeSide(PairRun &run, RE::Actor *fallen, RE::Actor *helper, bool say)
+{
+    const Flat at = FlatOf(fallen);
+    const Flat from = FlatOf(helper);
+    const RE::NiPoint3 fallenAt = fallen->GetPosition();
+    const RE::NiPoint3 helperAt = helper->GetPosition();
+    const RE::NiPoint3 up{0.0f, 0.0f, kChest};
+    float rises[kHelpSideCount]{};
+    RisesAtMarks(fallen, rises);
+    unsigned out = 0;
+    std::string looked;
+    for (int i = 0; i < kHelpSideCount; ++i)
+    {
+        const Flat mark = SideMark(at, fallen->GetAngleZ(), kHelpSides[i]);
+        const RE::NiPoint3 place{mark.x, mark.y, fallenAt.z + rises[i]};
+        const float off = Apart(mark, from);
+        std::string no;
+        if (helper->IsPlayerRef() ? off > kPlayerGlide : helperAt.GetDistance(fallenAt) > run.reach)
+            no = "too far";
+        else if (rises[i] > kMaxRise || rises[i] < -kMaxDrop)
+            no = "the ground does not fit";
+        else if (std::abs(helperAt.z - place.z) > kMaxDrop)
+            no = "another height";
+        else if (CastRay(fallen, helperAt + up, place + up).hit)
+            no = "a wall on the way";
+        else if (CastRay(fallen, fallenAt + up, place + up).hit)
+            no = "a wall by the fallen";
+        else if (RE::Actor *partner = PartnerAt(helper, place); partner != fallen)
+            no = partner ? fmt::format("{} is nearer", NameAndId(partner)) : std::string{"nobody to see there"};
+        if (!no.empty())
+            out |= 1u << i;
+        looked += fmt::format("{}{} {:.0f} off, ground {:+.1f}, {}", looked.empty() ? "" : "; ", kHelpSides[i].name, off,
+                              rises[i], no.empty() ? "fits" : no);
+    }
+    const int side = out == (1u << kHelpSideCount) - 1
+                         ? -1
+                         : ChooseHelpSide(at, fallen->GetAngleZ(), from, rises, out, kMaxRise, kMaxDrop);
+    if (side >= 0 || say)
+        log::info("pair: {} by {}, {}, in combat {}: {}", NameAndId(helper), NameAndId(fallen),
+                  side < 0 ? std::string{"no side fits"} : fmt::format("put on the {} side", kHelpSides[side].name),
+                  helper->IsInCombat(), looked);
+    if (side < 0)
+        return false;
+    run.side = side;
+    run.there = false;
+    run.from = helperAt;
+    run.fromHeading = helper->GetAngleZ();
+    run.markZ = fallenAt.z + rises[side];
+    ToStage(run, PairRun::Stage::Glide);
+    return true;
+}
+
+// No side to be put on, but the pair can start from where the helper stands:
+// it slides them the last bit and turns the fallen by what is missing.
+bool FitsFromHere(RE::Actor *fallen, RE::Actor *helper)
+{
+    const int side = SideByBearing(FlatOf(fallen), fallen->GetAngleZ(), FlatOf(helper));
+    const SideMiss miss = MissOf(FlatOf(fallen), fallen->GetAngleZ(), FlatOf(helper), kHelpSides[side]);
+    const float rise = RiseAtMark(helper->GetPosition().z - fallen->GetPosition().z,
+                                  Apart(FlatOf(helper), FlatOf(fallen)), kHelpSides[side].distance);
+    return InReach(miss, 25.0f, 40.0f) && rise <= kMaxRise && rise >= -kMaxDrop &&
+           PartnerAt(helper, helper->GetPosition()) == fallen;
+}
+
+void Ask(PairRun &run, RE::Actor *fallen, RE::Actor *helper, const std::function<void()> &raise)
+{
+    static std::mt19937 random{std::random_device{}()};
+    ++run.tries;
+    const bool marked = fallen->SetGraphVariableBool(kTargetVariable, true);
+    // By where they really stand, not by the side they were sent to.
+    run.side = SideByBearing(FlatOf(fallen), fallen->GetAngleZ(), FlatOf(helper));
+    // The first try finds the fallen still down, so a refusal costs nothing.
+    // The second raises first, and so does any with the player lying there:
+    // their graph refuses it while they lie (9 of 9 in probe 10).
+    if (!run.raised && (run.tries > 1 || fallen->IsPlayerRef()))
+    {
+        raise();
+        run.raised = true;
+    }
+    const auto &events = kEvents[run.side];
+    const char *event = events[std::uniform_int_distribution<std::size_t>{0, events.size() - 1}(random)];
+    const bool answered = helper->NotifyAnimationGraph(event);
+    const SideMiss miss = MissOf(FlatOf(fallen), fallen->GetAngleZ(), FlatOf(helper), kHelpSides[run.side]);
+    log::info("pair: try {}, {} sent to {}: the graph answered {}; off the mark {:+.0f} deg and {:+.0f} out; {} {}{}",
+              run.tries, event, NameAndId(helper), answered, miss.bearing, miss.distance, NameAndId(fallen),
+              run.raised ? "raised first" : "still down", marked ? "" : "; NO such graph variable on the fallen");
+    ToStage(run, PairRun::Stage::Sent);
+}
+
+// The fallen kept as they lay until the pair has them; a player just raised
+// has their controls back for a frame or two and may turn in it.
+void HoldFallen(const PairRun &run, RE::Actor *fallen)
+{
+    if (!fallen->IsPlayerRef())
+        HoldHeading(fallen, run.heading);
+    else if (run.raised && std::abs(TurnDegrees(run.heading, fallen->GetAngleZ())) >= 0.5f)
+        fallen->SetHeading(run.heading);
+}
+
+PairStep Ended(PairRun &run, PairStep how, const char *why)
+{
+    log::info("pair: {} ({:.1f} s, {} tries)", why, run.clock, run.tries);
+    DropPair(run);
+    return how;
+}
+
+} // namespace
+
+void InstallPairs()
+{
+    g_there = GetModuleHandleW(L"AnimationInjector.dll") != nullptr && PlayerPulseKnown();
+    log::info("pair: {}", g_there ? "Animation Injector is there -- a raise plays its animation, in third person"
+                                  : "no Animation Injector (or VR) -- raised without an animation, as before");
+}
+
+bool PairsThere()
+{
+    return g_there;
+}
+
+bool InFirstPerson()
+{
+    const auto *camera = RE::PlayerCamera::GetSingleton();
+    return camera && camera->IsInFirstPerson();
+}
+
+bool PairMayPlay(RE::Actor *fallen, RE::Actor *helper, bool cameraToo)
+{
+    if (!g_there || !fallen || !helper || !Bleeding(fallen) || AcheronDefeated(fallen))
+        return false;
+    if (fallen->IsPlayerRef() && !PlayerDownByOwnFall())
+        return false;
+    // One skeleton for both: no dog helps anyone up with these.
+    if (_stricmp(SkeletonOf(fallen), SkeletonOf(helper)) != 0)
+        return false;
+    return !cameraToo || !(fallen->IsPlayerRef() || helper->IsPlayerRef()) || !InFirstPerson();
+}
+
+bool PlayerBySide(RE::Actor *fallen, RE::Actor *player)
+{
+    return std::abs(player->GetPosition().z - fallen->GetPosition().z) <= kMaxDrop &&
+           std::ranges::any_of(kHelpSides, [&](const HelpSide &side) {
+               return Apart(SideMark(FlatOf(fallen), fallen->GetAngleZ(), side), FlatOf(player)) <= kPlayerGlide;
+           });
+}
+
+void HoldHeading(RE::Actor *fallen, float heading)
+{
+    if (fallen && !fallen->IsPlayerRef())
+        fallen->SetHeading(heading);
+}
+
+PairRun BeginPair(RE::Actor *fallen, RE::Actor *helper, float reach)
+{
+    PairRun run;
+    run.fallen = fallen->GetHandle();
+    run.helper = helper->GetHandle();
+    run.reach = reach;
+    run.heading = fallen->GetAngleZ();
+    return run;
+}
+
+PairStep StepPair(PairRun &run, float seconds, bool helperDown, bool helperKnocked, const std::function<void()> &raise)
+{
+    const auto fallenPtr = run.fallen.get();
+    const auto helperPtr = run.helper.get();
+    RE::Actor *fallen = fallenPtr.get();
+    RE::Actor *helper = helperPtr.get();
+    if (!fallen || !helper || fallen->IsDead() || helper->IsDead() || !fallen->Is3DLoaded() || !helper->Is3DLoaded())
+        return Ended(run, PairStep::Lost, "one of them is gone");
+    run.clock += (std::min)(seconds, 0.25f);
+    const float inStage = run.clock - run.stageAt;
+
+    if (run.stage == PairRun::Stage::Playing)
+    {
+        if (!Synced(fallen) && !Synced(helper))
+            return Ended(run, PairStep::Over, "played to its end");
+        return inStage > kPlaysAtMost ? Ended(run, PairStep::Over, "still on after 8 s, left to itself")
+                                      : PairStep::Going;
+    }
+    if (run.stage != PairRun::Stage::Sent)
+    {
+        if (!run.raised && !Bleeding(fallen))
+            return Ended(run, PairStep::Lost, "the fallen stood up before it began");
+        if (helperDown)
+            return Ended(run, PairStep::Lost, "the helper went down before it began");
+    }
+    if (!Synced(fallen) && !Synced(helper))
+        HoldFallen(run, fallen);
+
+    switch (run.stage)
+    {
+    case PairRun::Stage::Seek:
+    {
+        if ((fallen->IsPlayerRef() || helper->IsPlayerRef()) && InFirstPerson())
+            return Ended(run, PairStep::NoPlay, "first person: no animation");
+        if (run.clock < run.nextTry)
+            break;
+        run.nextTry = run.clock + kSeekEvery;
+        // The player asked just now, and is told no at once; a follower in
+        // a fight has the next moments to come free.
+        const bool last = helper->IsPlayerRef() || run.raised || inStage >= kSeekSeconds;
+        if (helperKnocked)
+            return inStage >= kSeekSeconds ? Ended(run, PairStep::Lost, "the helper is knocked about") : PairStep::Going;
+        if (TakeSide(run, fallen, helper, last))
+            break;
+        if (last && FitsFromHere(fallen, helper))
+            Ask(run, fallen, helper, raise);
+        else if (last)
+            return Ended(run, PairStep::NoPlay, "no side to play it from");
+        break;
+    }
+    case PairRun::Stage::Glide:
+    {
+        if (helperKnocked)
+        {
+            log::info("pair: {} knocked on the way to the mark; looked for again", NameAndId(helper));
+            ToStage(run, PairRun::Stage::Seek);
+            break;
+        }
+        if (run.there)
+        {
+            Ask(run, fallen, helper, raise);
+            break;
+        }
+        const HelpSide &side = kHelpSides[run.side];
+        const Flat mark = SideMark(FlatOf(fallen), fallen->GetAngleZ(), side);
+        const float t = std::clamp(inStage / kGlideSeconds, 0.0f, 1.0f);
+        const float eased = t * t * (3.0f - 2.0f * t);
+        const float turn = Radians(TurnDegrees(run.fromHeading, fallen->GetAngleZ() + Radians(side.facing)));
+        helper->SetPosition(RE::NiPoint3{run.from.x + (mark.x - run.from.x) * eased,
+                                         run.from.y + (mark.y - run.from.y) * eased,
+                                         run.from.z + (run.markZ - run.from.z) * eased},
+                            true);
+        helper->SetHeading(Wrapped(run.fromHeading + turn * eased));
+        run.there = t >= 1.0f;
+        break;
+    }
+    case PairRun::Stage::Sent:
+        if (Synced(fallen) || Synced(helper))
+        {
+            if (!run.raised)
+            {
+                raise();
+                run.raised = true;
+            }
+            log::info("pair: on, {:.2f} s after the event; {:.0f} apart", inStage,
+                      Apart(FlatOf(fallen), FlatOf(helper)));
+            ToStage(run, PairRun::Stage::Playing);
+        }
+        else if (run.tries < 2 && inStage > kRefusedAfter)
+        {
+            log::info("pair: refused (AnimationInjector.log says why); asked once more");
+            ToStage(run, PairRun::Stage::Seek);
+            run.nextTry = 0.0f;
+        }
+        else if (run.tries >= 2 && inStage > kGivenUpAfter)
+            return Ended(run, PairStep::NoPlay, "refused twice");
+        break;
+    default:
+        break;
+    }
+    return PairStep::Going;
+}
+
+void DropPair(PairRun &run)
+{
+    if (const auto fallen = run.fallen.get())
+        fallen->SetGraphVariableBool(kTargetVariable, false);
+}
+
+} // namespace fhu::game

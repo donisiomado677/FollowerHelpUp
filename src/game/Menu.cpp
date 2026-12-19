@@ -1,9 +1,11 @@
 #include "game/Menu.h"
 
 #include "core/Distances.h"
+#include "core/Keys.h"
 #include "core/OwnFall.h"
 #include "game/Glow.h"
 #include "game/HelpUp.h"
+#include "game/HelpUpPair.h"
 #include "game/Log.h"
 #include "game/OwnFall.h"
 #include "game/PlayerDown.h"
@@ -16,6 +18,7 @@
 
 #include <cmath>
 #include <cstddef>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -33,6 +36,46 @@ void Note(const std::string &text)
     Im::PushTextWrapPos(0.0f);
     Im::TextDisabled("%s", text.c_str());
     Im::PopTextWrapPos();
+}
+
+// A list of keys by name; true when another is picked.
+bool KeyChoice(const char *label, std::span<const NamedKey> keys, int &code)
+{
+    int at = 0;
+    for (std::size_t i = 0; i < keys.size(); ++i)
+        if (keys[i].code == code)
+            at = static_cast<int>(i);
+    Im::SetNextItemWidth(Im::GetFontSize() * 8.0f);
+    const std::string shown{keys[static_cast<std::size_t>(at)].name};
+    bool picked = false;
+    if (Im::BeginCombo(label, shown.c_str()))
+    {
+        for (const NamedKey &key : keys)
+            if (Im::Selectable(std::string{key.name}.c_str(), key.code == code) && key.code != code)
+            {
+                code = key.code;
+                picked = true;
+            }
+        Im::EndCombo();
+    }
+    return picked;
+}
+
+// What the player presses once the ring is full. Kept for every save, with
+// the balance (core/Settings.h).
+void KeyChoices()
+{
+    Settings changed = CurrentSettings();
+    const bool key = KeyChoice("Key", Keys(), changed.helpKey);
+    const bool button = KeyChoice("Gamepad button", Buttons(), changed.helpButton);
+    Note("Pressed once the ring is full, in front of them or at their side: you help them up. The game does not "
+         "get that press. In first person there is no animation, they just stand up.");
+    if (!key && !button)
+        return;
+    const bool wrote = SaveBalance(changed);
+    ApplyBalance();
+    log::info("menu: the key to help up: {}, on a gamepad {}{}", KeyName(changed.helpKey),
+              ButtonName(changed.helpButton), wrote ? "" : " (NOT written to FollowerHelpUp_Balance.ini)");
 }
 
 // Drawn by the framework on its own thread, every frame the page is open:
@@ -97,6 +140,8 @@ void __stdcall Render()
         log::info("menu: the player helps followers up: {}", playerHelps ? "on" : "off");
     }
     Note("Stand by a downed follower until the ring fills. Costs stamina, as it does for them.");
+    if (PairsThere())
+        KeyChoices();
     bool glow = CurrentDistances().glow;
     if (Im::Checkbox("Followers glow", &glow))
     {
@@ -289,7 +334,11 @@ void __stdcall RenderBalance()
     }
     if (Im::Button("Reset to defaults"))
     {
-        CopyBalance(b, Settings{});
+        // The key is not balance, and not on this page.
+        Settings defaults;
+        defaults.helpKey = b.helpKey;
+        defaults.helpButton = b.helpButton;
+        CopyBalance(b, defaults);
         g_balanceDirty = true;
         done = true;
     }

@@ -7,6 +7,7 @@
 // the save or on the actor.
 
 #include <cstdint>
+#include <string_view>
 
 namespace RE
 {
@@ -32,6 +33,20 @@ void ShowHelpUpRing(RE::Actor *target);
 // Each tick while anyone is at it: the ring filled to `progress`, 0 to 1,
 // and growing by `perSecond` by itself until told again.
 void UpdateHelpUpRing(std::uint32_t targetId, float progress, float perSecond);
+
+// Whether rings are drawn at all: without them there is nowhere to show a key.
+[[nodiscard]] bool HelpUpRingsDrawn();
+
+// The key to help up with in the middle of a full ring: bright when pressing
+// it will do, dim when the player has to come nearer first; None takes it
+// away. `key` must outlive the ring (core/Keys.h's names do).
+enum class RingKey
+{
+    None,
+    Dim,
+    Bright,
+};
+void KeyInHelpUpRing(std::uint32_t targetId, RingKey shown, std::string_view key = {});
 
 // The time stood by them was spent on a raise that did not take: the ring
 // is drawn empty again (it is never drawn going back otherwise).

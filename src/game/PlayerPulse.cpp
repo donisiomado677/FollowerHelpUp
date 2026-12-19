@@ -37,6 +37,8 @@ struct PlayerUpdate
         // frame, not at the next look half a second later. Nothing when no
         // order stands.
         KeepOrderedOutOfCombat();
+        // The animation of a raise, and the key in a full ring.
+        TickHelpUpFrame(delta);
     }
     static inline REL::Relocation<decltype(Thunk)> original;
 };

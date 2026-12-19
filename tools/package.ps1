@@ -10,6 +10,8 @@
         SKSE\Plugins\FollowerHelpUp.ini
         SKSE\Plugins\FollowerHelpUp.LICENSE.txt
         SKSE\Plugins\FollowerHelpUp.THIRD-PARTY.txt
+        SKSE\Plugins\AnimationInjector\FollowerHelpUp\FollowerHelpUp.xml
+        meshes\actors\character\animations\FollowerHelpUp\*.hkx
         Textures\FollowerHelpUp\*.dds   (when assets\Textures holds any)
 
     The version is the one in CMakeLists.txt. The licence goes along with
@@ -66,6 +68,11 @@ $textures = Join-Path $root 'assets\Textures'
 if (Test-Path $textures) {
     Copy-Item -Recurse $textures (Join-Path $scratch 'Textures')
 }
+
+# The help-up animation: what Animation Injector reads, and the clips.
+$injector = New-Item -ItemType Directory -Force (Join-Path $inside 'AnimationInjector\FollowerHelpUp')
+Copy-Item (Join-Path $root 'assets\AnimationInjector\FollowerHelpUp.xml') $injector
+Copy-Item -Recurse (Join-Path $root 'assets\meshes') (Join-Path $scratch 'meshes')
 
 $null = New-Item -ItemType Directory -Force (Join-Path $root 'dist')
 $label = if ($Name) { $Name } else { $version }

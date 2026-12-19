@@ -1,0 +1,120 @@
+#include "game/HelpKey.h"
+
+#include "core/Keys.h"
+#include "game/Log.h"
+
+#include <SKSEMenuFramework.h>
+
+#include <atomic>
+
+namespace fhu::game
+{
+namespace
+{
+
+std::atomic<int> g_key{0};
+std::atomic<int> g_button{0};
+std::atomic<bool> g_gamepadLast{false};
+std::atomic<bool> g_wanted{false};
+std::atomic<bool> g_pressed{false};
+// Our press is still held down: kept from the game until it is let go.
+std::atomic<bool> g_swallow{false};
+
+// A press in a menu, the console or a conversation is not for us.
+bool InMenu()
+{
+    auto *ui = RE::UI::GetSingleton();
+    return !ui || ui->GameIsPaused() || ui->IsMenuOpen(RE::Console::MENU_NAME) ||
+           ui->IsMenuOpen(RE::DialogueMenu::MENU_NAME) || SKSEMenuFramework::IsAnyBlockingWindowOpened();
+}
+
+// One input event looked at; true when the game is not to have it.
+bool Look(RE::InputEvent *event)
+{
+    const auto *button = event ? event->AsButtonEvent() : nullptr;
+    if (!button)
+        return false;
+    const auto device = button->GetDevice();
+    const bool gamepad = device == RE::INPUT_DEVICE::kGamepad;
+    if (button->IsDown())
+        g_gamepadLast = gamepad;
+    const int ours = gamepad ? g_button.load() : device == RE::INPUT_DEVICE::kKeyboard ? g_key.load() : 0;
+    if (ours == 0 || static_cast<int>(button->GetIDCode()) != ours)
+        return false;
+    if (button->IsUp())
+    {
+        g_swallow = false;
+        return false;
+    }
+    if (button->IsDown() && g_wanted.load() && !InMenu())
+    {
+        g_pressed = true;
+        g_swallow = true;
+    }
+    return g_swallow.load();
+}
+
+// The framework asks before the game reads its input: true keeps the event
+// from it.
+bool __stdcall Before(RE::InputEvent *event)
+{
+    return Look(event);
+}
+
+// The game's own input events, should the framework's not come.
+class InputSink final : public RE::BSTEventSink<RE::InputEvent *>
+{
+  public:
+    RE::BSEventNotifyControl ProcessEvent(RE::InputEvent *const *events, RE::BSTEventSource<RE::InputEvent *> *) override
+    {
+        for (auto *event = events ? *events : nullptr; event; event = event->next)
+            (void)Look(event);
+        return RE::BSEventNotifyControl::kContinue;
+    }
+};
+InputSink g_sink;
+
+} // namespace
+
+void InstallHelpKey()
+{
+    // No ring, no key: the player then helps up by standing there
+    // (game/HelpUp.cpp).
+    if (!SKSEMenuFramework::IsInstalled())
+        return;
+    if (auto *input = RE::BSInputDeviceManager::GetSingleton())
+        input->AddEventSink(&g_sink);
+    // Kept for the life of the process.
+    static const auto *before = SKSEMenuFramework::AddInputEvent(Before);
+    log::info("key: {} or the gamepad's {} helps up once the ring is full{}", KeyName(g_key.load()),
+              ButtonName(g_button.load()), before ? "" : " (the framework's input could not be listened to)");
+}
+
+void SetHelpKeys(int key, int button)
+{
+    g_key = key;
+    g_button = button;
+}
+
+std::string_view HelpKeyLabel()
+{
+    const int key = g_key.load();
+    const int button = g_button.load();
+    if (button != 0 && (g_gamepadLast.load() || key == 0))
+        return ButtonName(button);
+    return key != 0 ? KeyName(key) : std::string_view{};
+}
+
+void WantHelpKey(bool wanted)
+{
+    // A press from before it counted is none.
+    if (!g_wanted.exchange(wanted) || !wanted)
+        g_pressed = false;
+}
+
+bool TakeHelpKeyPress()
+{
+    return g_pressed.exchange(false);
+}
+
+} // namespace fhu::game
