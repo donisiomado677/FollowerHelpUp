@@ -167,8 +167,21 @@ HelpUpEnd AdvanceHelpUp(HelpUpState &state, const HelpUpSeen &seen, double now, 
     state.inReach = !(seen.distance > style.reach);
     state.lastStepAt = now;
     // The hair's breadth is for sums of half seconds that are not quite one.
-    if (clear && state.held + 1e-9 >= style.holdSeconds)
-        return HelpUpEnd::Raised;
+    if (state.held + 1e-9 < style.holdSeconds)
+        state.fullSince = -1.0;
+    else
+    {
+        if (!RingFull(state))
+        {
+            state.fullSince = now;
+            // The wait has a clock of its own: an attempt whose ring filled
+            // late is not cut short in it.
+            if (seen.fullWaits)
+                state.deadline = (std::max)(state.deadline, now + kFullWaitSeconds + kFullGraceSeconds);
+        }
+        if (clear && !(seen.fullWaits && now - state.fullSince + 1e-9 < kFullWaitSeconds))
+            return HelpUpEnd::Raised;
+    }
 
     if (now >= state.deadline)
         return HelpUpEnd::Timeout;

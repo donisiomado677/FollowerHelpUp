@@ -94,6 +94,12 @@ inline constexpr double kWalkAwaySeconds = 3.0;
 // A follower helping who is out of reach this long, on their feet, was
 // pulled away by the fight: they are the helper no more, and another may come.
 inline constexpr double kStraySeconds = 2.0;
+// The ring full and a paired animation to come (game/HelpUpPair.h): the
+// fallen stays down until it plays, this long at the most, and is then
+// raised without it (the user, 2026-12-19). A helper knocked about or a step
+// away just then has kFullGraceSeconds more to come back.
+inline constexpr double kFullWaitSeconds = 10.0;
+inline constexpr double kFullGraceSeconds = 5.0;
 [[nodiscard]] const char *ToString(HelpUpEnd end) noexcept;
 
 // Whether the helper should rest from helping after this end.
@@ -125,7 +131,12 @@ struct HelpUpState
     // The helper out of reach and on their feet since they were last within
     // it: how long, in all. A knock adds nothing to it.
     double awayFor{0.0};
+    // When the time by them was first seen to be all there; -1 before that.
+    double fullSince{-1.0};
 };
+
+// The time by the fallen is all there: their ring is full.
+[[nodiscard]] inline bool RingFull(const HelpUpState &state) noexcept { return state.fullSince >= 0.0; }
 
 // An attempt begun `distance` from the fallen. With `run`, and from further
 // than the reach, a walk over comes first, bounded by `maxWalkSeconds`.
@@ -149,6 +160,9 @@ struct HelpUpSeen
     // walked off (WalkedAway, no rest after), where a follower was pulled away
     // (Strayed, and a rest). A blow that throws either back only pauses it.
     bool helperLeavesWhenAway{false};
+    // The ring full, the raise waits for the paired animation
+    // (kFullWaitSeconds). Without it the raise comes with the full ring.
+    bool fullWaits{false};
 };
 
 // The step from what is seen. Everything that makes the raise pointless or

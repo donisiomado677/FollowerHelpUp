@@ -10,6 +10,10 @@
 #include <string>
 #include <vector>
 
+using fhu::ButtonName;
+using fhu::ButtonNamed;
+using fhu::KeyName;
+using fhu::KeyNamed;
 using fhu::ParseSettings;
 using fhu::Settings;
 
@@ -346,6 +350,8 @@ TEST_CASE("settings: every value the menu writes comes back from the balance fil
     menu.restSeconds = 2.0;
     menu.oncePerFight = false;
     menu.fallWaitSeconds = 60.0;
+    menu.helpKey = KeyNamed("V");
+    menu.helpButton = ButtonNamed("LB");
     const Settings back = ParseBalanceOver(Settings{}, WithBalance("", menu), notes);
     REQUIRE(notes.empty());
     Settings expected;
@@ -361,4 +367,29 @@ TEST_CASE("settings: a value the second file gets wrong leaves the first file's,
     REQUIRE(over.holdSeconds == 2.0);
     REQUIRE(notes.size() == 1);
     REQUIRE(AnyNoteNames(notes, "HoldSeconds"));
+}
+
+TEST_CASE("settings: the key that helps up is read by its name, X and the gamepad's A unless set")
+{
+    std::vector<std::string> notes;
+    REQUIRE(KeyName(Settings{}.helpKey) == "X");
+    REQUIRE(ButtonName(Settings{}.helpButton) == "A");
+    const Settings read = ParseSettings("[Balance]\nHelpKey = left shift\nHelpButton = rb\n", notes);
+    REQUIRE(notes.empty());
+    REQUIRE(KeyName(read.helpKey) == "Left Shift");
+    REQUIRE(ButtonName(read.helpButton) == "RB");
+    const Settings none = ParseSettings("[Balance]\nHelpKey = none\nHelpButton = None\n", notes);
+    REQUIRE(notes.empty());
+    REQUIRE(none.helpKey == 0);
+    REQUIRE(none.helpButton == 0);
+}
+
+TEST_CASE("settings: a key nobody knows leaves the default and says so")
+{
+    std::vector<std::string> notes;
+    const Settings read = ParseSettings("[Balance]\nHelpKey = 45\nHelpButton = Z\n", notes);
+    REQUIRE(read == Settings{});
+    REQUIRE(notes.size() == 2);
+    REQUIRE(AnyNoteNames(notes, "HelpKey"));
+    REQUIRE(AnyNoteNames(notes, "HelpButton"));
 }

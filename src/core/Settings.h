@@ -13,6 +13,8 @@
 // standing and adds a note. The parser never fails: a broken file is the
 // defaults and a list of what was wrong with it.
 
+#include "core/Keys.h"
+
 #include <string>
 #include <string_view>
 #include <vector>
@@ -51,6 +53,11 @@ struct Settings
     // 5 to 60: how long the player down by the own fall waits for a helper
     // before they die after all (core/OwnFall.h).
     double fallWaitSeconds{20.0};
+    // What the player presses to help up once the ring is full, by name in
+    // the file (core/Keys.h); 0 is none. Not balance, but kept with it: the
+    // menu writes this one section alone.
+    int helpKey{KeyNamed("X")};
+    int helpButton{ButtonNamed("A")};
 
     friend bool operator==(const Settings &, const Settings &) = default;
 };

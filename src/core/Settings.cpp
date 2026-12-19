@@ -100,6 +100,16 @@ template <class T>
     return true;
 }
 
+// A key or a button by its name; `code` is what the name stands for, -1 for
+// none known.
+[[nodiscard]] bool Named(int &into, int code, std::string &why)
+{
+    if (code < 0)
+        return why = "no such key; the menu's list has the names", false;
+    into = code;
+    return true;
+}
+
 struct Entry
 {
     std::string_view section;
@@ -168,6 +178,16 @@ constexpr Entry kEntries[] = {
          return Held(s.fallWaitSeconds, v, 5.0, 60.0, why, n, "FallWaitSeconds");
      },
      [](const Settings &s) { return Said(s.fallWaitSeconds); }},
+    {"Balance", "HelpKey",
+     [](Settings &s, std::string_view v, std::string &why, std::vector<std::string> &) {
+         return Named(s.helpKey, KeyNamed(v), why);
+     },
+     [](const Settings &s) { return std::string{KeyName(s.helpKey)}; }},
+    {"Balance", "HelpButton",
+     [](Settings &s, std::string_view v, std::string &why, std::vector<std::string> &) {
+         return Named(s.helpButton, ButtonNamed(v), why);
+     },
+     [](const Settings &s) { return std::string{ButtonName(s.helpButton)}; }},
 };
 
 // The section's name as the table spells it, or nothing for one it does not
@@ -277,6 +297,8 @@ void CopyBalance(Settings &to, const Settings &from) noexcept
     to.restSeconds = from.restSeconds;
     to.oncePerFight = from.oncePerFight;
     to.fallWaitSeconds = from.fallWaitSeconds;
+    to.helpKey = from.helpKey;
+    to.helpButton = from.helpButton;
 }
 
 std::string WithBalance(std::string_view iniText, const Settings &settings)
