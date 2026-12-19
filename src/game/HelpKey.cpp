@@ -78,8 +78,8 @@ InputSink g_sink;
 
 void InstallHelpKey()
 {
-    // No ring, no key: the player then helps up by standing there
-    // (game/HelpUp.cpp).
+    // No ring, no key, and no animation for the player to ask for
+    // (game/HelpUp.cpp, WaitsForPair).
     if (!SKSEMenuFramework::IsInstalled())
         return;
     if (auto *input = RE::BSInputDeviceManager::GetSingleton())

@@ -394,6 +394,15 @@ bool InFirstPerson()
     return camera && camera->IsInFirstPerson();
 }
 
+const char *PlayerTakenUp(RE::Actor *player)
+{
+    if (player->IsOnMount())
+        return "on a mount";
+    if (const auto *state = player->AsActorState(); state && state->IsSwimming())
+        return "swimming";
+    return Synced(player) ? "in another paired animation" : nullptr;
+}
+
 bool PairMayPlay(RE::Actor *fallen, RE::Actor *helper, bool cameraToo)
 {
     if (!g_there || !fallen || !helper || !Bleeding(fallen) || AcheronDefeated(fallen))

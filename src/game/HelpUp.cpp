@@ -817,16 +817,30 @@ bool PairedBy(std::uint32_t targetId)
         g_attempts, [targetId](const Attempt &a) { return a.targetId == targetId && a.pair && !a.over; });
 }
 
+// Whether they are in an animation of ours just now, on either side of it.
+bool InOurPair(std::uint32_t id)
+{
+    return std::ranges::any_of(
+        g_attempts, [id](const Attempt &a) { return (a.helperId == id || a.targetId == id) && a.pair && !a.over; });
+}
+
 // Whether the full ring waits for the animation. The player helping is asked
 // for the key in first person too, where the raise then has no animation;
-// with no key to show, first person waits for nothing.
+// with no key to show, first person waits for nothing. With no ring drawn
+// (no SKSE Menu Framework) the player could not tell that it waits, nor for
+// what: raised with the full ring, as without Animation Injector (the user,
+// 2026-12-19). The same on a horse, in the water or in somebody else's
+// paired animation; in one of ours, with another of the fallen, it waits.
 bool KeyShown()
 {
     return HelpUpRingsDrawn() && !HelpKeyLabel().empty();
 }
 bool WaitsForPair(RE::Actor *fallen, RE::Actor *helper)
 {
-    return PairMayPlay(fallen, helper, /*cameraToo*/ !(helper && helper->IsPlayerRef() && KeyShown()));
+    const bool player = helper && helper->IsPlayerRef();
+    if (player && (!HelpUpRingsDrawn() || (PlayerTakenUp(helper) && !InOurPair(helper->GetFormID()))))
+        return false;
+    return PairMayPlay(fallen, helper, /*cameraToo*/ !(player && KeyShown()));
 }
 
 // One step of one attempt: true when it is over. Every way out of it lets
@@ -865,8 +879,14 @@ bool Step(Attempt &attempt, double now)
     }
 
     HelpUpSeen seen;
-    // Dismissed on the way counts as gone: they are nobody's helper now.
-    seen.helperAble = helper && !Down(helper) && helper->Is3DLoaded() && (InParty(helper) || (helper->IsPlayerRef() && PlayerInControl()));
+    seen.pairedByAnother = PairedBy(attempt.targetId); // this one has no pair here: stepped above
+    seen.fullWaits = WaitsForPair(target, helper) || seen.pairedByAnother;
+    // Dismissed on the way counts as gone: they are nobody's helper now. The
+    // player whose controls are taken is none either, but for a full ring
+    // that waits for them: the key is dim until they have them back.
+    const bool waiting = seen.fullWaits && RingFull(attempt.state);
+    seen.helperAble = helper && !Down(helper) && helper->Is3DLoaded() &&
+                      (InParty(helper) || (helper->IsPlayerRef() && (waiting || PlayerInControl())));
     // By the fallen player, the fight is the player's too: a helper whose
     // order ended on arrival is out of combat until the engine draws them
     // back in, and the hold must not end as a fight over meanwhile. The
@@ -883,8 +903,6 @@ bool Step(Attempt &attempt, double now)
     seen.targetPresent = target && !target->IsDead() && target->Is3DLoaded();
     seen.targetDown = BleedingOut(target);
     seen.distance = DistanceBetween(helper, target);
-    seen.pairedByAnother = PairedBy(attempt.targetId); // this one has no pair here: stepped above
-    seen.fullWaits = WaitsForPair(target, helper) || seen.pairedByAnother;
     attempt.lastDistance = seen.distance;
     if (!attempt.state.walking)
         attempt.farthest = std::max(attempt.farthest, seen.distance);
@@ -922,6 +940,9 @@ bool Step(Attempt &attempt, double now)
                   seen.distance);
         end = HelpUpEnd::Raised;
     }
+    if (end == HelpUpEnd::Raised && helper && helper->IsPlayerRef() && PairsThere())
+        if (const char *taken = PlayerTakenUp(helper))
+            log::info("help: the player is {} -- raised without the animation", taken);
     attempt.ownHeld += (std::max)(0.0, attempt.state.held - heldBefore);
     attempt.over = end != HelpUpEnd::None;
     // Arrived by the player under an order: the order ends here and they
@@ -1584,8 +1605,8 @@ namespace
 {
 
 // The player at a full ring: the key in it, bright where pressing it will do,
-// and what the press does. Without a key to show (no SKSE Menu Framework, or
-// none set), standing at a side for a second does it.
+// and what the press does. With no key set, standing at a side for a second
+// does it.
 constexpr float kStandFor = 1.0f;
 constexpr float kStandingBelow = 30.0f; // units a second
 void AskThePlayer(Attempt &attempt, RE::Actor *player, RE::Actor *target, float seconds, bool &wantsKey)
@@ -1595,7 +1616,7 @@ void AskThePlayer(Attempt &attempt, RE::Actor *player, RE::Actor *target, float 
     HoldHeading(target, *attempt.heading);
     const bool firstPerson = InFirstPerson();
     std::string noSide;
-    const bool here = attempt.state.clear && !Knocked(player) && PlayerInControl() &&
+    const bool here = attempt.state.clear && !Knocked(player) && PlayerInControl() && !InOurPair(attempt.helperId) &&
                       DistanceBetween(player, target) <= g_style.reach &&
                       (firstPerson || PlayerBySide(target, player, noSide));
     if (!noSide.empty() && !attempt.noSideSaid)

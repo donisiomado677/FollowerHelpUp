@@ -21,6 +21,10 @@ void InstallPairs();
 [[nodiscard]] bool PairMayPlay(RE::Actor *fallen, RE::Actor *helper, bool cameraToo = true);
 [[nodiscard]] bool InFirstPerson();
 
+// Why the player cannot be the helper of one just now, whatever the place: on
+// a mount, swimming, or in a paired animation already. Null: they can.
+[[nodiscard]] const char *PlayerTakenUp(RE::Actor *player);
+
 // Whether the player stands within a metre of one of the fallen's sides, and
 // there is one the animation can be played from. By a side and none will do:
 // `why` says what was wrong with each.
