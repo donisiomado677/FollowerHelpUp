@@ -5,6 +5,7 @@
 
 #include "core/HelpSide.h"
 
+#include <cmath>
 #include <numbers>
 
 using namespace fhu;
@@ -127,5 +128,26 @@ TEST_CASE("kept apart, a helper stands on the side's line and further out", "[he
         REQUIRE(miss.bearing == Approx(0.0f).margin(0.05));
         // The front mark is far enough as it is; the two at the hands are not.
         REQUIRE(miss.distance == Approx(side.distance < 68.0f ? 68.0f - side.distance : 0.0f).margin(0.01));
+    }
+}
+
+TEST_CASE("moved to another side, a helper goes round the fallen, not through them", "[helpside]")
+{
+    const Flat at{10.0f, 20.0f};
+    const Flat right = SideStand(at, 1.0f, kHelpSides[kRight], 68.0f);
+    for (const int to : {kFront, kLeft})
+    {
+        const Flat place = SideStand(at, 1.0f, kHelpSides[to], 68.0f);
+        const Flat begins = RoundThem(at, right, place, 0.0f);
+        const Flat ends = RoundThem(at, right, place, 1.0f);
+        REQUIRE(begins.x == Approx(right.x).margin(0.05));
+        REQUIRE(begins.y == Approx(right.y).margin(0.05));
+        REQUIRE(ends.x == Approx(place.x).margin(0.05));
+        REQUIRE(ends.y == Approx(place.y).margin(0.05));
+        for (const float t : {0.25f, 0.5f, 0.75f})
+        {
+            const Flat on = RoundThem(at, right, place, t);
+            REQUIRE(std::hypot(on.x - at.x, on.y - at.y) >= 67.9f);
+        }
     }
 }

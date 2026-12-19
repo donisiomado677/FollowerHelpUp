@@ -19,6 +19,15 @@ Flat SideStand(Flat at, float heading, const HelpSide &side, float apart) noexce
     return SideMark(at, heading, stand);
 }
 
+Flat RoundThem(Flat centre, Flat from, Flat to, float t) noexcept
+{
+    const float start = HeadingTo(centre, from);
+    const float turn = TurnDegrees(start, HeadingTo(centre, to)) * std::numbers::pi_v<float> / 180.0f;
+    const float first = std::hypot(from.x - centre.x, from.y - centre.y);
+    const float last = std::hypot(to.x - centre.x, to.y - centre.y);
+    return FrontPoint(centre, start + turn * t, first + (last - first) * t);
+}
+
 float BearingOf(Flat at, float heading, Flat other) noexcept
 {
     return TurnDegrees(heading, HeadingTo(at, other));

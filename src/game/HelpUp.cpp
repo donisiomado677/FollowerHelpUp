@@ -102,6 +102,7 @@ struct Attempt
     std::optional<float> heading;
     float stoodFor = 0.0f;
     RE::NiPoint3 stoodAt;
+    bool noSideSaid = false; // once, for the log
     // Ended in this tick's step; taken off the list once all have stepped.
     bool over = false;
 };
@@ -1580,9 +1581,15 @@ void AskThePlayer(Attempt &attempt, RE::Actor *player, RE::Actor *target, float 
         attempt.heading = target->GetAngleZ();
     HoldHeading(target, *attempt.heading);
     const bool firstPerson = InFirstPerson();
+    std::string noSide;
     const bool here = attempt.state.clear && !Knocked(player) && PlayerInControl() &&
                       DistanceBetween(player, target) <= g_style.reach &&
-                      (firstPerson || PlayerBySide(target, player));
+                      (firstPerson || PlayerBySide(target, player, noSide));
+    if (!noSide.empty() && !attempt.noSideSaid)
+    {
+        log::info("help: the player is by {} and no side will do, the key stays dim: {}", NameAndId(target), noSide);
+        attempt.noSideSaid = true;
+    }
     bool go = false;
     if (KeyShown())
     {

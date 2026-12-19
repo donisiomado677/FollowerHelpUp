@@ -21,9 +21,10 @@ void InstallPairs();
 [[nodiscard]] bool PairMayPlay(RE::Actor *fallen, RE::Actor *helper, bool cameraToo = true);
 [[nodiscard]] bool InFirstPerson();
 
-// Whether the player stands near enough to one of the fallen's sides to be
-// put on it: a metre at the most.
-[[nodiscard]] bool PlayerBySide(RE::Actor *fallen, RE::Actor *player);
+// Whether the player stands within a metre of one of the fallen's sides, and
+// there is one the animation can be played from. By a side and none will do:
+// `why` says what was wrong with each.
+[[nodiscard]] bool PlayerBySide(RE::Actor *fallen, RE::Actor *player, std::string &why);
 
 // Keeps someone from turning: the sides are round their face. Not the player.
 void HoldHeading(RE::Actor *fallen, float heading);
@@ -53,6 +54,7 @@ struct PairRun
     RE::NiPoint3 from;
     float fromHeading = 0.0f;
     float markZ = 0.0f;
+    bool round = false;      // gone to round the fallen, not straight
     float apart = 0.0f;      // from the fallen at the least, when put there
 };
 

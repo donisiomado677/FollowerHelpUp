@@ -35,6 +35,10 @@ inline constexpr int kHelpSideCount = 3;
 // `apart` from them at the least. The pair slides them the rest.
 [[nodiscard]] Flat SideStand(Flat at, float heading, const HelpSide &side, float apart) noexcept;
 
+// Between two places round someone at `centre`, `t` 0 to 1: the shorter way
+// round them, never through them.
+[[nodiscard]] Flat RoundThem(Flat centre, Flat from, Flat to, float t) noexcept;
+
 // Which way `other` is from someone at `at` with this heading: -180..180.
 [[nodiscard]] float BearingOf(Flat at, float heading, Flat other) noexcept;
 

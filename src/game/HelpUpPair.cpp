@@ -45,6 +45,9 @@ constexpr float kPlayerGlide = 70.0f;      // the player is moved a metre at the
 // rest by itself.
 constexpr float kPlayerApart = 68.0f;
 constexpr float kLandsWithin = 0.3f;       // waited for at most, once put there
+// Where none within the metre will do (a slope), another side up to two off
+// (the user, 2026-12-19).
+constexpr float kPlayerFarGlide = 140.0f;
 constexpr float kSeekSeconds = 2.0f;       // no side in this long: none will play
 constexpr float kSeekEvery = 0.25f;
 constexpr float kRefusedAfter = 0.5f;      // no answer in this long: refused, and asked once more
@@ -228,34 +231,48 @@ void ToStage(PairRun &run, PairRun::Stage stage)
     run.stageAt = run.clock;
 }
 
-// The nearest side the helper can be put on, and the glide to it begun. All
-// is looked at before anyone is moved: the ground there, no wall on the way
-// or between it and the fallen, nobody nearer to it than the fallen. False,
-// and nobody moved, when none will do; `say` writes why.
-bool TakeSide(PairRun &run, RE::Actor *fallen, RE::Actor *helper, bool say)
+// The sides of the fallen looked at for this helper: the ground there, no wall
+// on the way or between it and the fallen, nobody nearer to it than the
+// fallen. The nearest that will do, and -1 for none. The player is put on one
+// within a metre; only if none of those will do, on another one further off.
+struct SideLook
+{
+    int side = -1;
+    bool over = false; // further than the metre: round the fallen
+    float rises[kHelpSideCount]{};
+    std::string looked; // of each side, for the log
+};
+SideLook LookForSide(RE::Actor *fallen, RE::Actor *helper, float reach)
 {
     const Flat at = FlatOf(fallen);
     const Flat from = FlatOf(helper);
     const RE::NiPoint3 fallenAt = fallen->GetPosition();
     const RE::NiPoint3 helperAt = helper->GetPosition();
     const RE::NiPoint3 up{0.0f, 0.0f, kChest};
-    float rises[kHelpSideCount]{};
-    RisesAtMarks(fallen, rises);
+    const bool player = helper->IsPlayerRef();
+    SideLook look;
+    RisesAtMarks(fallen, look.rises);
     unsigned out = 0;
-    std::string looked;
+    unsigned beyond = 0; // the player's metre
     for (int i = 0; i < kHelpSideCount; ++i)
     {
         const Flat mark = SideMark(at, fallen->GetAngleZ(), kHelpSides[i]);
-        const RE::NiPoint3 place{mark.x, mark.y, fallenAt.z + rises[i]};
+        const RE::NiPoint3 place{mark.x, mark.y, fallenAt.z + look.rises[i]};
         const float off = Apart(mark, from);
+        const bool over = player && off > kPlayerGlide;
+        // The far one is gone to round the fallen: half of the way is looked
+        // at by itself.
+        const Flat half = RoundThem(at, from, mark, 0.5f);
+        const RE::NiPoint3 middle{half.x, half.y, (helperAt.z + place.z) / 2.0f};
         std::string no;
-        if (helper->IsPlayerRef() ? off > kPlayerGlide : helperAt.GetDistance(fallenAt) > run.reach)
+        if (player ? off > kPlayerFarGlide : helperAt.GetDistance(fallenAt) > reach)
             no = "too far";
-        else if (rises[i] > kMaxRise || rises[i] < -kMaxDrop)
+        else if (look.rises[i] > kMaxRise || look.rises[i] < -kMaxDrop)
             no = "the ground does not fit";
         else if (std::abs(helperAt.z - place.z) > kMaxDrop)
             no = "another height";
-        else if (CastRay(fallen, helperAt + up, place + up).hit)
+        else if (over ? CastRay(fallen, helperAt + up, middle + up).hit || CastRay(fallen, middle + up, place + up).hit
+                     : CastRay(fallen, helperAt + up, place + up).hit)
             no = "a wall on the way";
         else if (CastRay(fallen, fallenAt + up, place + up).hit)
             no = "a wall by the fallen";
@@ -263,26 +280,42 @@ bool TakeSide(PairRun &run, RE::Actor *fallen, RE::Actor *helper, bool say)
             no = partner ? fmt::format("{} is nearer", NameAndId(partner)) : std::string{"nobody to see there"};
         if (!no.empty())
             out |= 1u << i;
-        looked += fmt::format("{}{} {:.0f} off, ground {:+.1f}, {}", looked.empty() ? "" : "; ", kHelpSides[i].name, off,
-                              rises[i], no.empty() ? "fits" : no);
+        if (over)
+            beyond |= 1u << i;
+        look.looked += fmt::format("{}{} {:.0f} off, ground {:+.1f}, {}", look.looked.empty() ? "" : "; ",
+                                   kHelpSides[i].name, off, look.rises[i],
+                                   !no.empty() ? no : over ? std::string{"fits, over a metre"} : std::string{"fits"});
     }
-    const int side = out == (1u << kHelpSideCount) - 1
-                         ? -1
-                         : ChooseHelpSide(at, fallen->GetAngleZ(), from, rises, out, kMaxRise, kMaxDrop);
-    if (side >= 0 || say)
+    constexpr unsigned kAll = (1u << kHelpSideCount) - 1;
+    for (const unsigned left : {out | beyond, out})
+        if (look.side < 0 && left != kAll)
+            look.side = ChooseHelpSide(at, fallen->GetAngleZ(), from, look.rises, left, kMaxRise, kMaxDrop);
+    look.over = look.side >= 0 && (beyond & (1u << look.side)) != 0;
+    return look;
+}
+
+// A side looked for and the glide to it begun; nobody is moved before all is
+// looked at. False, and nobody moved, when none will do; `say` writes why.
+bool TakeSide(PairRun &run, RE::Actor *fallen, RE::Actor *helper, bool say)
+{
+    const SideLook look = LookForSide(fallen, helper, run.reach);
+    if (look.side >= 0 || say)
         log::info("pair: {} by {}, {}, in combat {}: {}", NameAndId(helper), NameAndId(fallen),
-                  side < 0 ? std::string{"no side fits"} : fmt::format("put on the {} side", kHelpSides[side].name),
-                  helper->IsInCombat(), looked);
-    if (side < 0)
+                  look.side < 0 ? std::string{"no side fits"}
+                                : fmt::format("put on the {} side{}", kHelpSides[look.side].name,
+                                              look.over ? ", over a metre off" : ""),
+                  helper->IsInCombat(), look.looked);
+    if (look.side < 0)
         return false;
-    run.side = side;
+    run.side = look.side;
+    run.round = look.over;
     run.there = false;
-    run.from = helperAt;
+    run.from = helper->GetPosition();
     run.fromHeading = helper->GetAngleZ();
     run.apart = helper->IsPlayerRef() ? kPlayerApart : 0.0f;
     // Further out than the mark, the ground goes on as it went up to it.
-    const float further = (std::max)(run.apart, kHelpSides[side].distance) / kHelpSides[side].distance;
-    run.markZ = fallenAt.z + rises[side] * further;
+    const float mark = kHelpSides[look.side].distance;
+    run.markZ = fallen->GetPosition().z + look.rises[look.side] * (std::max)(run.apart, mark) / mark;
     ToStage(run, PairRun::Stage::Glide);
     return true;
 }
@@ -373,12 +406,18 @@ bool PairMayPlay(RE::Actor *fallen, RE::Actor *helper, bool cameraToo)
     return !cameraToo || !(fallen->IsPlayerRef() || helper->IsPlayerRef()) || !InFirstPerson();
 }
 
-bool PlayerBySide(RE::Actor *fallen, RE::Actor *player)
+bool PlayerBySide(RE::Actor *fallen, RE::Actor *player, std::string &why)
 {
-    return std::abs(player->GetPosition().z - fallen->GetPosition().z) <= kMaxDrop &&
-           std::ranges::any_of(kHelpSides, [&](const HelpSide &side) {
-               return Apart(SideMark(FlatOf(fallen), fallen->GetAngleZ(), side), FlatOf(player)) <= kPlayerGlide;
-           });
+    why.clear();
+    if (std::abs(player->GetPosition().z - fallen->GetPosition().z) > kMaxDrop ||
+        std::ranges::none_of(kHelpSides, [&](const HelpSide &side) {
+            return Apart(SideMark(FlatOf(fallen), fallen->GetAngleZ(), side), FlatOf(player)) <= kPlayerGlide;
+        }))
+        return false;
+    SideLook look = LookForSide(fallen, player, 0.0f);
+    if (look.side < 0)
+        why = std::move(look.looked);
+    return look.side >= 0;
 }
 
 void HoldHeading(RE::Actor *fallen, float heading)
@@ -471,10 +510,10 @@ PairStep StepPair(PairRun &run, float seconds, bool helperDown, bool helperKnock
         const float t = std::clamp(inStage / kGlideSeconds, 0.0f, 1.0f);
         const float eased = t * t * (3.0f - 2.0f * t);
         const float turn = Radians(TurnDegrees(run.fromHeading, fallen->GetAngleZ() + Radians(side.facing)));
-        helper->SetPosition(RE::NiPoint3{run.from.x + (mark.x - run.from.x) * eased,
-                                         run.from.y + (mark.y - run.from.y) * eased,
-                                         run.from.z + (run.markZ - run.from.z) * eased},
-                            true);
+        const Flat from{run.from.x, run.from.y};
+        const Flat to = run.round ? RoundThem(FlatOf(fallen), from, mark, eased)
+                                  : Flat{from.x + (mark.x - from.x) * eased, from.y + (mark.y - from.y) * eased};
+        helper->SetPosition(RE::NiPoint3{to.x, to.y, run.from.z + (run.markZ - run.from.z) * eased}, true);
         helper->SetHeading(Wrapped(run.fromHeading + turn * eased));
         run.there = t >= 1.0f;
         break;
