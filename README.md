@@ -390,8 +390,10 @@ GPL-3.0-or-later, so the plugin as a whole is under the GPL too. The notices of 
 library compiled into the DLL are in `THIRD-PARTY-NOTICES.txt`, and go into the archive
 beside it.
 
-- The help-up animations are the mod author's own. They are played by
-  [Animation Injector](https://www.nexusmods.com/skyrimspecialedition/mods/197945) ([skypia0147](https://github.com/skypia0147-dev/Animation-Injector) on GitHub), a mod
+- The help-up animations are the mod author's own, made with Animation Tool - HKX Edit by lSmoothl.
+  They are played by
+  [Animation Injector](https://www.nexusmods.com/skyrimspecialedition/mods/197945) by lSmoothl
+  ([source](https://github.com/skypia0147-dev/Animation-Injector)), without which they might never have happened; a mod
   of its own; none of its code is in this one.
 - The help-up mechanic began as our own work in a fork of
   [Follower Tactics](https://github.com/Whocares66-Dev/SkyrimFollowerTactics), where the
