@@ -11,6 +11,7 @@
 #include <cmath>
 #include <mutex>
 #include <numbers>
+#include <string>
 
 namespace fhu::game
 {
@@ -57,6 +58,10 @@ struct Ring
     // second before, and a raise looked like one that had not finished.
     bool finishing{false};
     float leaving{0.0f};
+    // The key in its middle, and how bright it is drawn now, 0 to 1.
+    RingKey key{RingKey::None};
+    std::string_view keyName;
+    float keyLit{0.0f};
 };
 
 // A ring is told its fill twice a second and grows by itself in between, for
@@ -214,6 +219,24 @@ void __stdcall Render()
             Draw::PathArcTo(draw, centre, radius, from, from + 2.0f * std::numbers::pi_v<float> * fill, 48);
             Draw::PathStroke(draw, IM_COL32(240, 214, 150, alpha(235.0f)), 0, thick);
         }
+        if (ring.key == RingKey::None || ring.finishing || ring.keyName.empty())
+            continue;
+        // The key: white on a dark disc when it will do, grey until then.
+        ring.keyLit += ((ring.key == RingKey::Bright ? 1.0f : 0.0f) - ring.keyLit) * (std::min)(1.0f, dt * 12.0f);
+        const float lit = ring.keyLit;
+        Draw::AddCircleFilled(draw, centre, radius - thick * 0.5f, IM_COL32(0, 0, 0, alpha(70.0f + 90.0f * lit)), 48);
+        const std::string text{ring.keyName};
+        const float own = Im::GetFontSize();
+        const Im::ImVec2 size = Im::CalcTextSize(text.c_str());
+        if (own <= 0.0f || size.x <= 0.0f)
+            continue;
+        // As large as a letter sits well, a long name smaller; never too small to read.
+        const float fit = (std::min)(24.0f * scale / own, 1.6f * radius / size.x);
+        const float by = (std::max)(fit, 12.0f * scale / own);
+        const Im::ImVec2 at{centre.x - size.x * by * 0.5f, centre.y - size.y * by * 0.5f};
+        const int shade = static_cast<int>(170.0f + 85.0f * lit);
+        Draw::AddText(draw, Im::GetFont(), own * by, at, IM_COL32(shade, shade, shade, alpha(110.0f + 145.0f * lit)),
+                      text.c_str());
     }
     if (gone)
         NoteAny();
@@ -237,6 +260,22 @@ void InstallHelpUpRings()
     static const auto *element = SKSEMenuFramework::AddHudElement(Render);
     g_drawing.store(true);
     log::info("ring: drawn over the fallen through SKSE Menu Framework{}", element ? "" : " (no element returned)");
+}
+
+bool HelpUpRingsDrawn()
+{
+    return g_drawing.load();
+}
+
+void KeyInHelpUpRing(std::uint32_t targetId, RingKey shown, std::string_view key)
+{
+    std::lock_guard lock(g_lock);
+    for (Ring &ring : g_rings)
+        if (ring.targetId == targetId && targetId != 0 && !ring.finishing)
+        {
+            ring.key = shown;
+            ring.keyName = key;
+        }
 }
 
 void ProjectHelpUpRings()

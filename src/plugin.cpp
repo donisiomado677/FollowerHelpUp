@@ -7,7 +7,9 @@
 #include "core/Version.h"
 #include "game/CombatArea.h"
 #include "game/Glow.h"
+#include "game/HelpKey.h"
 #include "game/HelpUp.h"
+#include "game/HelpUpPair.h"
 #include "game/HelpUpRing.h"
 #include "game/Log.h"
 #include "game/Menu.h"
@@ -35,6 +37,8 @@ void OnMessage(SKSE::MessagingInterface::Message *message)
         fhu::game::InstallMenu();
         fhu::game::InstallHelpUpRings();
         fhu::game::InstallPlayerPulse();
+        fhu::game::InstallPairs(); // after the pulse it runs on
+        fhu::game::InstallHelpKey();
         fhu::game::InstallPlayerDown();
         fhu::game::InstallOwnFall();
         break;

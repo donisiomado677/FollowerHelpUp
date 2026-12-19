@@ -7,6 +7,8 @@
 // (game/CombatArea.h), held by them with the same area made small, and after
 // three seconds there in all -- a knock stops the count, it does not undo it --
 // the fallen stands with 30% of their health; the helper pays in stamina.
+// The ring full, the raise plays its animation where one can be played
+// (game/HelpUpPair.h); the player starts theirs with a key.
 // While they hold there, half of the health they lose is given back to them. A ring over the fallen fills for that moment
 // (game/HelpUpRing.h). The player is neither raised nor a helper.
 
@@ -38,6 +40,11 @@ void EndAllHelpUps(const char *why);
 // Game thread, as the looks are (they come by the game's task queue), so the
 // lists need no lock.
 void NoteFallFrame();
+
+// Each frame, from the player's update: the help-up animation
+// (game/HelpUpPair.h) and the wait of a full ring for the player's key. Takes
+// the state lock when there is either.
+void TickHelpUpFrame(float seconds);
 
 // Before a save: a fallen follower kept down while a helper is by them is
 // let go, so that no save holds the flag; the next step keeps them again.

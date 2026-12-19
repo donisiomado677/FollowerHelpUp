@@ -167,12 +167,34 @@ HelpUpEnd AdvanceHelpUp(HelpUpState &state, const HelpUpSeen &seen, double now, 
     state.inReach = !(seen.distance > style.reach);
     state.lastStepAt = now;
     // The hair's breadth is for sums of half seconds that are not quite one.
-    if (clear && state.held + 1e-9 >= style.holdSeconds)
-        return HelpUpEnd::Raised;
+    if (state.held + 1e-9 < style.holdSeconds)
+        EmptyRing(state);
+    else
+    {
+        if (!RingFull(state))
+        {
+            state.fullSince = now;
+            // The wait has a clock of its own: an attempt whose ring filled
+            // late is not cut short in it.
+            if (seen.fullWaits)
+                state.deadline = (std::max)(state.deadline, now + kFullWaitSeconds + kFullGraceSeconds);
+        }
+        state.waited = state.waited || seen.fullWaits;
+        if (clear && !(seen.fullWaits && now - state.fullSince + 1e-9 < kFullWaitSeconds))
+            return HelpUpEnd::Raised;
+    }
 
     if (now >= state.deadline)
         return HelpUpEnd::Timeout;
     return HelpUpEnd::None;
+}
+
+bool FullRingRaises(const HelpUpState &state, const HelpUpSeen &seen, HelpUpEnd end) noexcept
+{
+    if (!RingFull(state) || !state.waited || seen.pairedByAnother || !seen.targetPresent || !seen.targetDown)
+        return false;
+    return end == HelpUpEnd::WalkedAway || end == HelpUpEnd::Strayed || end == HelpUpEnd::HelperDown ||
+           end == HelpUpEnd::HelperHurt || end == HelpUpEnd::Timeout;
 }
 
 float HelpUpProgress(const HelpUpState &state, double now, const HelpUpStyle &style) noexcept

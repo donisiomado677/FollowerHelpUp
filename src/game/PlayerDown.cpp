@@ -36,15 +36,11 @@ double SteadySeconds()
 
 std::vector<DefeatMod> g_supported{
     {"Death Alternative - Your Money or Your Life", "daymoyl.esm",
-     "Works with its default settings. A follower raised by another also has its Incapacitated debuff taken off."},
+     "Works with its default settings."},
     {"Acheron (and Acheron NG)", "Acheron.esm",
-     "Keep Defeat Followers alongside Player off, and set Mid Combat Event Chance to 0%. Followers can help only "
-     "while they are still fighting the enemy that beat you; if you were its last target, Acheron starts its "
-     "defeat event at once."},
+     "Turn off Defeat Followers alongside Player. Set Mid Combat Event Chance to 0%."},
     {"Shadow of Skyrim", "Shadow of Skyrim.esp",
-     "Set Bleedout Style to Animation: with Physics the ragdoll can throw you out of reach. Raise Bleedout Timer "
-     "to 20 s or more: at its default of 6 s its defeat event usually starts before a follower gets to you. Keep "
-     "Allow Revive on, so you stay down longer while a follower is standing."},
+     "Set Bleedout Style to Animation and Bleedout Timer to 20 s or more. Keep Allow Revive on."},
 };
 
 // Death Alternative's events: da_BeginBleedout is always the first of a

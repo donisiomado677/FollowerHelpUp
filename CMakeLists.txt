@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.21)
 
 project(
     FollowerHelpUp
-    VERSION 0.3.5
+    VERSION 0.4.0
     DESCRIPTION "SKSE plugin: followers help each other up from bleedout"
     LANGUAGES CXX
 )
@@ -45,8 +45,10 @@ target_sources(
         src/core/Approach.cpp
         src/core/Choose.cpp
         src/core/Distances.cpp
+        src/core/FacePoint.cpp
         src/core/FollowerKey.cpp
         src/core/Glow.cpp
+        src/core/HelpSide.cpp
         src/core/HelpUp.cpp
         src/core/OwnFall.cpp
         src/core/PlayClock.cpp
@@ -76,10 +78,14 @@ if(FHU_TESTS)
             tests/test_approach.cpp
             tests/test_choose.cpp
             tests/test_distances.cpp
+            tests/test_face_point.cpp
             tests/test_followerkey.cpp
             tests/test_glow.cpp
+            tests/test_help_side.cpp
             tests/test_helpup.cpp
+            tests/test_keys.cpp
             tests/test_own_fall.cpp
+            tests/test_pair_refusals.cpp
             tests/test_playclock.cpp
             tests/test_rearm.cpp
             tests/test_savedata.cpp
@@ -130,7 +136,9 @@ if(FHU_PLUGIN)
             src/game/Acheron.cpp
             src/game/CombatArea.cpp
             src/game/Glow.cpp
+            src/game/HelpKey.cpp
             src/game/HelpUp.cpp
+            src/game/HelpUpPair.cpp
             src/game/HelpUpRing.cpp
             src/game/Log.cpp
             src/game/Menu.cpp

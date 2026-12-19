@@ -522,3 +522,159 @@ TEST_CASE("the area holds a helper close on the way, and gives room to fight onc
     REQUIRE(HoldRadius(false, 150.0f) == 130.0f);
     REQUIRE(HoldRadius(false, 100.0f) == 100.0f);
 }
+
+// The paired animation (0.4.0): the ring full, the fallen stays down until the
+// pair plays, and no longer than ten seconds (the user, 2026-12-19).
+namespace
+{
+HelpUpSeen WaitingFor(float distance = 120.0f)
+{
+    HelpUpSeen seen = ByThem(distance);
+    seen.fullWaits = true;
+    return seen;
+}
+} // namespace
+
+TEST_CASE("the ring full, an animation to come is waited for; ten seconds without it, the plain raise", "[helpup]")
+{
+    HelpUpState state = BeginHelpUp(0.0, kStyle);
+    REQUIRE(AdvanceHelpUp(state, WaitingFor(), 1.0, kStyle) == HelpUpEnd::None);
+    REQUIRE_FALSE(RingFull(state));
+    REQUIRE(AdvanceHelpUp(state, WaitingFor(), 1.5, kStyle) == HelpUpEnd::None);
+    REQUIRE(RingFull(state));
+    REQUIRE(HelpUpProgress(state, 1.5, kStyle) == 1.0f);
+    // Past the 4 s an attempt may take in all: the wait has a clock of its own.
+    for (double at = 2.0; at < 1.5 + kFullWaitSeconds; at += 0.5)
+        REQUIRE(AdvanceHelpUp(state, WaitingFor(), at, kStyle) == HelpUpEnd::None);
+    REQUIRE(AdvanceHelpUp(state, WaitingFor(), 1.5 + kFullWaitSeconds, kStyle) == HelpUpEnd::Raised);
+}
+
+TEST_CASE("the ring full and no animation to come: raised at once, as ever", "[helpup]")
+{
+    HelpUpState state = BeginHelpUp(0.0, kStyle);
+    REQUIRE(AdvanceHelpUp(state, WaitingFor(), 2.0, kStyle) == HelpUpEnd::None);
+    // Nothing will play after all (first person, say).
+    REQUIRE(AdvanceHelpUp(state, ByThem(), 2.5, kStyle) == HelpUpEnd::Raised);
+}
+
+// The user, 2026-12-19: a full ring is never lost. Whatever becomes of the
+// helper while it waits, the fallen is raised, plainly.
+TEST_CASE("a full ring that waits is not lost with its helper: raised all the same", "[helpup]")
+{
+    const auto full = [] {
+        HelpUpState state = BeginHelpUp(0.0, kStyle);
+        REQUIRE(AdvanceHelpUp(state, WaitingFor(), 2.0, kStyle) == HelpUpEnd::None);
+        REQUIRE(RingFull(state));
+        return state;
+    };
+
+    HelpUpState walked = full();
+    HelpUpSeen away = WaitingFor(kStyle.reach + 50.0f);
+    away.helperLeavesWhenAway = true;
+    REQUIRE(AdvanceHelpUp(walked, away, 4.0, kStyle) == HelpUpEnd::None);
+    REQUIRE(AdvanceHelpUp(walked, away, 2.0 + kWalkAwaySeconds, kStyle) == HelpUpEnd::WalkedAway);
+    REQUIRE(FullRingRaises(walked, away, HelpUpEnd::WalkedAway));
+
+    HelpUpState strayed = full();
+    HelpUpSeen pulled = WaitingFor(kStyle.reach + 50.0f);
+    REQUIRE(AdvanceHelpUp(strayed, pulled, 2.0 + kStraySeconds, kStyle) == HelpUpEnd::Strayed);
+    REQUIRE(FullRingRaises(strayed, pulled, HelpUpEnd::Strayed));
+
+    HelpUpState hurt = full();
+    HelpUpSeen low = WaitingFor();
+    low.helperHealthShare = 0.1f;
+    REQUIRE(AdvanceHelpUp(hurt, low, 2.5, kStyle) == HelpUpEnd::HelperHurt);
+    REQUIRE(FullRingRaises(hurt, low, HelpUpEnd::HelperHurt));
+
+    HelpUpState fell = full();
+    HelpUpSeen down = WaitingFor();
+    down.helperAble = false;
+    REQUIRE(AdvanceHelpUp(fell, down, 2.5, kStyle) == HelpUpEnd::HelperDown);
+    REQUIRE(FullRingRaises(fell, down, HelpUpEnd::HelperDown));
+
+    // Walked off after the animation could no more play (on a horse, say).
+    HelpUpSeen rode = away;
+    rode.fullWaits = false;
+    REQUIRE(FullRingRaises(walked, rode, HelpUpEnd::WalkedAway));
+}
+
+TEST_CASE("a full ring raises nobody who is gone or up, and not as a fight ends", "[helpup]")
+{
+    HelpUpState state = BeginHelpUp(0.0, kStyle);
+    REQUIRE(AdvanceHelpUp(state, WaitingFor(), 2.0, kStyle) == HelpUpEnd::None);
+
+    HelpUpState up = state;
+    HelpUpSeen stood = WaitingFor();
+    stood.targetDown = false;
+    REQUIRE(AdvanceHelpUp(up, stood, 2.5, kStyle) == HelpUpEnd::AlreadyUp);
+    REQUIRE_FALSE(FullRingRaises(up, stood, HelpUpEnd::AlreadyUp));
+    REQUIRE_FALSE(FullRingRaises(state, WaitingFor(), HelpUpEnd::TargetGone));
+    REQUIRE_FALSE(FullRingRaises(state, WaitingFor(), HelpUpEnd::CombatOver));
+    REQUIRE_FALSE(FullRingRaises(state, WaitingFor(), HelpUpEnd::None));
+
+    // Both at once: the helper down, and the fallen up or dead.
+    stood.helperAble = false;
+    REQUIRE_FALSE(FullRingRaises(up, stood, HelpUpEnd::HelperDown));
+    HelpUpSeen gone = WaitingFor();
+    gone.helperAble = false;
+    gone.targetPresent = false;
+    REQUIRE_FALSE(FullRingRaises(state, gone, HelpUpEnd::HelperDown));
+}
+
+TEST_CASE("a ring not full, or one that waited for nothing, raises nobody by itself", "[helpup]")
+{
+    HelpUpState part = BeginHelpUp(0.0, kStyle);
+    REQUIRE(AdvanceHelpUp(part, WaitingFor(), 1.0, kStyle) == HelpUpEnd::None);
+    REQUIRE_FALSE(FullRingRaises(part, WaitingFor(), HelpUpEnd::WalkedAway));
+
+    // Still running over to a fallen whose time is all there: not by them.
+    HelpUpState running = BeginHelpUp(0.0, kStyle, 900.0f, true, kApproachMaxSeconds, kStyle.holdSeconds);
+    HelpUpSeen far = WaitingFor(900.0f);
+    far.helperAble = false;
+    REQUIRE(AdvanceHelpUp(running, far, 0.5, kStyle) == HelpUpEnd::HelperDown);
+    REQUIRE_FALSE(FullRingRaises(running, far, HelpUpEnd::HelperDown));
+
+    // No animation: the rule as it was without one.
+    HelpUpState plain = BeginHelpUp(0.0, kStyle, 120.0f, false, kApproachMaxSeconds, kStyle.holdSeconds);
+    HelpUpSeen knocked = ByThem();
+    knocked.helperKnocked = true;
+    REQUIRE(AdvanceHelpUp(plain, knocked, 0.5, kStyle) == HelpUpEnd::None);
+    REQUIRE_FALSE(FullRingRaises(plain, knocked, HelpUpEnd::HelperHurt));
+}
+
+TEST_CASE("another helper's animation is under way: the full ring is theirs", "[helpup]")
+{
+    HelpUpState state = BeginHelpUp(0.0, kStyle);
+    REQUIRE(AdvanceHelpUp(state, WaitingFor(), 2.0, kStyle) == HelpUpEnd::None);
+    HelpUpSeen seen = WaitingFor(kStyle.reach + 50.0f);
+    seen.pairedByAnother = true;
+    REQUIRE_FALSE(FullRingRaises(state, seen, HelpUpEnd::Strayed));
+}
+
+TEST_CASE("a helper knocked about as the ten seconds end raises them once back, and from there in the end", "[helpup]")
+{
+    HelpUpState state = BeginHelpUp(0.0, kStyle);
+    REQUIRE(AdvanceHelpUp(state, WaitingFor(), 1.5, kStyle) == HelpUpEnd::None);
+    HelpUpSeen knocked = WaitingFor();
+    knocked.helperKnocked = true;
+    const double over = 1.5 + kFullWaitSeconds;
+    REQUIRE(AdvanceHelpUp(state, knocked, over, kStyle) == HelpUpEnd::None);
+    HelpUpState never = state;
+    REQUIRE(AdvanceHelpUp(state, WaitingFor(), over + 0.5, kStyle) == HelpUpEnd::Raised);
+    REQUIRE(AdvanceHelpUp(never, knocked, over + kFullGraceSeconds, kStyle) == HelpUpEnd::Timeout);
+    REQUIRE(FullRingRaises(never, knocked, HelpUpEnd::Timeout));
+}
+
+TEST_CASE("whoever comes next to a full ring has their own ten seconds; time spent empties it", "[helpup]")
+{
+    HelpUpState next = BeginHelpUp(20.0, kStyle, 120.0f, false, kApproachMaxSeconds, kStyle.holdSeconds);
+    REQUIRE_FALSE(RingFull(next));
+    REQUIRE(AdvanceHelpUp(next, WaitingFor(), 20.5, kStyle) == HelpUpEnd::None);
+    REQUIRE(RingFull(next));
+    REQUIRE(AdvanceHelpUp(next, WaitingFor(), 20.5 + kFullWaitSeconds - 0.5, kStyle) == HelpUpEnd::None);
+    REQUIRE(FullRingRaises(next, WaitingFor(), HelpUpEnd::Strayed));
+    next.held = 0.0; // a raise that did not take
+    REQUIRE(AdvanceHelpUp(next, WaitingFor(), 30.5, kStyle) == HelpUpEnd::None);
+    REQUIRE_FALSE(RingFull(next));
+    REQUIRE_FALSE(FullRingRaises(next, WaitingFor(), HelpUpEnd::Strayed));
+}
