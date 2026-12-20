@@ -7,6 +7,7 @@
 #include "game/Log.h"
 #include "game/OwnFall.h"
 #include "game/RunOrder.h"
+#include "game/ShakeWatch.h"
 
 #include <atomic>
 #include <chrono>
@@ -39,6 +40,7 @@ struct PlayerUpdate
         KeepOrderedOutOfCombat();
         // The animation of a raise, and the key in a full ring.
         TickHelpUpFrame(delta);
+        WatchShake(); // test build only
     }
     static inline REL::Relocation<decltype(Thunk)> original;
 };
