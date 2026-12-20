@@ -1,4 +1,4 @@
-"""Draws the glow textures of Follower Help Up: a soft gradient, clear at the
+"""Draws the glow texture of Follower Help Up: a soft gradient, clear at the
 top and deepening to a colour at the bottom, which an effect shader runs over
 an actor. One per colour, as 32-bit DDS with mipmaps, into
 assets/Textures/FollowerHelpUp/. Our own drawing: nothing is read from the game.
@@ -14,8 +14,7 @@ START = 0.25
 MAX_ALPHA = 228
 
 COLOURS = {
-    'GlowGreen.dds': (0x24, 0x8C, 0x2C),  # the stamina bar's green, dimmed
-    'GlowGold.dds': (0x8C, 0x6C, 0x12),   # gold
+    'GlowGold.dds': (0x8C, 0x6C, 0x12),  # gold
 }
 
 

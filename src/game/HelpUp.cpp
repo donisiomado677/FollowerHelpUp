@@ -238,9 +238,6 @@ DownSince *FallOf(std::uint32_t id)
 // looks is dated with.
 double g_now = 0.0;
 
-// Who has glowed for whom (core/Glow.h): once a reason, no flicker.
-GlowMemory g_glows;
-
 struct Stat
 {
     float current = 0.0f;
@@ -1115,10 +1112,6 @@ bool Step(Attempt &attempt, double now)
                                : "the fallback NOT given -- on under the area, no rest");
         }
     }
-    // Let go too hurt to go on: red, once.
-    if (const Glow glow = GlowFor(end); glow != Glow::None && helper && !helper->IsPlayerRef() &&
-                                        g_glows.ShouldGlow(attempt.targetId, attempt.helperId, glow, now))
-        FlashGlow(helper, glow, ToString(end));
     Conclude(attempt, helper, target, end, now, RestsAfter(end) && !onUnderArea);
     return true;
 }
@@ -1343,13 +1336,6 @@ bool ChooseAndBegin(double now, const std::vector<RE::Actor *> &followers)
         const auto still = std::ranges::find(fallen, u.targetId, &FallenSeen::id);
         return still == fallen.end() || helped(*still);
     });
-    {
-        std::vector<ActorId> waiting;
-        for (const FallenSeen &f : fallen)
-            if (!helped(f))
-                waiting.push_back(f.id);
-        g_glows.KeepOnly(waiting);
-    }
     for (std::size_t i = 0; i < fallen.size(); ++i)
         if (fallen[i].raisedThisFight && !helped(fallen[i]) &&
             std::ranges::find(g_unhelped, fallen[i].id, &Unhelped::targetId) == g_unhelped.end())
@@ -1430,9 +1416,6 @@ bool ChooseAndBegin(double now, const std::vector<RE::Actor *> &followers)
         {
             const HelperSeen &helper = helpers[h];
             const NoHelp why = WhyNoHelp(helper, i, one.id, g_style.reach, one.first);
-            // Too tired or too hurt to come: a glow on them, once (core/Glow.h).
-            if (!able[h]->IsPlayerRef() && g_glows.ShouldGlow(one.id, helper.id, GlowFor(why), now))
-                FlashGlow(able[h], GlowFor(why), ToString(why));
             // Free to help, and sent to someone else who is down.
             const char *words = why == NoHelp::None ? "went to someone else" : ToString(why);
             std::string numbers;
@@ -1905,7 +1888,6 @@ void ResetHelpUps()
     TakeBalance();
     g_unhelped.clear();
     g_downSince.clear();
-    g_glows.Clear();
     g_fallFighters.clear();
     g_fallFoes.clear();
     ForgetFoeWatch();

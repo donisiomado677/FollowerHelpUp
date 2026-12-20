@@ -41,6 +41,8 @@ On Skyrim 1.6.1170. On other versions runs go as in 0.4.0.
   Framework's *Disable Bleedout Recovery*, Last Man Standing). The flag is put back after. Not yet
   tried in play.
 - A follower who got no nearer to you on a run lets another go first.
+- The green and the red glow on a follower who cannot help are gone. The gold of a help up stays;
+  its switch in the menu is now *Help up glow*. Why nobody comes is in the log.
 
 ## Changes in 0.4.0
 
@@ -140,10 +142,7 @@ while the helper runs over, filling during the 3 seconds they hold. One ring for
 however many are helping them.
 
 **Glow.** While a help up holds, helper and fallen glow gold; it fades when the helper steps
-out of reach, or when the fallen stands. A follower who cannot go glows for a moment instead:
-green when too tired (not the stamina a raise costs) or still resting after an attempt given
-up, red when too hurt. Once for each reason,
-never a light that stays on. The switch is *Followers glow* in the menu, on by default.
+out of reach, or when the fallen stands. The switch is *Help up glow* in the menu, on by default.
 
 **Animations.** Optional: they need [Animation Injector](https://www.nexusmods.com/skyrimspecialedition/mods/197945)
 (tested with 1.1.7), no Nemesis or Pandora run. When the ring is full, the helper is put by the
@@ -375,7 +374,7 @@ Safe both ways.
   mark off before every save; a save never holds it. Removing the mod with it switched on
   leaves an ordinary mortal character (tried in play).
 - The glows are copies of a Skyrim.esm shader made while the game runs, with the mod's own
-  textures (`Textures\FollowerHelpUp`); every one still on is ended before a save.
+  texture (`Textures\FollowerHelpUp`); every one still on is ended before a save.
 - What a help up changes in the game is what a potion would: the fallen's health goes up,
   the helper's stamina goes down.
 - While a follower runs over, their combat AI is given an area to move to -- an object of

@@ -135,7 +135,7 @@ SKSEPluginLoad(const SKSE::LoadInterface *skse)
     SKSE::Init(skse, {.log = false});
 
     fhu::log::info("{} {} loaded (game {})", fhu::kModName, fhu::Version(), skse->RuntimeVersion().string("."));
-    fhu::log::info("TEST BUILD run-auto-8 (not a release): the way to run chosen by itself, the runner style to "
+    fhu::log::info("TEST BUILD run-auto-9 (not a release): the way to run chosen by itself, the runner style to "
                    "fallen followers too, followers raised under another mod's no-recovery flag");
     fhu::game::LoadSettings();
 

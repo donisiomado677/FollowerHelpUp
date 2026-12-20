@@ -145,13 +145,13 @@ void __stdcall Render()
     }
     Note("Stand by them until the ring fills. Costs stamina.");
     bool glow = CurrentDistances().glow;
-    if (Im::Checkbox("Followers glow", &glow))
+    if (Im::Checkbox("Help up glow", &glow))
     {
         CurrentDistances().glow = glow;
         SetGlowOn(glow);
-        log::info("menu: followers glow: {}", glow ? "on" : "off");
+        log::info("menu: help up glow: {}", glow ? "on" : "off");
     }
-    Note("Gold: helping. Green: too tired to help. Red: too hurt to help.");
+    Note("Helper and fallen glow gold while the ring fills.");
     Im::Separator();
 
     Im::TextUnformatted("Run distance");

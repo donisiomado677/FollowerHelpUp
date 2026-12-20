@@ -1,10 +1,9 @@
 #pragma once
-// The glow on a follower who cannot help (core/Glow.h): an effect shader,
-// played on them for a moment. Nothing of it is saved: before a save, every
-// glow of ours still on is ended (ForgetGlowsBeforeSave).
+// The gold glow on a helper and the one they help up (core/Glow.h): an effect
+// shader of our own making. Nothing of it is saved: before a save, every glow
+// of ours still on is ended (ForgetGlowsBeforeSave).
 
 #include "core/Glow.h"
-
 
 namespace RE
 {
@@ -14,16 +13,7 @@ class Actor;
 namespace fhu::game
 {
 
-// How a shader of Skyrim.esm is used: as it is, or copied while the game
-// runs and given our own texture (assets/Textures/FollowerHelpUp) and colour.
-enum class Recolour : unsigned char
-{
-    None,
-    Green,
-    Gold
-};
-
-// How a copy differs from the plain recolour: its own texture, colour,
+// How a copy differs from the plain gold made of red: its own texture, colour,
 // strength, edge or breathing.
 struct GoldLook
 {
@@ -36,11 +26,12 @@ struct GoldLook
     float pulseHz = 0.0f;          // and how fast
 };
 
+// A shader of Skyrim.esm, copied while the game runs and given our own texture
+// (assets/Textures/FollowerHelpUp) and colour.
 struct GlowShader
 {
     const char *name;
-    unsigned int formId; // in Skyrim.esm: the shader, or the one copied
-    Recolour recolour;
+    unsigned int formId; // in Skyrim.esm: the one copied
     GoldLook look{};
 };
 
@@ -48,11 +39,6 @@ struct GlowShader
 // set from them after each load.
 [[nodiscard]] bool GlowOn();
 void SetGlowOn(bool on);
-
-// Plays the glow on `actor` for a moment, if the switch is on; `why` is
-// what the log says of it (green is both too tired and resting).
-// Game thread. Never on the player.
-void FlashGlow(RE::Actor *actor, Glow glow, const char *why = nullptr);
 
 // The gold of a help up on `actor` (the helper or the one they raise): kept
 // on while `on`, started again if it ended (a save ends it), and let fade
