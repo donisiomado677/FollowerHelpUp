@@ -274,6 +274,16 @@ bool BleedingOut(RE::Actor *actor)
     return actor && actor->AsActorState() && actor->AsActorState()->IsBleedingOut();
 }
 
+// Whether a fall of the player's is this mod's to help in. Only with a defeat
+// mod we have tested: the switch is hidden without one, and an untested mod's
+// bleedout (Price of Defeat, say) may refuse the raise. With the own fall
+// (game/OwnFall.h) the player always counts: nobody coming means death.
+bool HelpsThePlayer()
+{
+    return CurrentSettings().enabled &&
+           ((CurrentDistances().helpPlayer && AnyDefeatModLoaded()) || PlayerDownByOwnFall());
+}
+
 // The player stands by someone only while they hold their own movement: a
 // defeat mod's blackout or scene takes it away (Death Alternative's
 // blackout, seen 2026-12-13: the player counted as a helper on a black
@@ -959,7 +969,7 @@ bool Step(Attempt &attempt, double now)
     const bool coveredOnTheWay = attempt.state.walking && CoversOnTheWay(helper);
     Stat health = ReadStat(helper, RE::ActorValue::kHealth);
     if (seen.helperAble && attempt.lastHealth >= 0.0f &&
-        ((!attempt.state.walking && !(seen.distance > g_style.reach)) || coveredOnTheWay))
+        ((!attempt.state.walking && !(seen.distance > ReachOf(attempt.state, g_style))) || coveredOnTheWay))
     {
         const float back = ShieldRefund(attempt.lastHealth, health.current, g_style.shield);
         if (auto *owner = helper->AsActorValueOwner(); owner && back > 0.0f)
@@ -1041,10 +1051,12 @@ bool Step(Attempt &attempt, double now)
         if (running)
             SayRun(helper, target, seen.distance, UnderRunOrder(helper), now);
         else
-            EndRun(helper, attempt.helperId, "arrived", now);
+            EndRun(helper, attempt.helperId, attempt.state.nearEnough ? "stopped near enough" : "arrived", now);
         PresentHelpUpProgress(attempt, now);
         // The ring full: a follower plays it at once. The player is asked for
         // the key (TickHelpUpFrame).
+        // From the plain reach, near or not: no slide from further, they come
+        // closer while the ring fills or the raise has no animation.
         if (RingFull(attempt.state) && helper && target && !helper->IsPlayerRef() && !PairedBy(attempt.targetId) &&
             WaitsForPair(target, helper))
         {
@@ -1088,14 +1100,21 @@ bool Step(Attempt &attempt, double now)
         }
         else
         {
+            // The runner style has no order to fall back on (the user,
+            // 2026-12-20: the order only beside mods like Fight With Me). It
+            // counts as failed, so another goes first; it began again at once
+            // with nothing changed until then (review, 2026-12-20).
+            const bool runner = RunModeOf(helper) == RunMode::RunnerStyle;
             // The fallback the user asked for: stuck this long under the area
             // alone (standing, or walking into bodies).
-            const bool given = OrderRunToPlayer(helper);
-            onUnderArea = !given;
+            const bool given = !runner && OrderRunToPlayer(helper);
+            onUnderArea = !given && !runner;
             log::info("order: {} not getting to the player under the area alone ({:.0f} away; no {:.0f} closer in "
                       "{:.0f} s, or out of time) -- {}",
                       NameAndId(helper), seen.distance, kStallProgress, kStallSeconds,
-                      given ? "the order as the fallback" : "the fallback NOT given -- on under the area, no rest");
+                      given    ? "the order as the fallback"
+                      : runner ? "counted as failed, another goes first"
+                               : "the fallback NOT given -- on under the area, no rest");
         }
     }
     // Let go too hurt to go on: red, once.
@@ -1288,11 +1307,7 @@ bool ChooseAndBegin(double now, const std::vector<RE::Actor *> &followers)
         saidPlayerBleeding = engineBleeding;
     }
     std::vector<RE::Actor *> maybeDown = followers;
-    // Only with a defeat mod we have tested: the switch is hidden without one, and an
-    // untested mod's bleedout (Price of Defeat, say) may refuse the raise.
-    // With the own fall (game/OwnFall.h) the player always counts: nobody
-    // coming means death.
-    if ((CurrentDistances().helpPlayer && AnyDefeatModLoaded()) || PlayerDownByOwnFall())
+    if (HelpsThePlayer())
         maybeDown.push_back(RE::PlayerCharacter::GetSingleton());
     for (RE::Actor *actor : maybeDown)
     {
@@ -1558,8 +1573,10 @@ bool TickHelpUps(double now, const std::vector<RE::Actor *> &followers)
     NoteFallFight(player, followers);
     SayFoes(player, FallFoeHandles(), isDown, player && InOurPair(player->GetFormID()), now);
     // After the log has seen them as they were.
+    // A fall of the player's that is not ours is left alone, the enemies too.
+    const bool isOurFall = isDown && HelpsThePlayer();
     std::vector<RE::Actor *> fallenNow;
-    if (isDown)
+    if (isOurFall)
         fallenNow.push_back(player);
     for (RE::Actor *a : followers)
         if (a && !a->IsDead() && BleedingOut(a))
@@ -1567,7 +1584,7 @@ bool TickHelpUps(double now, const std::vector<RE::Actor *> &followers)
     for (RE::Actor *a : fallenNow)
         KeepFallen(a);
     LetRaisedGo(fallenNow);
-    if (isDown)
+    if (isOurFall)
         TurnFoes(player, FallFoeHandles(), followers);
     g_fightOn = partyFighting;
     WatchSentBack(now);
@@ -1852,7 +1869,7 @@ void NoteFallFrame()
 {
     auto *player = RE::PlayerCharacter::GetSingleton();
     static bool wasDown = false;
-    const bool isDown = player && BleedingOut(player);
+    const bool isDown = player && BleedingOut(player) && HelpsThePlayer();
     if (isDown)
     {
         const std::vector<RE::Actor *> party = PartyNearby();

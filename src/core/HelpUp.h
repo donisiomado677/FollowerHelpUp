@@ -105,6 +105,12 @@ inline constexpr double kFullGraceSeconds = 5.0;
 // Whether the helper should rest from helping after this end.
 [[nodiscard]] bool RestsAfter(HelpUpEnd end) noexcept;
 
+// A runner no nearer for this long, and within this much of the reach, is by
+// them: the combat area sets them down short of it at times (played
+// 2026-12-20: 6 of 14 runs given up ended 220 to 290 away).
+inline constexpr float kNearMargin = 100.0f;
+inline constexpr double kNearStallSeconds = 2.0;
+
 struct HelpUpState
 {
     double startedAt{0.0};
@@ -121,6 +127,9 @@ struct HelpUpState
     // once within reach.
     bool walking{false};
     ApproachState walk{};
+    // Stopped short of the reach (kNearMargin): this attempt's reach is that
+    // much longer.
+    bool nearEnough{false};
     // What broke the moment by them, for the log: how many times a clear
     // stretch was ended by a knock, and by a step out of reach. A knock
     // that lasts several ticks is one.
@@ -146,6 +155,9 @@ inline void EmptyRing(HelpUpState &state) noexcept
     state.fullSince = -1.0;
     state.waited = false;
 }
+
+// How far from the fallen this attempt's helper may be and still be by them.
+[[nodiscard]] float ReachOf(const HelpUpState &state, const HelpUpStyle &style) noexcept;
 
 // An attempt begun `distance` from the fallen. With `run`, and from further
 // than the reach, a walk over comes first, bounded by `maxWalkSeconds`.

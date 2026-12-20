@@ -266,6 +266,35 @@ TEST_CASE("a run that gets no closer is given up, and rested after", "[helpup]")
     REQUIRE(AdvanceHelpUp(up, stood, 1.0, kStyle) == HelpUpEnd::AlreadyUp);
 }
 
+TEST_CASE("a runner who stops a step short is by them all the same", "[helpup]")
+{
+    // Played 2026-12-20: six of fourteen runs given up ended 220 to 290 away.
+    HelpUpState state = BeginHelpUp(0.0, kStyle, 800.0f, true);
+    REQUIRE(AdvanceHelpUp(state, ByThem(260.0f), 2.0, kStyle) == HelpUpEnd::None);
+    // Near, but they may still be coming.
+    REQUIRE(AdvanceHelpUp(state, ByThem(250.0f), 3.5, kStyle) == HelpUpEnd::None);
+    REQUIRE(state.walking);
+    REQUIRE(ReachOf(state, kStyle) == kStyle.reach);
+    REQUIRE(AdvanceHelpUp(state, ByThem(255.0f), 2.0 + kNearStallSeconds, kStyle) == HelpUpEnd::None);
+    REQUIRE_FALSE(state.walking);
+    REQUIRE(ReachOf(state, kStyle) == kStyle.reach + kNearMargin);
+    // The time by them adds up from there.
+    REQUIRE(AdvanceHelpUp(state, ByThem(270.0f), 5.0, kStyle) == HelpUpEnd::None);
+    REQUIRE(state.held == 1.0);
+    // Further than that is out of reach still.
+    REQUIRE(AdvanceHelpUp(state, ByThem(kStyle.reach + kNearMargin + 10.0f), 5.25, kStyle) == HelpUpEnd::None);
+    REQUIRE(state.held == 1.0);
+    REQUIRE_FALSE(state.inReach);
+    REQUIRE(AdvanceHelpUp(state, ByThem(270.0f), 5.75, kStyle) == HelpUpEnd::Raised);
+
+    // Stuck further off is given up, as before.
+    HelpUpState stuck = BeginHelpUp(0.0, kStyle, 800.0f, true);
+    const float tooFar = kStyle.reach + kNearMargin + 1.0f;
+    REQUIRE(AdvanceHelpUp(stuck, ByThem(tooFar), 0.5, kStyle) == HelpUpEnd::None);
+    REQUIRE(AdvanceHelpUp(stuck, ByThem(tooFar), 0.5 + kNearStallSeconds, kStyle) == HelpUpEnd::None);
+    REQUIRE(AdvanceHelpUp(stuck, ByThem(tooFar), 0.5 + kStallSeconds, kStyle) == HelpUpEnd::Unreached);
+}
+
 TEST_CASE("help up, or a run begun within reach, walks nowhere", "[helpup]")
 {
     REQUIRE_FALSE(BeginHelpUp(0.0, kStyle, 800.0f, false).walking);
