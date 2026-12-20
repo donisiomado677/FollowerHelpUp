@@ -42,6 +42,11 @@ void InstallPartners();
 [[nodiscard]] bool PartnerAsked(std::uint32_t id);
 // It said "up" and not "down" again since.
 [[nodiscard]] bool PartnerSaidUp(std::uint32_t id);
+// It let go of them, and they are in the engine's bleedout still. Told how
+// they are now, and forgets it the first time they are not.
+[[nodiscard]] bool PartnerOver(std::uint32_t id, bool bleedingOut);
+// Not taken: a fall our own has begun ends by its rules.
+void RefusePartner(std::uint32_t id);
 // Its name, for the log; empty when none has them.
 [[nodiscard]] std::string PartnerOf(std::uint32_t id);
 
@@ -49,8 +54,9 @@ void InstallPartners();
 bool AskPartner(RE::Actor *actor, float healthShare);
 
 // Each look: the silent ones and the dead forgotten, and what became of the
-// help told to the rest. `now` in seconds of play.
-void StepPartners(double now, const std::function<bool(std::uint32_t)> &helped);
+// help told to the rest. `now` in seconds of play. Returned: those whose raise
+// was asked for and came to nothing.
+[[nodiscard]] std::vector<std::uint32_t> StepPartners(double now, const std::function<bool(std::uint32_t)> &helped);
 void TellPartners(const std::function<HelpState(std::uint32_t)> &stateOf);
 
 // What was said above goes out. Game thread, no lock held.

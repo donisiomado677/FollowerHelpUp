@@ -1480,7 +1480,9 @@ int FallFoesLeft()
 bool TickHelpUps(double now, const std::vector<RE::Actor *> &followers)
 {
     g_now = now;
-    StepPartners(now, BeingHelped);
+    // A raise that its mod never answered is not their one of this fight.
+    for (const std::uint32_t id : StepPartners(now, BeingHelped))
+        std::erase_if(g_raised, [id](const Raised &r) { return r.targetId == id; });
     if (g_balancePending && g_attempts.empty())
     {
         TakeBalance();

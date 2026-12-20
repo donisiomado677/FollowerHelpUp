@@ -31,6 +31,7 @@ PartnerFalls::Heard PartnerFalls::Down(ActorId id, std::string_view mod, float s
         return Heard::Again;
     }
     std::erase(saidUp_, id);
+    std::erase(over_, id);
     const PartnerFall begun{.id = id, .mod = std::string(mod), .left = left};
     if (fall)
     {
@@ -83,6 +84,16 @@ bool PartnerFalls::SaidUp(ActorId id) const noexcept
     return std::ranges::find(saidUp_, id) != saidUp_.end();
 }
 
+bool PartnerFalls::Over(ActorId id) const noexcept
+{
+    return std::ranges::find(over_, id) != over_.end();
+}
+
+void PartnerFalls::SeenUp(ActorId id) noexcept
+{
+    std::erase(over_, id);
+}
+
 std::vector<ActorId> PartnerFalls::Ids() const
 {
     std::vector<ActorId> ids;
@@ -104,7 +115,10 @@ std::vector<PartnerFall> PartnerFalls::Step(double seconds, const std::function<
             silent.push_back(fall);
     }
     for (const PartnerFall &fall : silent)
+    {
         Forget(fall.id);
+        over_.push_back(fall.id);
+    }
     return silent;
 }
 
@@ -117,6 +131,7 @@ void PartnerFalls::Clear() noexcept
 {
     falls_.clear();
     saidUp_.clear();
+    over_.clear();
 }
 
 PartnerFall *PartnerFalls::Find(ActorId id) noexcept
@@ -131,6 +146,7 @@ bool PartnerFalls::End(ActorId id, std::string_view mod)
     if (!fall || !SameName(fall->mod, mod))
         return false;
     Forget(id);
+    over_.push_back(id);
     return true;
 }
 

@@ -62,6 +62,10 @@ class PartnerFalls
     [[nodiscard]] const PartnerFall *Of(ActorId id) const noexcept;
     // The last of them ended by "up", and no new fall since.
     [[nodiscard]] bool SaidUp(ActorId id) const noexcept;
+    // Ended by a word or by silence, and they have not been seen on their feet
+    // since (SeenUp).
+    [[nodiscard]] bool Over(ActorId id) const noexcept;
+    void SeenUp(ActorId id) noexcept;
     [[nodiscard]] std::vector<ActorId> Ids() const;
     [[nodiscard]] bool Empty() const noexcept
     {
@@ -73,7 +77,7 @@ class PartnerFalls
     // silent on are forgotten, and returned.
     [[nodiscard]] std::vector<PartnerFall> Step(double seconds, const std::function<bool(ActorId)> &helped);
 
-    void Forget(ActorId id);
+    void Forget(ActorId id); // as if it had never been said
     void Clear() noexcept;
 
   private:
@@ -82,6 +86,7 @@ class PartnerFalls
 
     std::vector<PartnerFall> falls_;
     std::vector<ActorId> saidUp_;
+    std::vector<ActorId> over_;
 };
 
 } // namespace fhu

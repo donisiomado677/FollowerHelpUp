@@ -54,9 +54,13 @@ Hold HoldOf(RE::Actor *actor)
         return Hold::None;
     HoldSeen seen;
     seen.player = actor->IsPlayerRef();
-    // A fall our own has begun ends by its rules, whatever a mod says of it
-    // meanwhile. With a partner's file there the own fall never begins.
-    seen.partner = PartnerHolds(actor) && !(seen.player && PlayerDownByOwnFall());
+    seen.partner = PartnerHolds(actor);
+    // With a partner's file there the own fall never begins.
+    if (seen.partner && seen.player && PlayerDownByOwnFall())
+    {
+        RefusePartner(actor->GetFormID());
+        seen.partner = false;
+    }
     seen.partnerThere = AnyPartnerMod();
     seen.deathAlternative = seen.player && PlayerDown();
     seen.acheron = AcheronDefeated(actor);
@@ -64,6 +68,7 @@ Hold HoldOf(RE::Actor *actor)
     seen.shadowHolds = seen.shadowRuns && ShadowOfSkyrimHolds();
     const auto *state = actor->AsActorState();
     seen.bleedingOut = state && state->IsBleedingOut();
+    seen.partnerOver = PartnerOver(actor->GetFormID(), seen.bleedingOut);
     return WhoHolds(seen);
 }
 

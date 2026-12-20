@@ -1,7 +1,6 @@
 #include "game/PlayTime.h"
 
 #include "core/PlayClock.h"
-#include "game/Partners.h"
 #include "game/PlayerDown.h"
 #include "game/PlayerPulse.h"
 
@@ -36,8 +35,8 @@ PlayClock g_clock;
     // turns their AI off): the game still runs for the follower coming over.
     if (PlayerDown())
         return true;
-    // So may Shadow of Skyrim's hold, and one told of over the API.
-    if (ShadowOfSkyrimHolds() || PartnerHolds(RE::PlayerCharacter::GetSingleton()))
+    // So may Shadow of Skyrim's hold.
+    if (ShadowOfSkyrimHolds())
         return true;
     // Not paused, and still not running: the end of a load, behind the fade,
     // where the player is not updated yet (core/PlayClock.h, PulseFelt).

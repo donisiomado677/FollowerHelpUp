@@ -59,6 +59,7 @@ struct Held
     bool player{false};
     Way way{Way::AtOnce};
     bool posed{false};
+    bool madeEssential{false}; // the record's flag is ours, off again as they stand
     bool asked{false};
     bool standing{false}; // on their feet, the word still owed
     int help{0};
@@ -130,6 +131,23 @@ bool IsHeld(std::uint32_t id)
     return std::ranges::any_of(g_held, [id](const Held &h) { return h.id == id; });
 }
 
+void MakeEssential(RE::Actor *actor, bool on)
+{
+    if (auto *base = actor->GetActorBase())
+        base->actorData.actorBaseFlags.set(on, RE::ACTOR_BASE_DATA::Flag::kEssential);
+    actor->GetActorRuntimeData().boolFlags.set(on, RE::Actor::BOOL_FLAGS::kEssential);
+}
+
+// Nothing of ours is on them any more: every way out comes through here.
+void LetGo(Held &held, RE::Actor *actor)
+{
+    Keep(held, actor, false);
+    if (std::exchange(held.madeEssential, false))
+        MakeEssential(actor, false);
+    if (held.player && held.posed)
+        PlayerControls(true);
+}
+
 void PutDown(RE::Actor *actor)
 {
     if (!actor || actor->IsDead() || IsHeld(actor->GetFormID()))
@@ -159,10 +177,12 @@ void Pose(Held &held, RE::Actor *actor)
     const auto *state = actor->AsActorState();
     if (state && state->IsBleedingOut())
         return;
-    // The engine's own way down, for which they have to be essential.
-    auto &flags = actor->GetActorRuntimeData().boolFlags;
-    const bool essential = flags.all(RE::Actor::BOOL_FLAGS::kEssential);
-    flags.set(RE::Actor::BOOL_FLAGS::kEssential);
+    // The engine's own way down, for which they have to be essential. On the
+    // record too: on the actor alone the engine takes it off within a frame.
+    auto *base = actor->GetActorBase();
+    const bool essential = !base || base->IsEssential();
+    held.madeEssential = !essential;
+    MakeEssential(actor, true);
     auto *owner = actor->AsActorValueOwner();
     owner->DamageActorValue(RE::ActorValue::kHealth, owner->GetActorValue(RE::ActorValue::kHealth) + 1.0f);
     log::info("pose: {:08X} was essential {}, in bleedout now {}", held.id, essential,
@@ -172,13 +192,12 @@ void Pose(Held &held, RE::Actor *actor)
 void Stand(Held &held, RE::Actor *actor)
 {
     held.standing = true;
+    // The health before the essential flag goes: at nothing they would die.
     Keep(held, actor, false);
     HealthTo(actor, held.share);
+    LetGo(held, actor);
     if (held.player)
-    {
         actor->NotifyAnimationGraph("BleedoutStop");
-        PlayerControls(true);
-    }
     log::info("stands: {:08X}, health to {:.0f}%", held.id, held.share * 100.0f);
 }
 
@@ -259,8 +278,14 @@ bool Step(Held &held, float seconds)
 {
     const auto pointer = held.actor.get();
     RE::Actor *actor = pointer.get();
-    if (!actor || actor->IsDead())
+    if (!actor)
         return false;
+    if (actor->IsDead())
+    {
+        log::warn("{:08X} is dead", held.id);
+        LetGo(held, actor);
+        return false;
+    }
     if (!actor->Is3DLoaded())
         return true;
     if (!held.posed)
@@ -413,7 +438,7 @@ void OnSave(SKSE::SerializationInterface *save)
     if (!save->OpenRecord(kRecord, 1))
         return;
     for (const Held &held : g_held)
-        if (!held.standing && !held.asked)
+        if (!held.standing)
             save->WriteRecordData(&held.id, sizeof(held.id));
 }
 void OnLoad(SKSE::SerializationInterface *save)
@@ -450,13 +475,10 @@ void OnMessage(SKSE::MessagingInterface::Message *message)
                 Keep(held, actor.get(), false);
         break;
     case SKSE::MessagingInterface::kPreLoadGame:
-        for (const Held &held : std::exchange(g_held, {}))
+    case SKSE::MessagingInterface::kNewGame:
+        for (Held &held : std::exchange(g_held, {}))
             if (const auto actor = held.actor.get())
-            {
-                Keep(held, actor.get(), false);
-                if (held.player)
-                    PlayerControls(true);
-            }
+                LetGo(held, actor.get());
         g_fromSave.clear();
         break;
     case SKSE::MessagingInterface::kPostLoadGame:
@@ -466,9 +488,6 @@ void OnMessage(SKSE::MessagingInterface::Message *message)
                 log::info("the save was made with {:08X} down: down again", id);
                 PutDown(RE::TESForm::LookupByID<RE::Actor>(id));
             }
-        break;
-    case SKSE::MessagingInterface::kNewGame:
-        g_held.clear();
         break;
     default:
         break;

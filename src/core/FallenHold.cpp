@@ -32,7 +32,7 @@ Hold WhoHolds(const HoldSeen &seen) noexcept
         return Hold::Acheron;
     if (seen.player && seen.shadowRuns)
         return seen.shadowHolds ? Hold::ShadowOfSkyrim : Hold::None;
-    if (seen.player && seen.partnerThere)
+    if (seen.partnerOver || (seen.player && seen.partnerThere))
         return Hold::None;
     return seen.bleedingOut ? Hold::Engine : Hold::None;
 }

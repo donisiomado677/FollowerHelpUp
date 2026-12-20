@@ -37,13 +37,13 @@ struct Word
     float number;
 };
 
-std::mutex g_lock; // over the three below
+std::mutex g_lock; // over what is below
 PartnerFalls g_falls;
 std::vector<Word> g_words; // to go out
 double g_steppedAt{-1.0};
 
 std::atomic<bool> g_noActorSaid{false};
-std::atomic<bool> g_noFileSaid{false};
+std::vector<std::string> g_noFileSaid; // g_lock too
 
 class PartnerEvents final : public RE::BSTEventSink<SKSE::ModCallbackEvent>
 {
@@ -81,17 +81,22 @@ class PartnerEvents final : public RE::BSTEventSink<SKSE::ModCallbackEvent>
     static void HearDown(RE::Actor *actor, std::uint32_t id, std::string_view mod, float seconds)
     {
         PartnerFalls::Heard heard;
+        bool noFile = false;
+        const auto same = [mod](const std::string &name) { return SameName(name, mod); };
         {
             const std::scoped_lock lock(g_lock);
             heard = g_falls.Down(id, mod, seconds);
+            noFile = std::ranges::none_of(g_mods, same) && std::ranges::none_of(g_noFileSaid, same);
+            if (noFile)
+                g_noFileSaid.emplace_back(mod);
         }
         if (heard == PartnerFalls::Heard::Again)
             return;
         log::info("partner: {} is down, says \"{}\" ({:.1f} s){}", NameAndId(actor), mod, seconds,
                   heard == PartnerFalls::Heard::TakenOver ? " -- taken over from another mod" : "");
-        if (g_mods.empty() && !g_noFileSaid.exchange(true))
-            log::warn("partner: \"{}\" has no file in {} -- helped all the same, but Fall instead of dying does not "
-                      "make way for it, and the menu does not name it",
+        if (noFile)
+            log::warn("partner: \"{}\" has no file of its name in {} -- helped all the same, but Fall instead of "
+                      "dying does not make way for it, and the menu does not name it",
                       mod, kFolder);
         RouseTick();
     }
@@ -176,6 +181,23 @@ bool PartnerSaidUp(std::uint32_t id)
     return g_falls.SaidUp(id);
 }
 
+bool PartnerOver(std::uint32_t id, bool bleedingOut)
+{
+    const std::scoped_lock lock(g_lock);
+    if (!bleedingOut)
+        g_falls.SeenUp(id);
+    return g_falls.Over(id);
+}
+
+void RefusePartner(std::uint32_t id)
+{
+    {
+        const std::scoped_lock lock(g_lock);
+        g_falls.Forget(id);
+    }
+    log::info("partner: not taken -- the player is down by Fall instead of dying, and it ends by its own rules");
+}
+
 std::string PartnerOf(std::uint32_t id)
 {
     const std::scoped_lock lock(g_lock);
@@ -198,7 +220,7 @@ bool AskPartner(RE::Actor *actor, float healthShare)
     return true;
 }
 
-void StepPartners(double now, const std::function<bool(std::uint32_t)> &helped)
+std::vector<std::uint32_t> StepPartners(double now, const std::function<bool(std::uint32_t)> &helped)
 {
     std::vector<std::uint32_t> ids;
     {
@@ -206,7 +228,7 @@ void StepPartners(double now, const std::function<bool(std::uint32_t)> &helped)
         if (g_falls.Empty())
         {
             g_steppedAt = -1.0;
-            return;
+            return {};
         }
         ids = g_falls.Ids();
     }
@@ -225,10 +247,16 @@ void StepPartners(double now, const std::function<bool(std::uint32_t)> &helped)
     }
     for (const std::uint32_t id : ids)
         log::info("partner: {:08X} is dead or gone -- no longer down by anyone's word", id);
+    std::vector<std::uint32_t> unanswered;
     for (const PartnerFall &fall : silent)
+    {
         log::warn("partner: \"{}\" {} -- {:08X} is taken as up until it says \"down\" again", fall.mod,
                   fall.asked ? "was asked to raise and said nothing in 10 s" : "said nothing more within its time",
                   fall.id);
+        if (fall.asked)
+            unanswered.push_back(fall.id);
+    }
+    return unanswered;
 }
 
 void TellPartners(const std::function<HelpState(std::uint32_t)> &stateOf)

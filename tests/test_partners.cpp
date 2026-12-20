@@ -162,6 +162,37 @@ TEST_CASE("the help is told once for each change", "[partners]")
     REQUIRE(falls.Tell(0x14, HelpState::Nobody));
 }
 
+TEST_CASE("however it ended, they are nobody's until seen on their feet", "[partners]")
+{
+    // Still in the engine's bleedout for a while after the mod's last word, or
+    // for long: that must not read as a new fall of the engine's.
+    PartnerFalls falls;
+    falls.Down(0x14, "One", 30.0f);
+    REQUIRE_FALSE(falls.Over(0x14));
+    falls.Lost(0x14, "One");
+    REQUIRE(falls.Over(0x14));
+    falls.SeenUp(0x14);
+    REQUIRE_FALSE(falls.Over(0x14));
+
+    falls.Down(0x14, "One", 30.0f);
+    falls.Up(0x14, "One");
+    REQUIRE(falls.Over(0x14));
+    REQUIRE(falls.SaidUp(0x14));
+
+    falls.Down(0x14, "One", 3.0f);
+    REQUIRE_FALSE(falls.Over(0x14)); // down again by its word
+    REQUIRE(falls.Step(4.0, nobodyHelps).size() == 1);
+    REQUIRE(falls.Over(0x14));
+    falls.SeenUp(0x14);
+    falls.SeenUp(0x14);
+    REQUIRE_FALSE(falls.Over(0x14));
+
+    // Not taken from the start (our own fall has them): nothing is over.
+    falls.Down(0x14, "One", 3.0f);
+    falls.Forget(0x14);
+    REQUIRE_FALSE(falls.Over(0x14));
+}
+
 TEST_CASE("a load forgets it all", "[partners]")
 {
     PartnerFalls falls;
@@ -170,5 +201,6 @@ TEST_CASE("a load forgets it all", "[partners]")
     falls.Down(0x15, "One", 30.0f);
     falls.Clear();
     REQUIRE(falls.Empty());
+    REQUIRE_FALSE(falls.Over(0x14));
     REQUIRE_FALSE(falls.SaidUp(0x14));
 }

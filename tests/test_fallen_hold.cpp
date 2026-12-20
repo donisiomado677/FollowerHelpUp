@@ -52,6 +52,14 @@ TEST_CASE("such a mod there and silent: the player's bleedout is its own, a foll
     REQUIRE(WhoHolds({.player = true, .partnerThere = true, .acheron = true}) == Hold::Acheron);
 }
 
+TEST_CASE("let go by such a mod and in bleedout still: nobody's to help", "[hold]")
+{
+    REQUIRE(WhoHolds({.partnerOver = true, .bleedingOut = true}) == Hold::None);
+    REQUIRE(WhoHolds({.player = true, .partnerOver = true, .bleedingOut = true}) == Hold::None);
+    REQUIRE(WhoHolds({.partner = true, .partnerOver = true, .bleedingOut = true}) == Hold::Partner);
+    REQUIRE(WhoHolds({.partnerOver = true, .acheron = true}) == Hold::Acheron);
+}
+
 TEST_CASE("such a mod is asked, and its word is the answer", "[hold]")
 {
     REQUIRE(AnswersRaise(Hold::Partner));
