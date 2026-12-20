@@ -1663,11 +1663,17 @@ void EndHelpUpsFor(std::uint32_t targetId, const char *why)
         KeepHoldGlow(attempt.targetGlow, target.get(), false, now);
         if (helper)
             ReleaseDraw(helper.get());
+        ReleaseRunnerStyle(helper.get());
+        EndRunClear(attempt.helperId);
+        EndRun(helper.get(), attempt.helperId, why, now);
         attempt.over = true;
         EndPair(attempt);
         ++ended;
         if (attempt.raised)
+        {
+            NoteAnimation(attempt.targetId, false, why);
             continue; // told already
+        }
         KeepDown(attempt, target.get(), false);
         PresentHelpUpEnd(attempt, false);
         Report(attempt, helper.get(), target.get(), HelpUpEnd::Abandoned, now, Paid{});
@@ -1685,7 +1691,7 @@ void EndHelpUpsFor(std::uint32_t targetId, const char *why)
             RE::Actor *helper = RE::TESForm::LookupByID<RE::Actor>(id);
             EndRunOrder(id, why);
             if (helper)
-                SendBackToFight(helper, id, now);
+                SendBackToFight(helper);
         }
         // A heal waiting to be taken is the player's: forgotten with the rest.
         ForgetHealOnPlayer();
