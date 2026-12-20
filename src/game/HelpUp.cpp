@@ -1369,6 +1369,7 @@ bool ChooseAndBegin(double now, const std::vector<RE::Actor *> &followers)
         // game version, Shadow of Skyrim) they would be begun and let go each look.
         seen.foughtThisFall = g_fightOn && FoughtThisFall(id) && RunOrdersAvailable() && RunOrderOpenTo(id);
         seen.busy = IsHelpingUp(id);
+        seen.inRaise = InOurPair(id);
         seen.resting = Resting(id, now);
         seen.stamina = stamina.current;
         seen.staminaCost = g_style.staminaCost * stamina.max;

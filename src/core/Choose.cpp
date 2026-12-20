@@ -18,6 +18,8 @@ const char *ToString(NoHelp why) noexcept
         return "is the one down";
     case NoHelp::Down:
         return "is down too";
+    case NoHelp::GettingUp:
+        return "is in the animation of a raise";
     case NoHelp::NotInFight:
         return "is not in the fight";
     case NoHelp::Busy:
@@ -47,6 +49,8 @@ NoHelp WhyNoHelp(const HelperSeen &helper, std::size_t fallenIndex, ActorId fall
         return NoHelp::Self;
     if (!helper.able)
         return NoHelp::Down;
+    if (helper.inRaise)
+        return NoHelp::GettingUp;
     if (!helper.inCombat && !(fallenFirst && helper.foughtThisFall))
         return NoHelp::NotInFight;
     if (helper.busy)

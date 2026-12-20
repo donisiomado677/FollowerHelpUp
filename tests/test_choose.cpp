@@ -257,7 +257,7 @@ TEST_CASE("why a follower does not help is one reason, the first that holds", "[
 
 TEST_CASE("every reason not to help has its words, and a pair is chosen exactly when there is none", "[choose]")
 {
-    for (const auto why : {NoHelp::None, NoHelp::Self, NoHelp::Down, NoHelp::NotInFight, NoHelp::Busy, NoHelp::Resting,
+    for (const auto why : {NoHelp::None, NoHelp::Self, NoHelp::Down, NoHelp::GettingUp, NoHelp::NotInFight, NoHelp::Busy, NoHelp::Resting,
                            NoHelp::SwitchedOff, NoHelp::Tired, NoHelp::NoDistance, NoHelp::TooFar,
                            NoHelp::CannotBeDrawn})
         REQUIRE(std::string(ToString(why)) != "?");
@@ -270,6 +270,23 @@ TEST_CASE("every reason not to help has its words, and a pair is chosen exactly 
     tired.stamina = 100.0f;
     REQUIRE(WhyNoHelp(tired, 0, kJenassa, kHold) == NoHelp::None);
     REQUIRE(ChooseHelpers(fallen, std::vector{tired}, kHold).size() == 1);
+}
+
+TEST_CASE("one still being pulled up helps nobody, the player neither, till the animation is over", "[choose]")
+{
+    HelperSeen raised = Helper(kJenassa, {100.0f});
+    raised.inRaise = true;
+    REQUIRE(WhyNoHelp(raised, 0, kUthgerd, kHold) == NoHelp::GettingUp);
+    REQUIRE(WhyNoHelp(raised, 0, 0x14, kHold, true) == NoHelp::GettingUp);
+
+    // Another goes meanwhile, however much farther.
+    const std::vector<FallenSeen> fallen{Down(kUthgerd)};
+    const auto pairs = ChooseHelpers(fallen, std::vector<HelperSeen>{raised, Helper(kLydia, {900.0f})}, kHold);
+    REQUIRE(pairs.size() == 1);
+    REQUIRE(pairs[0].helper == kLydia);
+
+    raised.inRaise = false;
+    REQUIRE(WhyNoHelp(raised, 0, kUthgerd, kHold) == NoHelp::None);
 }
 
 TEST_CASE("a follower too hurt themself does not go to help", "[choose]")

@@ -43,6 +43,11 @@ struct HelperSeen
 {
     ActorId id{0};
     bool able{true}; // alive, loaded, not in bleedout themself
+    // In the animation of a raise: still being pulled up, or pulling. They go
+    // to nobody till it is over, not to the player either (the user,
+    // 2026-12-20: one just raised had half the ring of the next filled
+    // before they stood).
+    bool inRaise{false};
     bool inCombat{true};
     // In the fight at some look since the player went down (game side). To
     // the fallen player such a one goes in combat or not: under the run order
@@ -74,6 +79,7 @@ enum class NoHelp : std::uint8_t
     None,          // they can help
     Self,          // the one down is themself
     Down,          // dead, unloaded or in bleedout too
+    GettingUp,     // in the animation of a raise, not on their own feet yet
     NotInFight,    // not in combat: nothing to draw them through
     Busy,          // already helping someone
     Resting,       // fighting on after an attempt given up
