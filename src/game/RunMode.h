@@ -25,7 +25,7 @@ enum class RunMode : std::uint8_t
 // holds for their own, builds its own on it and may put it back: ours must
 // never be there), or where the controller holds a style that is not the one
 // the engine would give them. The order is to the player alone: such a one
-// goes to another follower by the area alone, as in 0.4.0. Game thread.
+// goes to another follower by the area alone, the run cleared. Game thread.
 RunMode ChooseRunMode(RE::Actor *helper);
 [[nodiscard]] RunMode RunModeOf(const RE::Actor *helper);
 [[nodiscard]] std::string_view ToString(RunMode mode);

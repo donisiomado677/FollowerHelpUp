@@ -1031,8 +1031,10 @@ bool Step(Attempt &attempt, double now)
             KeepRunnerStyle(helper);
         else
             ReleaseRunnerStyle(helper);
-        // By the area alone they fight their way over: nothing dropped then.
-        if (runner || toPlayer)
+        // Every run, the area alone too: with Fight With Me a helper on the
+        // way to a follower dodged and struck instead (3 of 6 arrived, played
+        // 2026-12-20). Their combat style is not touched by it.
+        if (running)
             KeepRunClear(helper);
         else
             EndRunClear(attempt.helperId);
@@ -1182,9 +1184,8 @@ bool Begin(RE::Actor *helper, RE::Actor *target, float distance, double now, boo
             // Called off from a run to another: that one ends here.
             EndRun(helper, attempt.helperId, "sent to someone else", now);
             SayRun(helper, target, distance, UnderRunOrder(helper), now);
-        }
-        if (toPlayer || mode == RunMode::RunnerStyle)
             KeepRunClear(helper);
+        }
     }
     else
         log::info("help: {} helps {} up from {:.0f} away{}", NameAndId(helper), NameAndId(target), distance,
