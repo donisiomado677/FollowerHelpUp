@@ -123,7 +123,13 @@ void Release(Runner &runner)
     const auto helper = runner.helper.get();
     if (!helper)
         return;
-    PutExtraStyle(helper.get(), runner.extraBefore);
+    // Only ours is taken off: another mod may have set its own on them during
+    // the run, or taken the extra data off, and that stands.
+    const auto *extra = helper->extraList.GetByType<RE::ExtraCombatStyle>();
+    if (extra && extra->combatStyle == runner.Style())
+        PutExtraStyle(helper.get(), runner.extraBefore);
+    else
+        log::debug("style: {} was given another style during the run -- left as it is", NameAndId(helper.get()));
     // What the engine itself would put there now: the package's, or the
     // record's, which may be Follower Tactics' tuned one.
     if (auto *controller = ControllerOf(helper.get()); controller && controller->combatStyle == runner.Style())

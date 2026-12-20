@@ -34,11 +34,11 @@ A raise restores health to the share set in the menu; the engine then stands the
 ## If your mod...
 
 **...sets combat styles.** Change the record and nothing clashes: the copy is made from what the
-engine answers, and your style is back on arrival. If the combat controller holds a style that the
-engine would not give, or `FightWithMe.dll` is loaded, the style is never touched. Then the follower
-runs to the player by a package instead: a copy of `DefaultFollowPlayerRun` (`0004B040`) with Ignore
-Combat, put first in their alias package array. They stay in combat with the combat AI off until they
-arrive.
+engine answers, and your style is back on arrival. One you set on the actor during the run stays.
+If the combat controller holds a style that the engine would not give, or `FightWithMe.dll` is
+loaded, the style is never touched. Then the follower runs to the player by a package instead: a copy
+of `DefaultFollowPlayerRun` (`0004B040`) with Ignore Combat, put first in their alias package array.
+They stay in combat with the combat AI off until they arrive.
 
 **...keeps followers down** with the no-bleedout-recovery flag. The flag is lifted for the raise and
 put back.
@@ -58,8 +58,9 @@ would take the same fall. Open an issue to have yours added.
 ## Game versions
 
 Read and played on **1.6.1170** only. The runner's combat style, the dropped events, the muted combat
-AI and the turned enemies are off on every other version; other 1.6 versions run as 0.4.0 did,
-untested. On 1.5.97 and VR there is no run at all. Every address is in `src/game/Addresses.h`.
+AI and the turned enemies are off on every other version. Other 1.6 versions run as 0.4.0 did, with two
+things of 0.4.1 on top: No AI Acquire on the fallen, and the cover on the way. On 1.5.97 and VR there is
+no run at all, only No AI Acquire. None of this was played there. Every address is in `src/game/Addresses.h`.
 
 ## Settings files
 
