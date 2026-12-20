@@ -9,8 +9,8 @@ What the mod touches in the game, how to get along with it, and how to build it.
 - A follower is a player teammate with the keyword `ActorTypeNPC`, alive, not summoned or charmed.
 - It sleeps until a follower enters bleedout or the player goes down.
 - Nothing of it is in the `.ess`. Run distances and switches are in the SKSE co-save.
-- There is no API yet. If your mod needs one, open an
-  [issue](https://github.com/donisiomado677/FollowerHelpUp/issues).
+- Your mod puts the player or followers down? Followers can help in it: [the API](#the-api-your-fall-our-help).
+  Something missing in it, open an [issue](https://github.com/donisiomado677/FollowerHelpUp/issues).
 
 ## What it changes in the game
 
@@ -56,7 +56,7 @@ With Death Alternative and Acheron the help-up animation starts once the mod has
 
 *Fall instead of dying* stays off with these three and with Death Defiance System, Last Man Standing,
 Stay In The Fight, Price of Defeat and Player Self Revive. Any other defeat mod is not noticed: both
-would take the same fall. Open an issue to have yours added.
+would take the same fall. With [the API](#the-api-your-fall-our-help) a mod says so by itself.
 
 **...takes over a lost fall.** Where *Fall instead of dying* would kill the player, Revenge and Respawn
 can take them instead. Two globals in `RevengeRespawn.esp` say who does what:
@@ -68,6 +68,117 @@ can take them instead. Two globals in `RevengeRespawn.esp` say who does what:
 
 Not taken in 45 seconds of play, the player dies. A `RevengeRespawn.esp` without the globals counts as
 a defeat mod that is not supported, and *Fall instead of dying* stays off.
+
+## The API: your fall, our help
+
+Your mod puts the player or a follower down and stands them up by its own rules. Followers run over, hold
+by them, and the help-up animation plays. Health, potions, timers and prices stay yours. It works by SKSE mod
+events, from Papyrus or a DLL: no header, no dependency, and nothing happens where Follower Help Up is not
+installed.
+
+### 1. Say that you are there: a file
+
+Ship an empty file named as your mod:
+
+```
+Data\SKSE\Plugins\FollowerHelpUp\Partners\My Defeat Mod.txt
+```
+
+*Fall instead of dying* then stays off, and the menu's Compatibility page names your mod.
+
+### 2. The events
+
+The sender is always the fallen actor, and the string always your mod's name.
+
+| You send | Number | When |
+|---|---|---|
+| `FHU_Down` | for how many seconds this holds; 0 means 10 | they are down and may be helped |
+| `FHU_Up` | 0 | they begin to get up, controls and AI already back |
+| `FHU_Lost` | 0 | the fall goes on another way: blackout, respawn, death |
+
+| You hear | Number | What |
+|---|---|---|
+| `FHU_Help` | 1 | a helper is on the way |
+| | 2 | a helper is by them, the ring fills |
+| | 0 | nobody is helping any more |
+| `FHU_Raise` | share of their health, 0.3 by default | stand them up now |
+
+- **Say `FHU_Down` again before its seconds run out**, as often as you like. Silence counts as up. The
+  seconds stand still while a helper is by them or on the way, so you may stop your own clock on `FHU_Help`.
+- **Never just go silent.** If they stand up by themselves say `FHU_Up`, or a helper already near goes on
+  with a standing actor until the question is left unanswered.
+- **After a load say it again** if they are still down. Nothing of it is kept in the save.
+- **On `FHU_Raise` stand them up as you always do, and say `FHU_Up` as you begin.** The animation starts that
+  moment, over your own. Over 2 seconds after the question, or with them on their feet already, there is none.
+  No answer in 10 seconds: the fall is forgotten until you say `FHU_Down` again.
+- The health is yours to give. The number is what the player set in our menu.
+- Check that the string is your name: another mod may be listening too. Compare without case.
+- Keep the fallen from being moved, and end a looping pose before `FHU_Up`, or it will cut the animation.
+- Several may be down at once, each with their own events.
+
+### Papyrus
+
+Use `SendModEvent` **on the fallen actor**. Events made with `ModEvent.Create()` never reach a DLL, ours included.
+
+```papyrus
+Scriptname MyDefeatPlayerAlias extends ReferenceAlias
+
+String Property ModName = "My Defeat Mod" AutoReadOnly
+Bool isDown = False
+
+Event OnInit()
+    Listen()
+EndEvent
+
+; Registrations do not outlive a load.
+Event OnPlayerLoadGame()
+    Listen()
+    If isDown
+        GetActorReference().SendModEvent("FHU_Down", ModName, 10.0)
+    EndIf
+EndEvent
+
+Function Listen()
+    RegisterForModEvent("FHU_Raise", "OnFHURaise")
+EndFunction
+
+; Call this where your mod puts the player down.
+Function PutDown()
+    isDown = True
+    ; ...your fall...
+    GetActorReference().SendModEvent("FHU_Down", ModName, 10.0)
+    RegisterForSingleUpdate(5.0)
+EndFunction
+
+Event OnUpdate()
+    If isDown
+        GetActorReference().SendModEvent("FHU_Down", ModName, 10.0)
+        RegisterForSingleUpdate(5.0)
+    EndIf
+EndEvent
+
+Event OnFHURaise(String eventName, String strArg, Float numArg, Form sender)
+    Actor fallen = sender as Actor
+    If isDown && strArg == ModName && fallen == GetActorReference()
+        isDown = False
+        ; ...your way of standing them up, with numArg of their health...
+        fallen.SendModEvent("FHU_Up", ModName)
+    EndIf
+EndEvent
+```
+
+Not compiled by us: there was no Papyrus compiler at hand. A DLL that speaks the API, ours for testing, is in
+[testmod/TestDefeat.cpp](testmod/TestDefeat.cpp).
+
+### A DLL
+
+```cpp
+SKSE::ModCallbackEvent down{"FHU_Down", "My Defeat Mod", 10.0f, actor};
+SKSE::GetModCallbackEventSource()->SendEvent(&down);
+```
+
+Add a `BSTEventSink<SKSE::ModCallbackEvent>` to the same source to hear us. `FHU_Help` and `FHU_Raise` come on the
+game thread, and you may answer inside the call.
 
 ## Game versions
 
@@ -98,6 +209,7 @@ the game.
 | `HelpUpPair`, `HelpKey`, `HelpUpRing`, `Glow` | the animation, the key, the ring, the glow |
 | `OwnFall`, `PlayerHeal` | *Fall instead of dying* |
 | `FallenHold`, `PlayerDown`, `Acheron` | who holds the fallen, and the defeat mods |
+| `Partners` | the API |
 
 ## Building
 
@@ -116,5 +228,5 @@ git submodule update --init
 .\tools\package.ps1
 ```
 
-`-Preset tests` builds and tests `src/core` alone. Licence: GPL-3.0, as the
+`-TestDefeat` builds the API's test mod too. `-Preset tests` builds and tests `src/core` alone. Licence: GPL-3.0, as the
 plugin links CommonLibSSE-NG, which is GPL-3.0-or-later.
