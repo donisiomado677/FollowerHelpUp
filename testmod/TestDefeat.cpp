@@ -59,6 +59,7 @@ struct Held
     bool player{false};
     Way way{Way::AtOnce};
     bool posed{false};
+    float poseFor{0.0f}; // how long the pose has been tried
     bool madeEssential{false}; // the record's flag is ours, off again as they stand
     bool asked{false};
     bool standing{false}; // on their feet, the word still owed
@@ -70,6 +71,7 @@ struct Held
     float wordIn{-1.0f};
 };
 std::vector<Held> g_held;
+float g_lookAgain{-1.0f};              // the player stands: how they move, looked at once more
 std::vector<std::uint32_t> g_fromSave; // down as the loaded save was made
 
 std::atomic<unsigned> g_keys{0};
@@ -144,7 +146,7 @@ void LetGo(Held &held, RE::Actor *actor)
     Keep(held, actor, false);
     if (std::exchange(held.madeEssential, false))
         MakeEssential(actor, false);
-    if (held.player && held.posed)
+    if (held.player && held.poseFor > 0.0f)
         PlayerControls(true);
 }
 
@@ -163,17 +165,32 @@ void PutDown(RE::Actor *actor)
     Say("FHU_Down", actor, clocked ? 10.0f : 0.0f);
 }
 
-void Pose(Held &held, RE::Actor *actor)
+bool MovedByAnimation(RE::Actor *actor)
 {
-    held.posed = true;
+    bool moved = false;
+    return actor->GetGraphVariableBool("bAnimationDriven", moved) && moved;
+}
+
+// The player's graph takes nothing in the first moments after a load (played
+// 2026-12-20: refused 0.4 s after one, and the player then ran on the spot).
+// Tried each frame until it does.
+void Pose(Held &held, RE::Actor *actor, float seconds)
+{
     if (held.player)
     {
-        PlayerControls(false);
-        HealthTo(actor, 0.05f);
-        const bool lay = actor->NotifyAnimationGraph("BleedoutStart");
-        log::info("pose: the player's graph took BleedoutStart: {}", lay);
+        if (held.poseFor == 0.0f)
+        {
+            PlayerControls(false);
+            HealthTo(actor, 0.05f);
+            log::info("pose: the player is moved by animation before it: {}", MovedByAnimation(actor));
+        }
+        held.poseFor += (std::max)(seconds, 0.001f);
+        held.posed = actor->NotifyAnimationGraph("BleedoutStart") || held.poseFor > 5.0f;
+        if (held.posed)
+            log::info("pose: tried for {:.2f} s{}", held.poseFor, held.poseFor > 5.0f ? ", NEVER taken" : "");
         return;
     }
+    held.posed = true;
     const auto *state = actor->AsActorState();
     if (state && state->IsBleedingOut())
         return;
@@ -197,7 +214,11 @@ void Stand(Held &held, RE::Actor *actor)
     HealthTo(actor, held.share);
     LetGo(held, actor);
     if (held.player)
-        actor->NotifyAnimationGraph("BleedoutStop");
+    {
+        const bool taken = actor->NotifyAnimationGraph("BleedoutStop");
+        log::info("pose: the player's graph took BleedoutStop: {}", taken);
+        g_lookAgain = 2.0f;
+    }
     log::info("stands: {:08X}, health to {:.0f}%", held.id, held.share * 100.0f);
 }
 
@@ -289,7 +310,7 @@ bool Step(Held &held, float seconds)
     if (!actor->Is3DLoaded())
         return true;
     if (!held.posed)
-        Pose(held, actor);
+        Pose(held, actor, seconds);
     if (!held.standing)
     {
         Keep(held, actor, true);
@@ -381,6 +402,8 @@ void Frame(RE::PlayerCharacter *player, float seconds)
             }
         Tell("everybody up");
     }
+    if (g_lookAgain > 0.0f && (g_lookAgain -= seconds) <= 0.0f)
+        log::info("2 s after the player stood: moved by animation {}", MovedByAnimation(player));
     std::erase_if(g_held, [seconds](Held &held) { return !Step(held, seconds); });
 }
 

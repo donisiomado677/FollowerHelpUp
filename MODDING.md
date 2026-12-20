@@ -111,6 +111,8 @@ The sender is always the fallen actor, and the string always your mod's name.
 - **On `FHU_Raise` stand them up as you always do, and say `FHU_Up` as you begin.** The animation starts that
   moment, over your own. Over 2 seconds after the question, or with them on their feet already, there is none.
   No answer in 10 seconds: the fall is forgotten until you say `FHU_Down` again.
+- A save made while the player lies in a pose: for the first moments after the load their graph takes no
+  animation event. Send it until it is taken, or they run on the spot. Or switch saving off while they are down.
 - The health is yours to give. The number is what the player set in our menu.
 - Check that the string is your name: another mod may be listening too. Compare without case.
 - Keep the fallen from being moved, and end a looping pose before `FHU_Up`, or it will cut the animation.
