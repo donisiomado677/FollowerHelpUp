@@ -15,12 +15,15 @@ enum class Hold
     DeathAlternative, // the player alone
     Acheron,          // the player and followers alike
     ShadowOfSkyrim,   // the player alone
+    Partner,          // a mod that told us so over the API (core/Partners.h), the player and followers alike
 };
 [[nodiscard]] const char *ToString(Hold hold) noexcept;
 
 struct HoldSeen
 {
     bool player{false};
+    bool partner{false};          // a mod said over the API that they are down
+    bool partnerThere{false};     // such a mod is installed
     bool deathAlternative{false}; // its events say it has the player down
     bool acheron{false};          // its keyword is on them
     bool shadowRuns{false};       // Shadow of Skyrim is switched on
@@ -29,7 +32,10 @@ struct HoldSeen
 };
 // A mod before the engine: at the start of its defeat both may be true. While
 // Shadow of Skyrim runs, a bleedout of the player's it does not hold is on the
-// way to its blackout and is nobody's to help in.
+// way to its blackout and is nobody's to help in. The same with a mod that
+// speaks the API and has not said "down": health given from outside breaks
+// such a mod (Price of Defeat, read in its source). A follower's bleedout it
+// says nothing of is the engine's, as ever.
 [[nodiscard]] Hold WhoHolds(const HoldSeen &seen) noexcept;
 
 // Only the mod itself can stand them up, and it says when it has: asked first,
@@ -55,7 +61,7 @@ struct RaiseAnswer
 struct AnswerSeen
 {
     bool holds{true};    // it has them down still
-    bool saidUp{false};  // it said that they are up (Death Alternative's da_PlayerRecovered)
+    bool saidUp{false};  // it said that they are up (Death Alternative's da_PlayerRecovered, the API's FHU_Up)
     bool awake{true};    // their AI is on: Death Alternative gives it back beside that word, not before it
 };
 void StepAnswer(RaiseAnswer &answer, const AnswerSeen &seen, float seconds) noexcept;

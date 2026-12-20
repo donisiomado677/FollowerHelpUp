@@ -127,6 +127,17 @@ bool Sprawled(RE::Actor *actor)
     return actor->IsInRagdollState() || (state && state->GetKnockState() != RE::KNOCK_STATE_ENUM::kNormal);
 }
 
+// On their feet already: a mod that speaks the API may say "up" only then, and
+// the clip would lay them down to pull them up. By the height of the head
+// over their feet, about 120 for one standing; the number is in the log.
+constexpr float kUprightHead = 100.0f;
+float HeadHeight(RE::Actor *actor)
+{
+    auto *root = actor->Get3D(false);
+    const auto *head = root ? root->GetObjectByName("NPC Head [Head]") : nullptr;
+    return head ? (head->world.translate.z - actor->GetPosition().z) / (std::max)(0.1f, actor->GetScale()) : 0.0f;
+}
+
 const char *SkeletonOf(RE::Actor *actor)
 {
     auto *race = actor->GetRace();
@@ -688,6 +699,13 @@ PairStep StepPair(PairRun &run, float seconds, bool helperDown, bool helperKnock
         case Answer::Up:
             if (helperKnocked)
                 return Ended(run, PairStep::NoPlay, "the helper was knocked about as the mod had them up");
+            if (run.hold == Hold::Partner)
+            {
+                const float head = HeadHeight(fallen);
+                log::info("pair: {} is said to be up; the head {:.0f} over the feet", NameAndId(fallen), head);
+                if (head >= kUprightHead)
+                    return Ended(run, PairStep::NoPlay, "the mod said \"up\" only once they stood");
+            }
             Ask(run, fallen, helper, raise);
             break;
         case Answer::Waiting:

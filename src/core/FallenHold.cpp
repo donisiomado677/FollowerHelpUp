@@ -15,6 +15,8 @@ const char *ToString(Hold hold) noexcept
         return "Acheron";
     case Hold::ShadowOfSkyrim:
         return "Shadow of Skyrim";
+    case Hold::Partner:
+        return "a connected mod";
     default:
         return "nobody";
     }
@@ -22,18 +24,22 @@ const char *ToString(Hold hold) noexcept
 
 Hold WhoHolds(const HoldSeen &seen) noexcept
 {
+    if (seen.partner)
+        return Hold::Partner;
     if (seen.player && seen.deathAlternative)
         return Hold::DeathAlternative;
     if (seen.acheron)
         return Hold::Acheron;
     if (seen.player && seen.shadowRuns)
         return seen.shadowHolds ? Hold::ShadowOfSkyrim : Hold::None;
+    if (seen.player && seen.partnerThere)
+        return Hold::None;
     return seen.bleedingOut ? Hold::Engine : Hold::None;
 }
 
 bool AnswersRaise(Hold hold) noexcept
 {
-    return hold == Hold::DeathAlternative || hold == Hold::Acheron;
+    return hold == Hold::DeathAlternative || hold == Hold::Acheron || hold == Hold::Partner;
 }
 
 bool PairSuits(Hold hold, bool player, bool ownFall) noexcept
@@ -49,7 +55,7 @@ void StepAnswer(RaiseAnswer &answer, const AnswerSeen &seen, float seconds) noex
         return;
     if (answer.letGoAt < 0.0f)
         answer.letGoAt = answer.clock;
-    if (answer.upAt < 0.0f && seen.awake && (answer.hold != Hold::DeathAlternative || seen.saidUp))
+    if (answer.upAt < 0.0f && seen.awake && (answer.hold == Hold::Acheron || seen.saidUp))
         answer.upAt = answer.clock;
 }
 

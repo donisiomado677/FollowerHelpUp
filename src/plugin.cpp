@@ -15,6 +15,7 @@
 #include "game/Log.h"
 #include "game/Menu.h"
 #include "game/OwnFall.h"
+#include "game/Partners.h"
 #include "game/PlayerDown.h"
 #include "game/PlayerPulse.h"
 #include "game/Save.h"
@@ -43,6 +44,7 @@ void OnMessage(SKSE::MessagingInterface::Message *message)
         fhu::game::InstallRunFilter();
         fhu::game::InstallHelpKey();
         fhu::game::InstallPlayerDown();
+        fhu::game::InstallPartners(); // before the own fall, which makes way for them
         fhu::game::InstallOwnFall();
         break;
 
@@ -79,6 +81,7 @@ void OnMessage(SKSE::MessagingInterface::Message *message)
         fhu::game::OrphanAllAreas();
         fhu::game::OwnFallBeforeLoad();
         fhu::game::ForgetHealOnPlayer();
+        fhu::game::ForgetPartners();
         break;
     }
 

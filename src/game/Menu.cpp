@@ -8,6 +8,7 @@
 #include "game/HelpUpPair.h"
 #include "game/Log.h"
 #include "game/OwnFall.h"
+#include "game/Partners.h"
 #include "game/PlayerDown.h"
 #include "game/RunOrder.h"
 #include "game/Settings.h"
@@ -106,9 +107,10 @@ void __stdcall Render()
         return;
     }
 
-    // Shown only with a supported defeat mod: without one the player is never
-    // down, and the switch would do nothing (what to set in it: Compatibility).
-    if (AnyDefeatModLoaded())
+    // Shown only with a supported defeat mod, or one that speaks the API: without
+    // one the player is never down, and the switch would do nothing (what to set
+    // in it: Compatibility).
+    if (AnyDefeatModLoaded() || AnyPartnerMod())
     {
         bool helpPlayer = CurrentDistances().helpPlayer;
         if (Im::Checkbox("Followers help you up", &helpPlayer))
@@ -258,6 +260,14 @@ void __stdcall RenderCompatibility()
             Im::Separator();
         Im::Text("%s detected", mod.name);
         Note(mod.advice);
+    }
+    // Those that speak the API (game/Partners.h), the unsupported ones' names too.
+    for (const std::string &mod : PartnerMods())
+    {
+        if (found++ != 0)
+            Im::Separator();
+        Im::Text("%s detected", mod.c_str());
+        Note("Connected to Follower Help Up by its author.");
     }
     if (found == 0 && AnyDeathModPresent())
     {

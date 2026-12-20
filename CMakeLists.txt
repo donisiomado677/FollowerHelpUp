@@ -13,6 +13,7 @@ project(
 #   FollowerHelpUp  the SKSE plugin: fhu_core plus everything that reads or
 #                   changes the game (src/game, src/plugin.cpp).
 option(FHU_PLUGIN "Build FollowerHelpUp.dll (needs the CommonLibSSE-NG submodule)" ON)
+option(FHU_TEST_DEFEAT "Build the test mod that plays a defeat mod speaking the API (testmod/)" OFF)
 option(FHU_TESTS "Build the unit tests of src/core and register them with CTest" ON)
 
 # What every target of ours is compiled with. Other people's code -- whatever
@@ -52,6 +53,7 @@ target_sources(
         src/core/HelpSide.cpp
         src/core/HelpUp.cpp
         src/core/OwnFall.cpp
+        src/core/Partners.cpp
         src/core/PlayClock.cpp
         src/core/Rearm.cpp
         src/core/SaveData.cpp
@@ -88,6 +90,7 @@ if(FHU_TESTS)
             tests/test_keys.cpp
             tests/test_own_fall.cpp
             tests/test_pair_refusals.cpp
+            tests/test_partners.cpp
             tests/test_playclock.cpp
             tests/test_rearm.cpp
             tests/test_savedata.cpp
@@ -147,6 +150,7 @@ if(FHU_PLUGIN)
             src/game/Menu.cpp
             src/game/OwnFall.cpp
             src/game/OwnIds.cpp
+            src/game/Partners.cpp
             src/game/Party.cpp
             src/game/PlayerPulse.cpp
             src/game/PlayTime.cpp
@@ -178,4 +182,30 @@ if(FHU_PLUGIN)
         FollowerHelpUp
         PRIVATE "$<$<CONFIG:Release>:/DEBUG;/OPT:REF;/OPT:ICF>"
     )
+
+    # Never packed with the mod, never released: it plays the other side of the
+    # API in MODDING.md, so that it can be tried before any mod speaks it.
+    if(FHU_TEST_DEFEAT)
+        add_commonlibsse_plugin(
+            FHUTestDefeat
+            SOURCES testmod/TestDefeat.cpp src/game/Log.cpp
+        )
+        fhu_own_target(FHUTestDefeat)
+        target_precompile_headers(FHUTestDefeat PRIVATE src/PCH.h)
+        target_include_directories(FHUTestDefeat PRIVATE src)
+        target_compile_definitions(
+            FHUTestDefeat
+            PRIVATE
+                NOMINMAX
+                WIN32_LEAN_AND_MEAN
+                UNICODE
+                _UNICODE
+                FHU_LOG_FILE="FHUTestDefeat.log"
+        )
+        target_compile_options(FHUTestDefeat PRIVATE "$<$<CONFIG:Release>:/Zi>")
+        target_link_options(
+            FHUTestDefeat
+            PRIVATE "$<$<CONFIG:Release>:/DEBUG;/OPT:REF;/OPT:ICF>"
+        )
+    endif()
 endif()

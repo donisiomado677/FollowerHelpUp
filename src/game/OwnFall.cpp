@@ -4,6 +4,7 @@
 #include "core/OwnFall.h"
 #include "game/HelpUp.h"
 #include "game/Log.h"
+#include "game/Partners.h"
 #include "game/PlayerDown.h"
 #include "game/PlayerHeal.h"
 #include "game/PlayTime.h"
@@ -544,6 +545,9 @@ void InstallOwnFall()
     for (const Dll &dll : kOtherDeathDlls)
         if (REX::W32::GetModuleHandleW(dll.file))
             found += fmt::format("{}{}", found.empty() ? "" : ", ", dll.name);
+    // One that speaks the API says by a file that it is there (game/Partners.h).
+    for (const std::string &mod : PartnerMods())
+        found += fmt::format("{}{}", found.empty() ? "" : ", ", mod);
     g_otherDeathMod = !found.empty();
     if (AnyDefeatModLoaded() || !found.empty())
         log::info("own fall: off for good -- a death-alternative mod is installed{}{}",

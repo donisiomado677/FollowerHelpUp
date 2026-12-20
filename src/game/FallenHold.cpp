@@ -2,6 +2,8 @@
 
 #include "game/Acheron.h"
 #include "game/Log.h"
+#include "game/OwnFall.h"
+#include "game/Partners.h"
 #include "game/Party.h"
 #include "game/PlayerDown.h"
 #include "game/PlayerPulse.h"
@@ -9,6 +11,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <string>
 #include <vector>
 
 namespace fhu::game
@@ -21,6 +24,7 @@ struct Asked
     std::uint32_t id{0};
     RE::ActorHandle actor;
     RaiseAnswer answer;
+    std::string by; // who was asked, for the log
     bool told{false};          // that they are up
     bool animationTold{false}; // whether it played
 };
@@ -50,6 +54,10 @@ Hold HoldOf(RE::Actor *actor)
         return Hold::None;
     HoldSeen seen;
     seen.player = actor->IsPlayerRef();
+    // A fall our own has begun ends by its rules, whatever a mod says of it
+    // meanwhile. With a partner's file there the own fall never begins.
+    seen.partner = PartnerHolds(actor) && !(seen.player && PlayerDownByOwnFall());
+    seen.partnerThere = AnyPartnerMod();
     seen.deathAlternative = seen.player && PlayerDown();
     seen.acheron = AcheronDefeated(actor);
     seen.shadowRuns = seen.player && ShadowOfSkyrimRunning();
@@ -63,7 +71,14 @@ bool AskToRaise(Hold hold, RE::Actor *actor, float healthShare)
 {
     if (!actor || !AnswersRaise(hold))
         return false;
-    if (hold == Hold::DeathAlternative)
+    std::string by = ToString(hold);
+    if (hold == Hold::Partner)
+    {
+        by = fmt::format("\"{}\"", PartnerOf(actor->GetFormID()));
+        if (!AskPartner(actor, healthShare))
+            return false;
+    }
+    else if (hold == Hold::DeathAlternative)
     {
         if (!RaisePlayer(healthShare))
             return false;
@@ -74,10 +89,10 @@ bool AskToRaise(Hold hold, RE::Actor *actor, float healthShare)
     Forget(actor->GetFormID());
     if (g_asked.empty())
         g_watchedAt = now;
-    g_asked.push_back({actor->GetFormID(), actor->GetHandle(), {.hold = hold}});
+    g_asked.push_back({actor->GetFormID(), actor->GetHandle(), {.hold = hold}, by});
     // Whether the player is updated while the mod holds them (Death
     // Alternative switches their AI off): the animation is stepped from it.
-    log::info("raise: {} asked to stand {} up; the player's last frame {:.2f} s ago", ToString(hold), NameAndId(actor),
+    log::info("raise: {} asked to stand {} up; the player's last frame {:.2f} s ago", by, NameAndId(actor),
               now - LastPlayerPulse());
     return true;
 }
@@ -96,7 +111,7 @@ void NoteAnimation(std::uint32_t id, bool played, const char *why)
     found->animationTold = true;
     const auto actor = found->actor.get();
     log::info("raise: {}, down by {} -- {}{}", actor ? NameAndId(actor.get()) : fmt::format("{:08X}", id),
-              ToString(found->answer.hold), played ? "the animation PLAYED" : "NO animation: ", played ? "" : why);
+              found->by, played ? "the animation PLAYED" : "NO animation: ", played ? "" : why);
 }
 
 void WatchRaiseAnswers()
@@ -117,7 +132,7 @@ void WatchRaiseAnswers()
         }
         AnswerSeen seen;
         seen.holds = HoldOf(actor.get()) == asked.answer.hold;
-        seen.saidUp = DeathAlternativeSaidUp();
+        seen.saidUp = asked.answer.hold == Hold::Partner ? PartnerSaidUp(asked.id) : DeathAlternativeSaidUp();
         seen.awake = actor->IsAIEnabled();
         StepAnswer(asked.answer, seen, seconds);
         const RaiseAnswer &answer = asked.answer;
@@ -125,10 +140,10 @@ void WatchRaiseAnswers()
         {
             asked.told = true;
             log::info("raise: {} had {} up {:.2f} s after it was asked (let go of them after {:.2f} s), {} frames",
-                      ToString(answer.hold), NameAndId(actor.get()), answer.upAt, answer.letGoAt, answer.frames);
+                      asked.by, NameAndId(actor.get()), answer.upAt, answer.letGoAt, answer.frames);
         }
         else if (!asked.told && answer.clock >= kWatchedFor)
-            log::info("raise: {} did not say that {} is up in {:.0f} s ({})", ToString(answer.hold),
+            log::info("raise: {} did not say that {} is up in {:.0f} s ({})", asked.by,
                       NameAndId(actor.get()), kWatchedFor,
                       answer.letGoAt < 0.0f ? fmt::format("has them down still")
                                             : fmt::format("let go of them after {:.2f} s", answer.letGoAt));

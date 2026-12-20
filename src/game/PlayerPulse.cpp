@@ -6,6 +6,7 @@
 #include "game/HelpUpRing.h"
 #include "game/Log.h"
 #include "game/OwnFall.h"
+#include "game/Partners.h"
 #include "game/RunOrder.h"
 
 #include <atomic>
@@ -39,6 +40,8 @@ struct PlayerUpdate
         KeepOrderedOutOfCombat();
         // The animation of a raise, and the key in a full ring.
         TickHelpUpFrame(delta);
+        // What it said to mods that speak the API, its lock let go.
+        FlushPartnerEvents();
     }
     static inline REL::Relocation<decltype(Thunk)> original;
 };

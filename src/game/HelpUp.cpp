@@ -14,6 +14,7 @@
 #include "game/HelpUpRing.h"
 #include "game/Log.h"
 #include "game/OwnFall.h"
+#include "game/Partners.h"
 #include "game/Party.h"
 #include "game/PlayerDown.h"
 #include "game/Settings.h"
@@ -262,13 +263,15 @@ bool BleedingOut(RE::Actor *actor)
 }
 
 // Whether a fall of the player's is this mod's to help in. Only with a defeat
-// mod we have tested: the switch is hidden without one, and an untested mod's
+// mod we have tested, or one that speaks the API (game/Partners.h): the switch is hidden without one, and an untested mod's
 // bleedout (Price of Defeat, say) may refuse the raise. With the own fall
 // (game/OwnFall.h) the player always counts: nobody coming means death.
 bool HelpsThePlayer()
 {
     return CurrentSettings().enabled &&
-           ((CurrentDistances().helpPlayer && AnyDefeatModLoaded()) || PlayerDownByOwnFall());
+           ((CurrentDistances().helpPlayer &&
+             (AnyDefeatModLoaded() || AnyPartnerMod() || PartnerHolds(RE::PlayerCharacter::GetSingleton()))) ||
+            PlayerDownByOwnFall());
 }
 
 // The player stands by someone only while they hold their own movement: a
@@ -369,7 +372,8 @@ void KeepDown(Attempt &attempt, RE::Actor *target, bool keep)
     auto &flags = target->GetActorRuntimeData().boolFlags;
     if (keep)
     {
-        if (flags.all(RE::Actor::BOOL_FLAGS::kNoBleedoutRecovery))
+        // Nor one held by a mod that speaks the API: it keeps them down itself.
+        if (flags.all(RE::Actor::BOOL_FLAGS::kNoBleedoutRecovery) || HoldOf(target) == Hold::Partner)
             return;
         flags.set(RE::Actor::BOOL_FLAGS::kNoBleedoutRecovery);
         attempt.keepsDown = true;
@@ -502,7 +506,7 @@ Paid RaiseUp(RE::Actor *helper, RE::Actor *target)
     paid.healthMax = health.max;
     paid.threshold = ThresholdOf(target);
     paid.hold = HoldOf(target); // before health changes it
-    if (paid.hold == Hold::DeathAlternative)
+    if (paid.hold == Hold::DeathAlternative || paid.hold == Hold::Partner)
     {
         // The mod that has them down stands them up when it hears it, a moment
         // later, and gives them the health.
@@ -1276,7 +1280,8 @@ bool ChooseAndBegin(double now, const std::vector<RE::Actor *> &followers)
         one.downFor = now - seen->since;
         one.lastFailed = seen->lastFailed;
         one.failures = seen->failures;
-        one.justRaised = JustRaised(id, now);
+        // Asked of a mod that has yet to answer: raised, for all we know.
+        one.justRaised = JustRaised(id, now) || PartnerAsked(id);
         fallen.push_back(one);
     }
     // With anyone at all on the way: nothing to say of them, and no glow.
@@ -1475,6 +1480,7 @@ int FallFoesLeft()
 bool TickHelpUps(double now, const std::vector<RE::Actor *> &followers)
 {
     g_now = now;
+    StepPartners(now, BeingHelped);
     if (g_balancePending && g_attempts.empty())
     {
         TakeBalance();
@@ -1612,7 +1618,11 @@ bool TickHelpUps(double now, const std::vector<RE::Actor *> &followers)
         }
     }
     SweepRunOrders(player, now);
-    return anyoneDown || !g_attempts.empty() || !g_rests.empty() || !g_raised.empty() || RunOrderCount() > 0 ||
+    // What a mod that speaks the API hears of the help: it may stop its clock.
+    TellPartners([](std::uint32_t id) {
+        return HelperBy(id) ? HelpState::By : BeingHelped(id) ? HelpState::OnTheWay : HelpState::Nobody;
+    });
+    return anyoneDown || AnyPartnerFall() || !g_attempts.empty() || !g_rests.empty() || !g_raised.empty() || RunOrderCount() > 0 ||
            KeepingFallen();
 }
 

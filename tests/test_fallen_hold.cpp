@@ -38,6 +38,38 @@ TEST_CASE("while Shadow of Skyrim runs, the player is down only when it holds th
     REQUIRE(WhoHolds({.player = true, .shadowRuns = true, .bleedingOut = true}) == Hold::None);
 }
 
+TEST_CASE("a mod that speaks the API comes before the rest", "[hold]")
+{
+    REQUIRE(WhoHolds({.partner = true, .partnerThere = true}) == Hold::Partner);
+    REQUIRE(WhoHolds({.player = true, .partner = true, .bleedingOut = true}) == Hold::Partner);
+    REQUIRE(WhoHolds({.player = true, .partner = true, .deathAlternative = true, .acheron = true}) == Hold::Partner);
+}
+
+TEST_CASE("such a mod there and silent: the player's bleedout is its own, a follower's is not", "[hold]")
+{
+    REQUIRE(WhoHolds({.player = true, .partnerThere = true, .bleedingOut = true}) == Hold::None);
+    REQUIRE(WhoHolds({.partnerThere = true, .bleedingOut = true}) == Hold::Engine);
+    REQUIRE(WhoHolds({.player = true, .partnerThere = true, .acheron = true}) == Hold::Acheron);
+}
+
+TEST_CASE("such a mod is asked, and its word is the answer", "[hold]")
+{
+    REQUIRE(AnswersRaise(Hold::Partner));
+    REQUIRE(PairSuits(Hold::Partner, true, false));
+    REQUIRE(PairSuits(Hold::Partner, false, false));
+    RaiseAnswer answer{.hold = Hold::Partner};
+    StepAnswer(answer, {.holds = true}, 0.25f);
+    REQUIRE(ReadAnswer(answer) == Answer::Waiting);
+    StepAnswer(answer, {.holds = false, .saidUp = true}, 0.25f);
+    REQUIRE(ReadAnswer(answer) == Answer::Up);
+    // Let go with no "up" (lost, or silent): no animation.
+    RaiseAnswer lost{.hold = Hold::Partner};
+    StepAnswer(lost, {.holds = false}, 0.25f);
+    REQUIRE(ReadAnswer(lost) == Answer::Waiting);
+    StepAnswer(lost, {.holds = false}, 0.75f);
+    REQUIRE(ReadAnswer(lost) == Answer::Late);
+}
+
 TEST_CASE("which falls the animation suits", "[hold]")
 {
     // A follower in the engine's bleedout, the player only by our own fall.
