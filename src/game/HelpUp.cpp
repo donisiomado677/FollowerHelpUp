@@ -75,6 +75,8 @@ struct Attempt
     std::uint32_t targetId = 0;
     HelpUpState state;
     float lastDistance = 0.0f;
+    // The stand the pull was begun anew for (PullStuck): once for each.
+    double pullAnewFor = -1.0;
     // The farthest they were from the fallen while holding: how much room the
     // fight's 180 leaves within the reach (review of rc3, to be read in play).
     float farthest = 0.0f;
@@ -969,7 +971,7 @@ bool Step(Attempt &attempt, double now)
     const bool coveredOnTheWay = attempt.state.walking && CoversOnTheWay(helper);
     Stat health = ReadStat(helper, RE::ActorValue::kHealth);
     if (seen.helperAble && attempt.lastHealth >= 0.0f &&
-        ((!attempt.state.walking && !(seen.distance > ReachOf(attempt.state, g_style))) || coveredOnTheWay))
+        ((!attempt.state.walking && !(seen.distance > g_style.reach)) || coveredOnTheWay))
     {
         const float back = ShieldRefund(attempt.lastHealth, health.current, g_style.shield);
         if (auto *owner = helper->AsActorValueOwner(); owner && back > 0.0f)
@@ -1049,14 +1051,21 @@ bool Step(Attempt &attempt, double now)
         else
             EndRunClear(attempt.helperId);
         if (running)
+        {
             SayRun(helper, target, seen.distance, UnderRunOrder(helper), now);
+            // After the log has seen it as it was. On again at the next look.
+            if (!UnderRunOrder(helper) && PullStuck(attempt.state, now) &&
+                attempt.pullAnewFor != attempt.state.walk.progressAt)
+            {
+                attempt.pullAnewFor = attempt.state.walk.progressAt;
+                RestartPull(helper);
+            }
+        }
         else
-            EndRun(helper, attempt.helperId, attempt.state.nearEnough ? "stopped near enough" : "arrived", now);
+            EndRun(helper, attempt.helperId, "arrived", now);
         PresentHelpUpProgress(attempt, now);
         // The ring full: a follower plays it at once. The player is asked for
         // the key (TickHelpUpFrame).
-        // From the plain reach, near or not: no slide from further, they come
-        // closer while the ring fills or the raise has no animation.
         if (RingFull(attempt.state) && helper && target && !helper->IsPlayerRef() && !PairedBy(attempt.targetId) &&
             WaitsForPair(target, helper))
         {

@@ -56,6 +56,16 @@ namespace fhu::game
 // not fighting), the layout not confirmed yet or not matching.
 bool DrawInCombat(RE::Actor *actor, RE::TESObjectREFR *centre, float radius);
 
+// Our area on their controller off until the next DrawInCombat: a follower who
+// stands with it on is drawn anew, by a new path of the engine's. It plans one
+// as they set out and none while it thinks them on it.
+void RestartPull(RE::Actor *actor);
+
+// For the log: whether our area is the one the engine goes by, whether it
+// still counts it, and what the combat AI is at (the behaviour tree's
+// branches now running, by the engine's own names). Game thread.
+[[nodiscard]] std::string PullSeen(RE::Actor *actor);
+
 // Let them go: our area on their controller, if any, disabled. The
 // controller owns it and frees it with itself.
 void ReleaseDraw(RE::Actor *actor);

@@ -75,11 +75,6 @@ bool RestsAfter(HelpUpEnd end) noexcept
            end == HelpUpEnd::Strayed;
 }
 
-float ReachOf(const HelpUpState &state, const HelpUpStyle &style) noexcept
-{
-    return style.reach + (state.nearEnough ? kNearMargin : 0.0f);
-}
-
 HelpUpState BeginHelpUp(double now, const HelpUpStyle &style, float distance, bool run, double maxWalkSeconds,
                         double held) noexcept
 {
@@ -117,14 +112,7 @@ HelpUpEnd AdvanceHelpUp(HelpUpState &state, const HelpUpSeen &seen, double now, 
         walking.distance = seen.distance;
         walking.giverInCombat = seen.helperInCombat;
         walking.giverKnocked = seen.helperKnocked;
-        ApproachEnd walked = AdvanceApproach(state.walk, walking, now, style.reach);
-        if ((walked == ApproachEnd::None || walked == ApproachEnd::Stalled || walked == ApproachEnd::Timeout) &&
-            seen.distance <= style.reach + kNearMargin && now - state.walk.progressAt >= kNearStallSeconds)
-        {
-            state.nearEnough = true;
-            walked = ApproachEnd::Arrived;
-        }
-        switch (walked)
+        switch (AdvanceApproach(state.walk, walking, now, style.reach))
         {
         case ApproachEnd::None:
             return HelpUpEnd::None;
@@ -164,20 +152,19 @@ HelpUpEnd AdvanceHelpUp(HelpUpState &state, const HelpUpSeen &seen, double now, 
     // a while -- a blow throws one back a step, often between two looks (seen
     // the same day: 2.5 s held by Lydia lost to a troll's blow) -- and the
     // time knocked about is not counted.
-    const bool inReach = !(seen.distance > ReachOf(state, style));
-    if (inReach)
+    if (!(seen.distance > style.reach))
         state.awayFor = 0.0;
     else if (!seen.helperKnocked)
         state.awayFor += (std::max)(0.0, now - state.lastStepAt);
     if (state.awayFor + 1e-9 >= (seen.helperLeavesWhenAway ? kWalkAwaySeconds : kStraySeconds))
         return seen.helperLeavesWhenAway ? HelpUpEnd::WalkedAway : HelpUpEnd::Strayed;
-    const bool clear = !seen.helperKnocked && inReach;
+    const bool clear = !seen.helperKnocked && !(seen.distance > style.reach);
     if (clear)
         state.held += (std::max)(0.0, now - state.lastStepAt);
     else if (state.clear)
         ++(seen.helperKnocked ? state.knocks : state.strays);
     state.clear = clear;
-    state.inReach = inReach;
+    state.inReach = !(seen.distance > style.reach);
     state.lastStepAt = now;
     // The hair's breadth is for sums of half seconds that are not quite one.
     if (state.held + 1e-9 < style.holdSeconds)
@@ -208,6 +195,11 @@ bool FullRingRaises(const HelpUpState &state, const HelpUpSeen &seen, HelpUpEnd 
         return false;
     return end == HelpUpEnd::WalkedAway || end == HelpUpEnd::Strayed || end == HelpUpEnd::HelperDown ||
            end == HelpUpEnd::HelperHurt || end == HelpUpEnd::Timeout;
+}
+
+bool PullStuck(const HelpUpState &state, double now) noexcept
+{
+    return state.walking && now - state.walk.progressAt + 1e-9 >= kPullRestartSeconds;
 }
 
 float HelpUpProgress(const HelpUpState &state, double now, const HelpUpStyle &style) noexcept

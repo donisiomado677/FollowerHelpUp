@@ -1,6 +1,7 @@
 #include "game/RunMode.h"
 
 #include "game/Addresses.h"
+#include "game/CombatArea.h"
 #include "game/Log.h"
 #include "game/Party.h"
 
@@ -551,7 +552,7 @@ void SayRun(RE::Actor *helper, RE::Actor *fallen, float distance, bool underOrde
     };
     log::info("run: {} {:.0f} from {} ({:+.0f}) -- mode {}, {}, {}; in combat {}, target {} ({:.0f} from them); "
               "package {:08X}; ignoring combat: process {}, controller {}, inactive {}; running {}, sprinting {}, "
-              "walking {}, marked staggered {}; health {:.0f}%, stamina {:.0f}%; {}",
+              "walking {}, marked staggered {}; health {:.0f}%, stamina {:.0f}%; {}; {}",
               NameAndId(helper), distance, NameAndId(fallen), change, ToString(RunModeOf(helper)), underOrder ? "ORDER" : "area only",
               RunnerStyleOn(helper) ? "runner style" : "own style", helper->IsInCombat(), NameAndId(target.get()),
               target ? helper->GetPosition().GetDistance(target->GetPosition()) : 0.0f,
@@ -559,7 +560,7 @@ void SayRun(RE::Actor *helper, RE::Actor *fallen, float distance, bool underOrde
               controller && controller->ignoringCombat, controller && controller->inactive,
               state && state->IsRunning(), state && state->IsSprinting(), state && state->IsWalking(),
               state && state->actorState2.staggered != 0,
-              share(RE::ActorValue::kHealth), share(RE::ActorValue::kStamina), run.look.Say());
+              share(RE::ActorValue::kHealth), share(RE::ActorValue::kStamina), run.look.Say(), PullSeen(helper));
     run.total.Add(run.look);
     run.look = {};
 }
