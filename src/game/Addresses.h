@@ -40,4 +40,17 @@ inline constexpr std::size_t kPlayerUpdateSlot = 0xAD;
 // package comes back with no data). RunOrder.cpp calls it with 18.
 inline constexpr REL::RelocationID kCreatePackage{28732, 29496};
 
+// TEST BUILD ONLY (game/RunMode.cpp). Read on 1.6.1170 alone, 2026-12-20, and
+// called there alone.
+// (controller): ignoringCombat on and the combat behaviour stopped; and off
+// again, the behaviour started from its root. What the engine calls (39181)
+// as a package with Ignore Combat becomes current, and as it goes.
+inline constexpr REL::RelocationID kMuteCombatAI{0, 33247};
+inline constexpr REL::RelocationID kUnmuteCombatAI{0, 33248};
+// (actor): the style they fight by -- the reference's ExtraCombatStyle, else
+// the running package's, else the record's.
+inline constexpr REL::RelocationID kGetCombatStyle{0, 38536};
+// (extra data list, style): sets its ExtraCombatStyle; null takes it off.
+inline constexpr REL::RelocationID kSetExtraCombatStyle{0, 12018};
+
 } // namespace fhu::game::addr

@@ -113,6 +113,32 @@ void SayFoes(RE::PlayerCharacter *player, const std::vector<RE::ActorHandle> &fo
     log::info("foes: {} -- the player in combat {}, life state {}, in the animation {}; {} of this fall",
               playerDown ? std::string{"the player down"} : fmt::format("the player up {:.1f} s", now - g_upAt),
               player->IsInCombat(), state ? static_cast<int>(state->GetLifeState()) : -1, inPair, foes.size());
+    // At a glance: how many of them fight, and whom.
+    int alive = 0, inCombat = 0, onPlayer = 0, onOthers = 0, drawn = 0, attacked = 0;
+    for (const RE::ActorHandle &handle : foes)
+    {
+        const auto foe = handle.get();
+        if (!foe || foe->IsDead() || !foe->Is3DLoaded())
+            continue;
+        ++alive;
+        inCombat += foe->IsInCombat() ? 1 : 0;
+        const auto target = foe->GetActorRuntimeData().currentCombatTarget.get();
+        onPlayer += target && target->IsPlayerRef() ? 1 : 0;
+        onOthers += target && !target->IsPlayerRef() ? 1 : 0;
+        drawn += WeaponOf(foe.get()) == "drawn" ? 1 : 0;
+        attacked += std::ranges::find(g_attacked, handle) != g_attacked.end() ? 1 : 0;
+    }
+    std::string party;
+    for (RE::Actor *one : PartyNearby())
+    {
+        const auto *theirs = one->AsActorState();
+        party += fmt::format("{}{} {}", party.empty() ? "" : ", ", NameOf(one),
+                             theirs && theirs->IsBleedingOut() ? "DOWN"
+                             : one->IsInCombat()               ? "in combat"
+                                                               : "out of combat");
+    }
+    log::info("foes:   alive {}, in combat {}, on the player {}, on others {}, weapon drawn {}, attacked {}; party: {}",
+              alive, inCombat, onPlayer, onOthers, drawn, attacked, party.empty() ? "nobody" : party);
     for (const RE::ActorHandle &foe : foes)
         log::info("foes:   {}", Describe(foe, player));
     g_attacked.clear();

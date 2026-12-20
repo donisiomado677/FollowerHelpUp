@@ -20,6 +20,7 @@
 #include "game/State.h"
 #include "game/PlayTime.h"
 #include "game/PlayerHeal.h"
+#include "game/RunMode.h"
 #include "game/RunOrder.h"
 
 #include <algorithm>
@@ -991,8 +992,18 @@ bool Step(Attempt &attempt, double now)
         // core/Approach.h, below at Unreached) or no area could be put on
         // them as the run began (Begin), and to one helper at a time
         // (game/RunOrder.h).
-        if (attempt.state.walking && helper && target && target->IsPlayerRef() && UnderRunOrder(helper))
+        const bool toPlayer = attempt.state.walking && helper && target && target->IsPlayerRef();
+        if (toPlayer && UnderRunOrder(helper))
             OrderRunToPlayer(helper);
+        // Off as they arrive: by the fallen they fight as themselves.
+        if (toPlayer && CurrentRunMode() == RunMode::RunnerStyle && !UnderRunOrder(helper))
+            KeepRunnerStyle(helper);
+        else
+            ReleaseRunnerStyle(helper);
+        if (toPlayer)
+            SayRun(helper, seen.distance, UnderRunOrder(helper), now);
+        else if (target && target->IsPlayerRef())
+            EndRun(helper, attempt.helperId, "arrived", now);
         PresentHelpUpProgress(attempt, now);
         // The ring full: a follower plays it at once. The player is asked for
         // the key (TickHelpUpFrame).
@@ -1007,6 +1018,8 @@ bool Step(Attempt &attempt, double now)
     }
     if (helper)
         ReleaseDraw(helper);
+    ReleaseRunnerStyle(helper);
+    EndRun(helper, attempt.helperId, ToString(end), now);
     // Let go too hurt to go on: no order over their rest. It would keep
     // them out of the fight, uncovered, while they get their breath back.
     if (end == HelpUpEnd::HelperHurt && helper && UnderRunOrder(helper))
@@ -1076,11 +1089,28 @@ bool Begin(RE::Actor *helper, RE::Actor *target, float distance, double now, boo
     // The area first (the user, 2026-12-18). The order is given
     // at once only when no area can be put on them, and kept for one still
     // under it from a run given up (its rest is spent on the way).
-    const bool drawn = DrawInCombat(helper, target, HoldRadius(attempt.state.walking, g_style.reach));
-    if (attempt.state.walking && target->IsPlayerRef() && (!drawn || UnderRunOrder(helper)))
+    bool drawn = DrawInCombat(helper, target, HoldRadius(attempt.state.walking, g_style.reach));
+    // TEST BUILD, mode 3: in the fight all the way, so into it first if they
+    // are out of it (no combat controller, nothing to put the area on).
+    if (!drawn && attempt.state.walking && target->IsPlayerRef() && CurrentRunMode() == RunMode::RunnerStyle &&
+        !helper->IsInCombat())
+        if (RE::Actor *foe = FoesOfParty().first)
+        {
+            const bool said = helper->StartCombat(foe);
+            drawn = DrawInCombat(helper, target, HoldRadius(attempt.state.walking, g_style.reach));
+            log::info("run: {} was out of the fight -- sent into it with {}: the engine said {}, in combat {}, the "
+                      "area {}",
+                      NameAndId(helper), NameAndId(foe), said, helper->IsInCombat(), drawn ? "on" : "NOT on");
+        }
+    // TEST BUILD: the order at once in modes 1 and 2, not after a stall.
+    const bool toPlayer = attempt.state.walking && target->IsPlayerRef();
+    const bool orderAtOnce = CurrentRunMode() != RunMode::RunnerStyle;
+    if (toPlayer && drawn && !orderAtOnce && !UnderRunOrder(helper))
+        KeepRunnerStyle(helper);
+    if (toPlayer && (orderAtOnce || !drawn || UnderRunOrder(helper)))
     {
         const bool already = UnderRunOrder(helper);
-        const bool given = OrderRunToPlayer(helper);
+        const bool given = OrderRunToPlayer(helper, !drawn);
         if (!drawn && !already)
             log::info("order: no area could be put on {} -- {}", NameAndId(helper),
                       given ? "the order instead" : "and no order given either");
@@ -1106,8 +1136,12 @@ bool Begin(RE::Actor *helper, RE::Actor *target, float distance, double now, boo
         return false;
     }
     if (attempt.state.walking)
+    {
         log::info("help: {} runs {:.0f} to {} ({:.1f} s allowed)", NameAndId(helper), distance, NameAndId(target),
                   attempt.state.walk.deadline - attempt.state.walk.startedAt);
+        if (toPlayer)
+            SayRun(helper, distance, UnderRunOrder(helper), now);
+    }
     else
         log::info("help: {} helps {} up from {:.0f} away{}", NameAndId(helper), NameAndId(target), distance,
                   held || helper->IsPlayerRef() ? "" : " (no area to hold them there)");
@@ -1474,6 +1508,12 @@ bool TickHelpUps(double now, const std::vector<RE::Actor *> &followers)
                                std::ranges::any_of(followers, [](RE::Actor *a) { return a && a->IsInCombat(); }) ||
                                FoesFightParty();
     SayFightWhileDown(player, followers, partyFighting);
+    // One fall, one mode: taken at the first look of it.
+    static bool wasDown = false;
+    const bool isDown = player && BleedingOut(player);
+    if (isDown && !wasDown)
+        TakeRunMode();
+    wasDown = isDown;
     NoteFallFight(player, followers);
     SayFoes(player, FallFoeHandles(), player && BleedingOut(player), player && InOurPair(player->GetFormID()), now);
     g_fightOn = partyFighting;
@@ -1585,6 +1625,8 @@ void EndAllHelpUps(const char *why)
         KeepHoldGlow(attempt.targetGlow, target.get(), false, now);
         if (helper)
             ReleaseDraw(helper.get());
+        ReleaseRunnerStyle(helper.get());
+        EndRun(helper.get(), attempt.helperId, why, now);
         attempt.over = true;
         EndPair(attempt);
         if (attempt.raised)
@@ -1757,6 +1799,9 @@ void NoteFallFrame()
         NoteFallFight(player, PartyNearby());
     if (!g_fallFoes.empty() || WatchingFoes())
         SampleFoes(FallFoeHandles());
+    for (const Attempt &attempt : g_attempts)
+        if (!attempt.over && attempt.state.walking && player && attempt.targetId == player->GetFormID())
+            SampleRun(attempt.helper.get().get());
 }
 
 void LetFallenStandBeforeSave()
@@ -1780,6 +1825,8 @@ void ResetHelpUps()
     g_fallFighters.clear();
     g_fallFoes.clear();
     ForgetFoeWatch();
+    ForgetRunnerStyles();
+    ForgetRuns();
     g_sentBack.clear();
     ForgetRunOrderRefusals();
 }

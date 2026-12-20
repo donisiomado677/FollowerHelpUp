@@ -5,6 +5,7 @@
 #include "game/OwnIds.h"
 #include "game/Party.h"
 #include "game/PlayerDown.h"
+#include "game/RunMode.h"
 
 #include <algorithm>
 #include <atomic>
@@ -61,6 +62,10 @@ struct Standing
 };
 
 std::vector<Standing> g_standing;
+
+// TEST BUILD, mode 2: who ran under an order with their combat AI off, until
+// it is seen on again.
+std::vector<RE::ActorHandle> g_muted;
 
 // Helpers no order is given to until a load: the package could not be made
 // for them.
@@ -428,8 +433,15 @@ bool OrdersHere()
 // party fights on (asked by the user 2026-12-18). One who travels with a
 // single follower never gets it: their follower runs under the area alone.
 // Null when it may be given; else why not.
-static const char *WhyNoOrderNow(RE::Actor *helper)
+static const char *WhyNoOrderNow(RE::Actor *helper, bool noArea)
 {
+    // TEST BUILD: the released rules are off, so that the enemies are left
+    // with nobody to fight at nearly every fall and not once in an evening.
+    if (CurrentRunMode() == RunMode::RunnerStyle && !noArea)
+        return "mode 3 runs under the combat area";
+    static const bool releasedRules = false;
+    if (!releasedRules)
+        return nullptr;
     const std::uint32_t id = helper->GetFormID();
     if (std::ranges::any_of(g_standing, [id](const Standing &s) { return s.helperId != id; }))
         return "another follower is under it already -- one at a time";
@@ -446,7 +458,7 @@ static const char *WhyNoOrderNow(RE::Actor *helper)
     return "no other follower fights on -- it would leave the enemies nobody to fight";
 }
 
-bool OrderRunToPlayer(RE::Actor *helper)
+bool OrderRunToPlayer(RE::Actor *helper, bool noArea)
 {
     if (!helper || helper->IsPlayerRef() || !OrdersHere())
         return false;
@@ -458,7 +470,7 @@ bool OrderRunToPlayer(RE::Actor *helper)
     }
     if (Contains(g_refused, helper->GetFormID()) || Contains(g_notTaken, helper->GetFormID()))
         return false;
-    if (const char *why = WhyNoOrderNow(helper))
+    if (const char *why = WhyNoOrderNow(helper, noArea))
     {
         log::info("order: none for {} now: {}", NameAndId(helper), why);
         return false;
@@ -491,10 +503,13 @@ bool OrderRunToPlayer(RE::Actor *helper)
     // Out of the fight they are in, so that the package's IgnoreCombat has
     // nothing to give back to the combat AI.
     const bool was = helper->IsInCombat();
-    helper->StopCombat();
-    const std::string stopped = fmt::format("; combat stopped (in combat {} -> {})", was, helper->IsInCombat());
+    const bool stops = CurrentRunMode() != RunMode::IgnoreCombat;
+    if (stops)
+        helper->StopCombat();
+    const std::string stopped = stops ? fmt::format("; combat stopped (in combat {} -> {})", was, helper->IsInCombat())
+                                      : fmt::format("; combat NOT stopped (mode 2; in combat {})", was);
     helper->EvaluatePackage(true, false);
-    g_standing.push_back({made->helperId, helper->GetHandle(), made->package, 1});
+    g_standing.push_back({made->helperId, helper->GetHandle(), made->package, stops ? 1 : 0});
     log::info("order: {} runs to the player -- package {:08X} first in {}; running {} before, {} now{}",
               NameAndId(helper), made->package->GetFormID(), where,
               before ? fmt::format("{:08X}", before->GetFormID()) : std::string{"none"}, RunningOf(helper), stopped);
@@ -573,17 +588,45 @@ bool RunOrderOpenTo(std::uint32_t helperId)
 
 bool CoversOnTheWay(const RE::Actor *helper)
 {
-    return UnderRunOrder(helper);
+    // The runner style does not fight back on the way either.
+    return UnderRunOrder(helper) || RunnerStyleOn(helper);
 }
 
 void KeepOrderedOutOfCombat()
 {
+    // Mode 2's: nobody is left with their combat AI off once the order is
+    // over. The engine turns it on as our package goes; seen to here if not.
+    std::erase_if(g_muted, [](const RE::ActorHandle &handle) {
+        const auto helper = handle.get();
+        if (!helper)
+            return true;
+        if (UnderRunOrder(helper.get()))
+            return false;
+        if (UnmuteIfLeft(helper.get()))
+        {
+            log::warn("order: {}'s combat AI was still off after the order -- turned on again", NameAndId(helper.get()));
+            return true;
+        }
+        const auto *process = helper->GetActorRuntimeData().currentProcess;
+        return !process || !process->ignoringCombat;
+    });
     if (g_standing.empty())
         return;
     // Counted, not logged: the line that lets them go says how many times.
     for (Standing &standing : g_standing)
     {
         const auto helper = standing.helper.get();
+        if (CurrentRunMode() == RunMode::IgnoreCombat)
+        {
+            // Only while ours is what they run: another package may want them
+            // to fight.
+            if (!helper || helper->GetCurrentPackage() != standing.package)
+                continue;
+            NoteMuted(helper.get(), KeepMuted(helper.get()));
+            if (std::ranges::find(g_muted, standing.helper) == g_muted.end())
+                g_muted.push_back(standing.helper);
+            continue;
+        }
         if (!helper || !helper->IsInCombat())
             continue;
         ++standing.combatStops;
@@ -644,6 +687,7 @@ void ForgetRunOrderRefusals()
     g_refused.clear();
     g_saidNoArray.clear();
     g_notTaken.clear();
+    g_muted.clear();
 }
 
 std::size_t RunOrderCount()

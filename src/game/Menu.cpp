@@ -9,6 +9,7 @@
 #include "game/Log.h"
 #include "game/OwnFall.h"
 #include "game/PlayerDown.h"
+#include "game/RunMode.h"
 #include "game/RunOrder.h"
 #include "game/Settings.h"
 #include "game/State.h"
@@ -105,6 +106,16 @@ void __stdcall Render()
         ModOff();
         return;
     }
+
+    Im::TextUnformatted("TEST: how followers run to you");
+    for (const RunMode mode : {RunMode::StopCombat, RunMode::IgnoreCombat, RunMode::RunnerStyle})
+        if (Im::RadioButton(std::string{ToString(mode)}.c_str(), WantedRunMode() == mode))
+        {
+            WantRunMode(mode);
+            log::info("menu: TEST mode {} from the next fall on", ToString(mode));
+        }
+    Note("Taken at your next fall. Back to 1 when the game is restarted.");
+    Im::Separator();
 
     // Shown only with a supported defeat mod: without one the player is never
     // down, and the switch would do nothing (what to set in it: Compatibility).

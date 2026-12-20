@@ -40,8 +40,10 @@ namespace fhu::game
 {
 
 // Order `helper` to run to the player. True when the order stands (made now
-// or already standing). Game thread.
-bool OrderRunToPlayer(RE::Actor *helper);
+// or already standing). Game thread. TEST BUILD: given to everyone, not one
+// at a time; in mode 3 only with `noArea`, when they have no other way over
+// (game/RunMode.h).
+bool OrderRunToPlayer(RE::Actor *helper, bool noArea = false);
 
 // Whether orders are given at all here: on the game version they were read
 // on, not with Shadow of Skyrim, and not once the order's package could not

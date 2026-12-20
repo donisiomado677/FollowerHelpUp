@@ -1,0 +1,406 @@
+#include "game/RunMode.h"
+
+#include "game/Addresses.h"
+#include "game/Log.h"
+#include "game/Party.h"
+
+#include <algorithm>
+#include <atomic>
+#include <cstddef>
+#include <cstring>
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace fhu::game
+{
+namespace
+{
+
+std::atomic<RunMode> g_wanted{RunMode::StopCombat};
+RunMode g_mode = RunMode::StopCombat;
+
+// The engine's calls used here were read on this version alone.
+bool ReadHere()
+{
+    static const bool here = !REL::Module::IsVR() && REL::Module::get().version() == REL::Version{1, 6, 1170, 0};
+    return here;
+}
+
+RE::CombatController *ControllerOf(const RE::Actor *actor)
+{
+    return actor ? const_cast<RE::Actor *>(actor)->GetActorRuntimeData().combatController : nullptr;
+}
+
+RE::AIProcess *ProcessOf(const RE::Actor *actor)
+{
+    return actor ? const_cast<RE::Actor *>(actor)->GetActorRuntimeData().currentProcess : nullptr;
+}
+
+// The behaviour tree's thread is the first thing in the behaviour controller
+// (47364 stops it there and leaves null).
+bool TreeRuns(const RE::CombatController &controller)
+{
+    const auto *behaviour = reinterpret_cast<void *const *>(controller.behaviorController);
+    return behaviour && *behaviour;
+}
+
+RE::TESCombatStyle *StyleInUse(RE::Actor *actor)
+{
+    using Get = RE::TESCombatStyle *(RE::Actor *);
+    static REL::Relocation<Get *> get{addr::kGetCombatStyle};
+    return get(actor);
+}
+
+// Sets the list's ExtraCombatStyle, or with null takes it off; under the
+// list's own lock. Not the actor's setter: that one marks them changed for
+// the save.
+void PutExtraStyle(RE::Actor *actor, RE::TESCombatStyle *style)
+{
+    using Set = void(RE::ExtraDataList *, RE::TESCombatStyle *);
+    static REL::Relocation<Set *> set{addr::kSetExtraCombatStyle};
+    set(&actor->extraList, style);
+}
+
+// A style in memory of ours, no form: the engine reads it as it reads the
+// record's. Kept for the session at one address, since the engine may hold
+// the pointer a moment after it was taken off.
+struct Runner
+{
+    std::uint32_t helperId{0};
+    RE::ActorHandle helper;
+    bool on{false};
+    RE::TESCombatStyle *extraBefore{nullptr}; // somebody else's, put back
+    std::unique_ptr<std::byte[]> memory{std::make_unique<std::byte[]>(sizeof(RE::TESCombatStyle))};
+
+    [[nodiscard]] RE::TESCombatStyle *Style() const
+    {
+        return reinterpret_cast<RE::TESCombatStyle *>(memory.get());
+    }
+};
+std::vector<Runner> g_runners;
+
+// How much they use each kind of weapon stays: nothing is to be drawn or put
+// away for a few seconds' run. So do the flanking and dual-wield flags.
+void MakeRunner(RE::TESCombatStyle &style)
+{
+    auto &general = style.generalData;
+    general.offensiveMult = 0.0f;
+    general.defensiveMult = 0.0f;
+    general.avoidThreatChance = 0.0f;
+    auto &melee = style.meleeData;
+    melee.attackIncapacitatedMult = 0.0f;
+    melee.powerAttackIncapacitatedMult = 0.0f;
+    melee.powerAttackBlockingMult = 0.0f;
+    melee.bashMult = 0.0f;
+    melee.bashRecoilMult = 0.0f;
+    melee.bashAttackMult = 0.0f;
+    melee.bashPowerAttackMult = 0.0f;
+    melee.specialAttackMult = 0.0f;
+    style.closeRangeData.circleMult = 0.0f;
+    style.closeRangeData.fallbackMult = 0.0f;
+    style.longRangeData.strafeMult = 0.0f;
+}
+
+void Release(Runner &runner)
+{
+    if (!runner.on)
+        return;
+    runner.on = false;
+    const auto helper = runner.helper.get();
+    if (!helper)
+        return;
+    PutExtraStyle(helper.get(), runner.extraBefore);
+    // What the engine itself would put there now: the package's, or the
+    // record's, which may be Follower Tactics' tuned one.
+    if (auto *controller = ControllerOf(helper.get()); controller && controller->combatStyle == runner.Style())
+        controller->combatStyle = StyleInUse(helper.get());
+    log::info("style: {} fights by their own again ({})", NameAndId(helper.get()),
+              StyleInUse(helper.get()) == runner.Style() ? "NOT: ours is still answered" : "checked");
+}
+
+struct Frames
+{
+    int all{0}, staggered{0}, knocked{0}, attacking{0}, blocking{0}, dodging{0}, inCombat{0}, treeRuns{0};
+    int mutedAgain{0}, notTold{0};
+
+    void Add(const Frames &f)
+    {
+        all += f.all;
+        staggered += f.staggered;
+        knocked += f.knocked;
+        attacking += f.attacking;
+        blocking += f.blocking;
+        dodging += f.dodging;
+        inCombat += f.inCombat;
+        treeRuns += f.treeRuns;
+        mutedAgain += f.mutedAgain;
+        notTold += f.notTold;
+    }
+
+    [[nodiscard]] std::string Say() const
+    {
+        const auto share = [this](int n) { return all != 0 ? 100 * n / all : 0; };
+        return fmt::format("{} frames: staggered {}%, knocked {}%, attacking {}%, blocking {}%, dodging {}%, in combat "
+                           "{}%, combat AI running {}%; muted again {} time(s), not told to ignore combat {}",
+                           all, share(staggered), share(knocked), share(attacking), share(blocking), share(dodging),
+                           share(inCombat), share(treeRuns), mutedAgain, notTold);
+    }
+};
+
+struct Run
+{
+    std::uint32_t helperId{0};
+    Frames look;  // since the last look
+    Frames total; // of the looks said
+    double startedAt{-1.0};
+    float from{0.0f};
+    float last{0.0f};
+    int looks{0}, closer{0}, still{0}, away{0};
+};
+std::vector<Run> g_runs;
+
+Run &RunOf(std::uint32_t id)
+{
+    const auto found = std::ranges::find(g_runs, id, &Run::helperId);
+    if (found != g_runs.end())
+        return *found;
+    g_runs.emplace_back().helperId = id;
+    return g_runs.back();
+}
+
+bool Graph(RE::Actor *actor, const char *name)
+{
+    bool value = false;
+    return actor->GetGraphVariableBool(name, value) && value;
+}
+
+// Nearer or farther by less than this in a look is standing still.
+constexpr float kStillWithin = 20.0f;
+
+} // namespace
+
+void WantRunMode(RunMode mode)
+{
+    g_wanted.store(mode);
+}
+
+RunMode WantedRunMode()
+{
+    return g_wanted.load();
+}
+
+void TakeRunMode()
+{
+    g_mode = g_wanted.load();
+    if (g_mode != RunMode::StopCombat && !ReadHere())
+    {
+        log::warn("TEST: modes 2 and 3 are for 1.6.1170 alone -- mode 1 instead");
+        g_mode = RunMode::StopCombat;
+    }
+    log::info("TEST: the player is down -- this fall runs on mode {}", ToString(g_mode));
+}
+
+RunMode CurrentRunMode()
+{
+    return g_mode;
+}
+
+std::string_view ToString(RunMode mode)
+{
+    switch (mode)
+    {
+    case RunMode::StopCombat:
+        return "1 (order, StopCombat)";
+    case RunMode::IgnoreCombat:
+        return "2 (order, IgnoreCombat)";
+    case RunMode::RunnerStyle:
+        return "3 (combat area, runner style)";
+    }
+    return "?";
+}
+
+Muted KeepMuted(RE::Actor *helper)
+{
+    auto *controller = ControllerOf(helper);
+    const auto *process = ProcessOf(helper);
+    if (!controller || !process || !ReadHere())
+        return Muted::NoController;
+    if (!process->ignoringCombat)
+        return Muted::NotTold;
+    if (controller->ignoringCombat && !TreeRuns(*controller))
+        return Muted::Already;
+    using Call = void(RE::CombatController *);
+    static REL::Relocation<Call *> mute{addr::kMuteCombatAI};
+    mute(controller);
+    return Muted::Again;
+}
+
+bool UnmuteIfLeft(RE::Actor *helper)
+{
+    auto *controller = ControllerOf(helper);
+    const auto *process = ProcessOf(helper);
+    if (!controller || !process || !ReadHere() || process->ignoringCombat || !controller->ignoringCombat)
+        return false;
+    using Call = void(RE::CombatController *);
+    static REL::Relocation<Call *> unmute{addr::kUnmuteCombatAI};
+    unmute(controller);
+    return true;
+}
+
+bool KeepRunnerStyle(RE::Actor *helper)
+{
+    auto *controller = ControllerOf(helper);
+    if (!controller || !ReadHere())
+        return false;
+    auto runner = std::ranges::find(g_runners, helper->GetFormID(), &Runner::helperId);
+    if (runner == g_runners.end())
+    {
+        g_runners.emplace_back().helperId = helper->GetFormID();
+        runner = std::prev(g_runners.end());
+    }
+    if (!runner->on)
+    {
+        const auto *own = StyleInUse(helper);
+        if (!own || own == runner->Style())
+            return false;
+        std::memcpy(runner->memory.get(), static_cast<const void *>(own), sizeof(RE::TESCombatStyle));
+        MakeRunner(*runner->Style());
+        runner->helper = helper->GetHandle();
+        const auto *extra = helper->extraList.GetByType<RE::ExtraCombatStyle>();
+        runner->extraBefore = extra ? extra->combatStyle : nullptr;
+        PutExtraStyle(helper, runner->Style());
+        runner->on = true;
+        log::info("style: {} runs by the runner style now (own {:08X}: offensive {:.2f}, defensive {:.2f}, avoid "
+                  "{:.2f}, circle {:.2f}, fallback {:.2f}); the engine answers {}",
+                  NameAndId(helper), own->GetFormID(), own->generalData.offensiveMult, own->generalData.defensiveMult,
+                  own->generalData.avoidThreatChance, own->closeRangeData.circleMult, own->closeRangeData.fallbackMult,
+                  StyleInUse(helper) == runner->Style() ? "ours" : "ANOTHER");
+    }
+    // The controller's own pointer, which a few of the numbers are read
+    // through; without the engine's setter, which has what they carry sorted
+    // anew.
+    controller->combatStyle = runner->Style();
+    return true;
+}
+
+void ReleaseRunnerStyle(RE::Actor *helper)
+{
+    if (!helper)
+        return;
+    const auto runner = std::ranges::find(g_runners, helper->GetFormID(), &Runner::helperId);
+    if (runner != g_runners.end())
+        Release(*runner);
+}
+
+void ReleaseAllRunnerStyles()
+{
+    for (Runner &runner : g_runners)
+        Release(runner);
+}
+
+bool RunnerStyleOn(const RE::Actor *helper)
+{
+    return helper && std::ranges::any_of(g_runners, [id = helper->GetFormID()](const Runner &r) {
+               return r.helperId == id && r.on;
+           });
+}
+
+void ForgetRunnerStyles()
+{
+    // The memory stays: an actor on their way out may still point at it.
+    for (Runner &runner : g_runners)
+        runner.on = false;
+}
+
+void SampleRun(RE::Actor *helper)
+{
+    if (!helper)
+        return;
+    Frames &look = RunOf(helper->GetFormID()).look;
+    ++look.all;
+    const auto *state = helper->AsActorState();
+    const bool knocked =
+        (state && state->GetKnockState() != RE::KNOCK_STATE_ENUM::kNormal) || helper->IsInRagdollState();
+    look.staggered += Graph(helper, "IsStaggering") ? 1 : 0;
+    look.knocked += knocked ? 1 : 0;
+    look.attacking += helper->IsAttacking() ? 1 : 0;
+    look.blocking += Graph(helper, "IsBlocking") ? 1 : 0;
+    look.dodging += Graph(helper, "bIsDodging") ? 1 : 0;
+    look.inCombat += helper->IsInCombat() ? 1 : 0;
+    const auto *controller = ControllerOf(helper);
+    look.treeRuns += controller && TreeRuns(*controller) ? 1 : 0;
+}
+
+void NoteMuted(const RE::Actor *helper, Muted what)
+{
+    if (!helper || (what != Muted::Again && what != Muted::NotTold))
+        return;
+    Frames &look = RunOf(helper->GetFormID()).look;
+    ++(what == Muted::Again ? look.mutedAgain : look.notTold);
+}
+
+void SayRun(RE::Actor *helper, float distance, bool underOrder, double now)
+{
+    if (!helper)
+        return;
+    Run &run = RunOf(helper->GetFormID());
+    float change = 0.0f;
+    if (run.startedAt < 0.0)
+    {
+        run.startedAt = now;
+        run.from = distance;
+    }
+    else
+    {
+        change = distance - run.last;
+        ++run.looks;
+        ++(change < -kStillWithin ? run.closer : change > kStillWithin ? run.away : run.still);
+    }
+    run.last = distance;
+
+    const auto *state = helper->AsActorState();
+    const auto *controller = ControllerOf(helper);
+    const auto *process = ProcessOf(helper);
+    const auto *package = helper->GetCurrentPackage();
+    const auto target = helper->GetActorRuntimeData().currentCombatTarget.get();
+    auto *owner = helper->AsActorValueOwner();
+    const auto share = [owner](RE::ActorValue av) {
+        const float most = owner ? owner->GetPermanentActorValue(av) : 0.0f;
+        return most > 0.0f ? 100.0f * owner->GetActorValue(av) / most : 0.0f;
+    };
+    log::info("run: {} {:.0f} from the player ({:+.0f}) -- mode {}, {}, {}; in combat {}, target {} ({:.0f} from them); "
+              "package {:08X}; ignoring combat: process {}, controller {}, inactive {}; running {}, sprinting {}, "
+              "walking {}; health {:.0f}%, stamina {:.0f}%; {}",
+              NameAndId(helper), distance, change, ToString(g_mode), underOrder ? "ORDER" : "area only",
+              RunnerStyleOn(helper) ? "runner style" : "own style", helper->IsInCombat(), NameAndId(target.get()),
+              target ? helper->GetPosition().GetDistance(target->GetPosition()) : 0.0f,
+              package ? package->GetFormID() : 0u, process && process->ignoringCombat,
+              controller && controller->ignoringCombat, controller && controller->inactive,
+              state && state->IsRunning(), state && state->IsSprinting(), state && state->IsWalking(),
+              share(RE::ActorValue::kHealth), share(RE::ActorValue::kStamina), run.look.Say());
+    run.total.Add(run.look);
+    run.look = {};
+}
+
+void EndRun(RE::Actor *helper, std::uint32_t helperId, const char *how, double now)
+{
+    const auto run = std::ranges::find(g_runs, helperId, &Run::helperId);
+    if (run == g_runs.end())
+        return;
+    if (run->startedAt >= 0.0)
+    {
+        run->total.Add(run->look);
+        log::info("run END: mode {}, {}: {} -- {:.0f} -> {:.0f} in {:.1f} s; looks {}: closer {}, still {}, away {}; {}",
+                  ToString(g_mode), helper ? NameAndId(helper) : fmt::format("{:08X}", helperId), how, run->from,
+                  run->last, now - run->startedAt, run->looks, run->closer, run->still, run->away, run->total.Say());
+    }
+    g_runs.erase(run);
+}
+
+void ForgetRuns()
+{
+    g_runs.clear();
+}
+
+} // namespace fhu::game
