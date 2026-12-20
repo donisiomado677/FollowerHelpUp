@@ -113,6 +113,14 @@ OwnFallWait g_wait;
 bool g_wasDown{false};
 double g_lastSaid{-100.0};
 
+// Revenge and Respawn holds this down itself, not through the handshake's claim: its
+// own route (a beast-form fall, for one). It writes State 3 before it holds the
+// player and clears it when the down is over; the own fall keeps out in between.
+bool RevengeRespawnHolds()
+{
+    return g_rrState && g_rrState->value > 2.5f;
+}
+
 bool SwitchOn()
 {
     return g_switch.load();
@@ -350,7 +358,7 @@ void NoteUpAgain(RE::PlayerCharacter *player)
         CharGenFlags(player).reset(RE::PlayerCharacter::ByCharGenFlag::kDisableSaving);
         log::info("own fall: the handoff fall is over -- saving allowed again");
     }
-    if (g_rr.Up() == RrStep::Clear && g_rrState)
+    if (g_rr.Up() == RrStep::Clear && g_rrState && g_rrState->value < 2.5f)
         g_rrState->value = 0.0f;
 }
 
@@ -556,8 +564,12 @@ bool PlayerDownByOwnFall()
     // Not once the fall is over for us (a death, or a handoff to Revenge and
     // Respawn): the player still lies in bleedout for a while, but the own
     // fall is done with it -- nobody runs to them, and nothing holds them.
+    // Nor while Revenge and Respawn holds the down itself (State 3: its own
+    // route, a beast-form fall for one): the own fall keeps out from the claim
+    // to the clear, so the re-bleedout of its own revert is not taken for a
+    // new fall.
     return OwnFallOn(SwitchOn(), AnyDeathModPresent(), false, Beast()) && EngineDown(player) && !g_fallForeign.load() &&
-           !g_dying.load();
+           !g_dying.load() && !RevengeRespawnHolds();
 }
 
 void KeepOwnFallFlag()
@@ -574,7 +586,11 @@ void KeepOwnFallFlag()
     // did before the pairing.
     if (g_dying.load() && g_handedOff.load())
     {
-        const RrStep step = g_rr.Poll(g_rrTaken && g_rrTaken->value > 0.5f, SteadySeconds());
+        // State 3 (Revenge and Respawn holding the down itself) answers the handoff
+        // as Taken does: it has the player, so the kill fallback must not run while
+        // it holds them.
+        const bool answered = (g_rrTaken && g_rrTaken->value > 0.5f) || RevengeRespawnHolds();
+        const RrStep step = g_rr.Poll(answered, SteadySeconds());
         if (step == RrStep::Taken)
             log::info("own fall: Revenge and Respawn took the defeat");
         else if (step == RrStep::KillFallback)
@@ -607,7 +623,7 @@ void KeepOwnFallFlag()
         const bool owned = g_owned.load(), down = EngineDown(player), foreign = g_fallForeign.load();
         log::info("own fall: switched off -- flag ours {}, in bleedout {}, down by another's doing {}", owned, down,
                   foreign);
-        if (down && !foreign && !g_dying.load())
+        if (down && !foreign && !g_dying.load() && !RevengeRespawnHolds())
         {
             if (g_rr.Paired())
             {
@@ -644,8 +660,15 @@ void KeepOwnFallFlag()
         log::info("own fall: claiming the down to Revenge and Respawn (State 1)");
         break;
     case RrStep::Clear:
+        // State 0 is ours to write; not a 3, which is Revenge and Respawn holding
+        // the down itself (it took the down back from a claim that raced it).
         if (g_rrState)
-            g_rrState->value = 0.0f;
+        {
+            if (g_rrState->value < 2.5f)
+                g_rrState->value = 0.0f;
+            else
+                log::info("own fall: Revenge and Respawn holds this down itself (State 3) -- letting it go");
+        }
         break;
     default:
         break;
@@ -696,8 +719,8 @@ OwnFallEnd StepOwnFall(double now, const OwnFallLook &look)
     const bool engineDown = EngineDown(player);
     if (engineDown && SwitchOn() && !down && !g_dying.load() && !saidNotOurs)
         log::info("own fall: the player is in bleedout but not by the own fall -- down by another's doing {}, "
-                  "beast form {}, death-alternative mod {}",
-                  g_fallForeign.load(), Beast(), AnyDeathModPresent());
+                  "beast form {}, death-alternative mod {}, Revenge and Respawn holds it {}",
+                  g_fallForeign.load(), Beast(), AnyDeathModPresent(), RevengeRespawnHolds());
     saidNotOurs = engineDown && !down && !g_dying.load();
     if (down && !g_wasDown)
         log::info("own fall: the player is down (health {:.0f}, stands at {:.0f}, life state {}, in combat {}, in "

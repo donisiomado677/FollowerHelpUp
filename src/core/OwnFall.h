@@ -128,7 +128,10 @@ class OwnFallWait
 // respawn mod whose player script waits to be told). The two talk in
 // two globals of its plugin:
 //   DefeatRevenge_FhuState - FHU writes: 0 nothing, 1 the own fall holds the
-//                            player down, 2 the fall is lost (defeat handed over);
+//                            player down, 2 the fall is lost (defeat handed
+//                            over); Revenge and Respawn writes 3 while it holds
+//                            the down itself (its own route, a beast-form fall
+//                            for one) and FHU keeps out until it is back to 0;
 //   DefeatRevenge_FhuTaken - Revenge and Respawn writes: 1 once it has taken
 //                            the defeat.
 // What it decides: when a down is claimed (State 1), when the fall is handed
