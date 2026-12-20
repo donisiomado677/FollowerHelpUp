@@ -36,9 +36,11 @@ void LetFallenGo(std::uint32_t id, const char *why); // the one alone
 
 // The player has just fallen, and each look while they are down: an enemy of
 // the fall on nobody, or on one who is down, is turned to the nearest of the
-// player's side on their feet; one with the weapon away draws it. Up again,
-// for as long as they are watched (game/FoeWatch.h): the weapon alone.
+// player's side on their feet. Nobody is told to draw: an enemy caught as they
+// put one weapon away (to take another, the engine's own doing) and told to
+// draw is stuck for good with it raised (five told, played 2026-12-20: four
+// never struck again, the fifth read as attacking without end).
 void TurnFoes(RE::PlayerCharacter *player, const std::vector<RE::ActorHandle> &foes,
-              const std::vector<RE::Actor *> &followers, bool playerDown);
+              const std::vector<RE::Actor *> &followers);
 
 } // namespace fhu::game

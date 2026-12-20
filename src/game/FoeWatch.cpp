@@ -151,11 +151,6 @@ bool WatchingFoes()
     return !g_watched.empty();
 }
 
-const std::vector<RE::ActorHandle> &WatchedFoes()
-{
-    return g_watched;
-}
-
 void ForgetFoeWatch()
 {
     g_watched.clear();

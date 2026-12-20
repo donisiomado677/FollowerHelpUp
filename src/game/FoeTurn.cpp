@@ -162,20 +162,6 @@ void TurnOne(RE::Actor *foe, RE::CombatController *controller, const std::vector
               NameAndId(foe), before, NameAndId(pick), foe->GetPosition().GetDistance(pick->GetPosition()), said);
 }
 
-// One who flees has put it away to run: left be.
-void DrawOne(RE::Actor *foe, const RE::CombatController *controller)
-{
-    const auto *state = foe->AsActorState();
-    if (!state || controller->ignoringCombat || (controller->state && controller->state->isFleeing))
-        return;
-    const auto weapon = state->GetWeaponState();
-    if (weapon != RE::WEAPON_STATE::kSheathed && weapon != RE::WEAPON_STATE::kWantToSheathe &&
-        weapon != RE::WEAPON_STATE::kSheathing)
-        return;
-    foe->DrawWeaponMagicHands(true);
-    log::info("turn: {} had the weapon away (state {}) -- told to draw", NameAndId(foe), static_cast<int>(weapon));
-}
-
 } // namespace
 
 void KeepFallen(RE::Actor *fallen)
@@ -241,27 +227,24 @@ bool KeepingFallen()
 }
 
 void TurnFoes(RE::PlayerCharacter *player, const std::vector<RE::ActorHandle> &foes,
-              const std::vector<RE::Actor *> &followers, bool playerDown)
+              const std::vector<RE::Actor *> &followers)
 {
     if (!player || !ReadHere())
         return;
-    if (playerDown)
-        if (const auto kept = std::ranges::find(g_kept, player->GetFormID(), &Kept::id); kept != g_kept.end())
-        {
-            auto *controller = player->GetCharController();
-            log::info("fallen: the player {:.0f} from where they fell; no body to go to {}, not pushable {}",
-                      Aside(player->GetPosition(), kept->at), (player->formFlags & kNoAIAcquire) != 0,
-                      controller && controller->flags.any(Push::kNotPushable));
-        }
+    if (const auto kept = std::ranges::find(g_kept, player->GetFormID(), &Kept::id); kept != g_kept.end())
+    {
+        auto *controller = player->GetCharController();
+        log::info("fallen: the player {:.0f} from where they fell; no body to go to {}, not pushable {}",
+                  Aside(player->GetPosition(), kept->at), (player->formFlags & kNoAIAcquire) != 0,
+                  controller && controller->flags.any(Push::kNotPushable));
+    }
     for (const RE::ActorHandle &handle : foes)
     {
         const auto foe = handle.get();
         auto *controller = OnTheirFeet(foe.get()) ? foe->GetActorRuntimeData().combatController : nullptr;
         if (!controller || !foe->IsInCombat())
             continue;
-        if (playerDown)
-            TurnOne(foe.get(), controller, followers);
-        DrawOne(foe.get(), controller);
+        TurnOne(foe.get(), controller, followers);
     }
 }
 

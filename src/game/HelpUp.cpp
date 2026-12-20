@@ -1565,7 +1565,8 @@ bool TickHelpUps(double now, const std::vector<RE::Actor *> &followers)
     for (RE::Actor *a : fallenNow)
         KeepFallen(a);
     LetRaisedGo(fallenNow);
-    TurnFoes(player, isDown ? FallFoeHandles() : WatchedFoes(), followers, isDown);
+    if (isDown)
+        TurnFoes(player, FallFoeHandles(), followers);
     g_fightOn = partyFighting;
     WatchSentBack(now);
     std::erase_if(g_raised, [now, partyFighting](Raised &r) {
@@ -1857,7 +1858,7 @@ void NoteFallFrame()
         KeepFallen(player);
         // From the frame of the fall, not from the next look.
         if (!wasDown)
-            TurnFoes(player, FallFoeHandles(), party, true);
+            TurnFoes(player, FallFoeHandles(), party);
     }
     // That same frame, whether or not the looks go on.
     else if (wasDown && player)
