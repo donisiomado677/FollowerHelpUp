@@ -83,9 +83,8 @@ void RefuseRunOrderThisFall(std::uint32_t helperId, const char *why);
 // not one it could not be made for, nor one refused for this fall. Game thread.
 [[nodiscard]] bool RunOrderOpenTo(std::uint32_t helperId);
 
-// Whether `helper` is under the order, which takes them out of the fight,
-// and so is covered on the way (a share of the damage given back, as by the
-// fallen). Game thread.
+// Whether `helper` is covered on the way (a share of the damage given back,
+// as by the fallen): every follower, whichever way they run. Game thread.
 [[nodiscard]] bool CoversOnTheWay(const RE::Actor *helper);
 
 // Every helper under an order who is in combat is taken out of it again,

@@ -589,8 +589,10 @@ bool RunOrderOpenTo(std::uint32_t helperId)
 
 bool CoversOnTheWay(const RE::Actor *helper)
 {
-    // The runner style does not fight back on the way either.
-    return UnderRunOrder(helper) || RunnerStyleOn(helper);
+    // Every run is cleared of dodge and block (KeepRunClear), by the area
+    // alone too, so every runner is covered: with Fight With Me one fell on
+    // the way to a follower (the user, 2026-12-20).
+    return helper && !helper->IsPlayerRef();
 }
 
 void KeepOrderedOutOfCombat()

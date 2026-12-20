@@ -950,12 +950,12 @@ bool Step(Attempt &attempt, double now)
         attempt.farthest = std::max(attempt.farthest, seen.distance);
 
     // By the fallen, the helper is covered: a share of what they lost since
-    // the last step is given back. Not on the way over, not out of reach
+    // the last step is given back. Not once out of reach
     // (found reading it, 2026-12-13: one who had stepped away was still
     // covered), and never to one who is down themself -- restoring health is
     // what stands someone up.
-    // Under the order to run to the player (game/RunOrder.h) they are out of
-    // the fight and do not fight back on the way: covered on the way too.
+    // A follower on the way over does not dodge or block (KeepRunClear):
+    // covered on the way too.
     const bool coveredOnTheWay = attempt.state.walking && CoversOnTheWay(helper);
     Stat health = ReadStat(helper, RE::ActorValue::kHealth);
     if (seen.helperAble && attempt.lastHealth >= 0.0f &&
@@ -1155,8 +1155,8 @@ bool Begin(RE::Actor *helper, RE::Actor *target, float distance, double now, boo
             log::info("order: no area could be put on {} -- {}", NameAndId(helper),
                       given ? "the order instead" : "and no order given either");
     }
-    // Begun by them already, or on the way under a covering order: covered
-    // from this moment.
+    // Begun by them already, or a follower on the way: covered from this
+    // moment.
     if (!attempt.state.walking || CoversOnTheWay(helper))
         attempt.lastHealth = ReadStat(helper, RE::ActorValue::kHealth).current;
     // An order is a way over of its own, area or not.
