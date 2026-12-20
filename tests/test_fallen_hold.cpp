@@ -1,0 +1,142 @@
+// Who has the fallen down, and a defeat mod asked to stand them up (core/FallenHold.h).
+#include "core/FallenHold.h"
+
+#include <catch2/catch_test_macros.hpp>
+
+using namespace fhu;
+
+TEST_CASE("nobody down is nobody's", "[hold]")
+{
+    REQUIRE(WhoHolds({}) == Hold::None);
+    REQUIRE(WhoHolds({.player = true}) == Hold::None);
+}
+
+TEST_CASE("the engine's bleedout, a follower's and the player's", "[hold]")
+{
+    REQUIRE(WhoHolds({.bleedingOut = true}) == Hold::Engine);
+    REQUIRE(WhoHolds({.player = true, .bleedingOut = true}) == Hold::Engine);
+}
+
+TEST_CASE("a mod that has them comes before the engine", "[hold]")
+{
+    REQUIRE(WhoHolds({.player = true, .deathAlternative = true, .bleedingOut = true}) == Hold::DeathAlternative);
+    REQUIRE(WhoHolds({.acheron = true}) == Hold::Acheron);
+    REQUIRE(WhoHolds({.acheron = true, .bleedingOut = true}) == Hold::Acheron);
+    REQUIRE(WhoHolds({.player = true, .acheron = true}) == Hold::Acheron);
+}
+
+TEST_CASE("Death Alternative and Shadow of Skyrim have the player alone", "[hold]")
+{
+    REQUIRE(WhoHolds({.deathAlternative = true}) == Hold::None);
+    REQUIRE(WhoHolds({.deathAlternative = true, .shadowRuns = true, .shadowHolds = true, .bleedingOut = true}) ==
+            Hold::Engine);
+}
+
+TEST_CASE("while Shadow of Skyrim runs, the player is down only when it holds them", "[hold]")
+{
+    REQUIRE(WhoHolds({.player = true, .shadowRuns = true, .shadowHolds = true}) == Hold::ShadowOfSkyrim);
+    REQUIRE(WhoHolds({.player = true, .shadowRuns = true, .bleedingOut = true}) == Hold::None);
+}
+
+TEST_CASE("which falls the animation suits", "[hold]")
+{
+    // A follower in the engine's bleedout, the player only by our own fall.
+    REQUIRE(PairSuits(Hold::Engine, false, false));
+    REQUIRE(PairSuits(Hold::Engine, true, true));
+    REQUIRE_FALSE(PairSuits(Hold::Engine, true, false));
+    // Those that answer.
+    REQUIRE(PairSuits(Hold::DeathAlternative, true, false));
+    REQUIRE(PairSuits(Hold::Acheron, true, false));
+    REQUIRE(PairSuits(Hold::Acheron, false, false));
+    // Shadow of Skyrim as it was, and nobody who is up.
+    REQUIRE_FALSE(PairSuits(Hold::ShadowOfSkyrim, true, false));
+    REQUIRE_FALSE(PairSuits(Hold::None, true, true));
+    REQUIRE_FALSE(PairSuits(Hold::None, false, false));
+}
+
+TEST_CASE("who is asked first and answers later", "[hold]")
+{
+    REQUIRE(AnswersRaise(Hold::DeathAlternative));
+    REQUIRE(AnswersRaise(Hold::Acheron));
+    REQUIRE_FALSE(AnswersRaise(Hold::Engine));
+    REQUIRE_FALSE(AnswersRaise(Hold::ShadowOfSkyrim));
+    REQUIRE_FALSE(AnswersRaise(Hold::None));
+}
+
+TEST_CASE("Acheron: letting go is the answer", "[hold]")
+{
+    RaiseAnswer answer{.hold = Hold::Acheron};
+    REQUIRE(ReadAnswer(answer) == Answer::Waiting);
+    StepAnswer(answer, {.holds = true}, 0.25f);
+    REQUIRE(ReadAnswer(answer) == Answer::Waiting);
+    StepAnswer(answer, {.holds = false}, 0.25f);
+    REQUIRE(ReadAnswer(answer) == Answer::Up);
+    REQUIRE(answer.letGoAt == 0.5f);
+    REQUIRE(answer.upAt == 0.5f);
+    REQUIRE(answer.frames == 2);
+}
+
+TEST_CASE("Death Alternative: let go, then its word, then their AI", "[hold]")
+{
+    RaiseAnswer answer{.hold = Hold::DeathAlternative};
+    StepAnswer(answer, {.holds = true, .awake = false}, 0.125f);
+    StepAnswer(answer, {.holds = false, .awake = false}, 0.125f);
+    REQUIRE(ReadAnswer(answer) == Answer::Waiting);
+    REQUIRE(answer.letGoAt == 0.25f);
+    StepAnswer(answer, {.holds = false, .saidUp = true, .awake = false}, 0.125f);
+    REQUIRE(ReadAnswer(answer) == Answer::Waiting);
+    StepAnswer(answer, {.holds = false, .saidUp = true, .awake = true}, 0.125f);
+    REQUIRE(ReadAnswer(answer) == Answer::Up);
+    REQUIRE(answer.upAt == 0.5f);
+}
+
+TEST_CASE("Death Alternative: its AI given back is no answer by itself", "[hold]")
+{
+    RaiseAnswer answer{.hold = Hold::DeathAlternative};
+    StepAnswer(answer, {.holds = false, .awake = true}, 0.125f);
+    REQUIRE(ReadAnswer(answer) == Answer::Waiting);
+    // A word of an earlier fall while they are held: not this raise's.
+    RaiseAnswer held{.hold = Hold::DeathAlternative};
+    StepAnswer(held, {.holds = true, .saidUp = true, .awake = true}, 0.125f);
+    REQUIRE(ReadAnswer(held) == Answer::Waiting);
+}
+
+TEST_CASE("no answer in time: no animation", "[hold]")
+{
+    RaiseAnswer answer{.hold = Hold::Acheron};
+    for (int i = 0; i < 8; ++i)
+        StepAnswer(answer, {.holds = true}, 0.25f);
+    REQUIRE(answer.clock == kLetGoWithin);
+    REQUIRE(ReadAnswer(answer) == Answer::Waiting);
+    StepAnswer(answer, {.holds = true}, 0.25f);
+    REQUIRE(ReadAnswer(answer) == Answer::Late);
+    // It comes after all: told for the log, and too late all the same.
+    StepAnswer(answer, {.holds = false}, 0.25f);
+    REQUIRE(answer.upAt == 2.5f);
+    REQUIRE(ReadAnswer(answer) == Answer::Late);
+}
+
+TEST_CASE("let go and no word: they get up by its own way, too late to cut in", "[hold]")
+{
+    RaiseAnswer answer{.hold = Hold::DeathAlternative};
+    StepAnswer(answer, {.holds = false}, 0.25f);
+    StepAnswer(answer, {.holds = false}, 0.25f);
+    StepAnswer(answer, {.holds = false}, 0.25f);
+    REQUIRE(ReadAnswer(answer) == Answer::Waiting);
+    StepAnswer(answer, {.holds = false}, 0.25f);
+    REQUIRE(ReadAnswer(answer) == Answer::Late);
+    // The ragdoll style says so once they have stood up: late still.
+    StepAnswer(answer, {.holds = false, .saidUp = true}, 0.25f);
+    REQUIRE(ReadAnswer(answer) == Answer::Late);
+}
+
+TEST_CASE("the first answer stands", "[hold]")
+{
+    RaiseAnswer answer{.hold = Hold::Acheron};
+    StepAnswer(answer, {.holds = false}, 0.25f);
+    StepAnswer(answer, {.holds = true}, 0.25f); // down again
+    StepAnswer(answer, {.holds = false}, 0.25f);
+    REQUIRE(answer.letGoAt == 0.25f);
+    REQUIRE(answer.upAt == 0.25f);
+    REQUIRE(ReadAnswer(answer) == Answer::Up);
+}

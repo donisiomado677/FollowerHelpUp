@@ -18,6 +18,8 @@ namespace
 // said so: da_UpdateBleedout comes every second while they lie there.
 std::atomic<bool> g_daymoylDown{false};
 std::atomic<double> g_daymoylHeardAt{0.0};
+// da_PlayerRecovered heard since the last raise asked for, or the last fall.
+std::atomic<bool> g_daymoylSaidUp{false};
 // Silence this long is taken as up: an end event missed would otherwise send
 // followers to a standing player until the next load. The first
 // da_UpdateBleedout came 3.6 s after da_BeginBleedout in play (2026-12-12).
@@ -62,10 +64,13 @@ class DaymoylEvents final : public RE::BSTEventSink<SKSE::ModCallbackEvent>
         {
             g_daymoylHeardAt = SteadySeconds();
             g_daymoylAskedAt = SteadySeconds();
+            g_daymoylSaidUp = false;
             g_daymoylDown = true;
             log::info("player: down by Death Alternative");
             RouseTick();
         }
+        else if (name == "da_PlayerRecovered")
+            g_daymoylSaidUp = true;
         else if (name == "da_EndBleedout" || name == "da_BeginBlackout" || name == "da_BeginDying" ||
                  name == "da_BeginDrowning")
         {
@@ -184,9 +189,15 @@ bool RaisePlayer(float healthShare)
     auto *owner = player ? player->AsActorValueOwner() : nullptr;
     // Added to the few points it stands the player up with itself.
     const float health = owner ? healthShare * owner->GetPermanentActorValue(RE::ActorValue::kHealth) : 0.0f;
+    g_daymoylSaidUp = false;
     SKSE::ModCallbackEvent event{"da_StartRecoverSequence", "", health, nullptr};
     SKSE::GetModCallbackEventSource()->SendEvent(&event);
     return true;
+}
+
+bool DeathAlternativeSaidUp() noexcept
+{
+    return g_daymoylSaidUp.load();
 }
 
 } // namespace fhu::game

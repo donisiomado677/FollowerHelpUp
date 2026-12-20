@@ -1,0 +1,130 @@
+#include "game/FallenHold.h"
+
+#include "game/Acheron.h"
+#include "game/Log.h"
+#include "game/Party.h"
+#include "game/PlayerDown.h"
+#include "game/PlayerPulse.h"
+
+#include <algorithm>
+#include <chrono>
+#include <vector>
+
+namespace fhu::game
+{
+namespace
+{
+
+struct Asked
+{
+    std::uint32_t id{0};
+    RE::ActorHandle actor;
+    RaiseAnswer answer;
+    bool told{false};
+};
+std::vector<Asked> g_asked;
+constexpr float kWatchedFor = 10.0f;
+
+double SteadySeconds()
+{
+    return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+// Real time between two frames, a pause among them not counted as more than a
+// hitch: Papyrus, which the answer comes through, does not know the game's
+// slow motion.
+double g_watchedAt = 0.0;
+constexpr double kLongestFrame = 0.25;
+
+void Forget(std::uint32_t id)
+{
+    std::erase_if(g_asked, [id](const Asked &a) { return a.id == id; });
+}
+
+} // namespace
+
+Hold HoldOf(RE::Actor *actor)
+{
+    if (!actor)
+        return Hold::None;
+    HoldSeen seen;
+    seen.player = actor->IsPlayerRef();
+    seen.deathAlternative = seen.player && PlayerDown();
+    seen.acheron = AcheronDefeated(actor);
+    seen.shadowRuns = seen.player && ShadowOfSkyrimRunning();
+    seen.shadowHolds = seen.shadowRuns && ShadowOfSkyrimHolds();
+    const auto *state = actor->AsActorState();
+    seen.bleedingOut = state && state->IsBleedingOut();
+    return WhoHolds(seen);
+}
+
+bool AskToRaise(Hold hold, RE::Actor *actor, float healthShare)
+{
+    if (!actor || !AnswersRaise(hold))
+        return false;
+    if (hold == Hold::DeathAlternative)
+    {
+        if (!RaisePlayer(healthShare))
+            return false;
+    }
+    else
+        AcheronRescue(actor);
+    const double now = SteadySeconds();
+    Forget(actor->GetFormID());
+    if (g_asked.empty())
+        g_watchedAt = now;
+    g_asked.push_back({actor->GetFormID(), actor->GetHandle(), {.hold = hold}});
+    // Whether the player is updated while the mod holds them (Death
+    // Alternative switches their AI off): the animation is stepped from it.
+    log::info("raise: {} asked to stand {} up; the player's last frame {:.2f} s ago", ToString(hold), NameAndId(actor),
+              now - LastPlayerPulse());
+    return true;
+}
+
+const RaiseAnswer *AnswerFor(std::uint32_t id)
+{
+    const auto found = std::ranges::find(g_asked, id, &Asked::id);
+    return found == g_asked.end() ? nullptr : &found->answer;
+}
+
+void WatchRaiseAnswers()
+{
+    if (g_asked.empty())
+        return;
+    const double now = SteadySeconds();
+    const auto seconds = static_cast<float>(std::clamp(now - g_watchedAt, 0.0, kLongestFrame));
+    g_watchedAt = now;
+    for (Asked &asked : g_asked)
+    {
+        const auto actor = asked.actor.get();
+        if (!actor)
+        {
+            asked.answer.clock = kWatchedFor;
+            continue;
+        }
+        AnswerSeen seen;
+        seen.holds = HoldOf(actor.get()) == asked.answer.hold;
+        seen.saidUp = DeathAlternativeSaidUp();
+        seen.awake = actor->IsAIEnabled();
+        StepAnswer(asked.answer, seen, seconds);
+        const RaiseAnswer &answer = asked.answer;
+        if (!asked.told && answer.upAt >= 0.0f)
+        {
+            asked.told = true;
+            log::info("raise: {} had {} up {:.2f} s after it was asked (let go of them after {:.2f} s), {} frames",
+                      ToString(answer.hold), NameAndId(actor.get()), answer.upAt, answer.letGoAt, answer.frames);
+        }
+        else if (!asked.told && answer.clock >= kWatchedFor)
+            log::info("raise: {} did not say that {} is up in {:.0f} s ({})", ToString(answer.hold),
+                      NameAndId(actor.get()), kWatchedFor,
+                      answer.letGoAt < 0.0f ? fmt::format("has them down still")
+                                            : fmt::format("let go of them after {:.2f} s", answer.letGoAt));
+    }
+    std::erase_if(g_asked, [](const Asked &a) { return a.answer.clock >= kWatchedFor; });
+}
+
+void ForgetRaiseAnswers()
+{
+    g_asked.clear();
+}
+
+} // namespace fhu::game

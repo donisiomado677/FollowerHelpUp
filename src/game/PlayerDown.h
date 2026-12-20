@@ -12,8 +12,8 @@
 //   bleedout, so only its own event stands them up.
 // - Acheron (Acheron.esm): game/Acheron.h, followers too.
 // - Shadow of Skyrim (Shadow of Skyrim.esp): health held at or below nothing.
-// shortcut: Acheron and Shadow of Skyrim are asked for in game/HelpUp.cpp, not
-// through PlayerDown()/RaisePlayer(); one answer for every source is for 0.3.0.
+// PlayerDown() and RaisePlayer() are Death Alternative's alone; who holds the
+// fallen, whoever it is, is asked of game/FallenHold.h.
 
 #include <vector>
 
@@ -69,5 +69,10 @@ void HoldPlayerDownClock();
 // Ask the source that has the player down to stand them up, with this share
 // of their maximum health. False when no source has them down. Game thread.
 bool RaisePlayer(float healthShare);
+
+// Death Alternative has said that the player is up since it was last asked to
+// raise them (da_PlayerRecovered): its own getting up is begun and nothing of
+// it is to come. In its ragdoll style, only once they have stood up by that.
+[[nodiscard]] bool DeathAlternativeSaidUp() noexcept;
 
 } // namespace fhu::game

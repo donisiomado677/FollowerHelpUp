@@ -6,6 +6,8 @@
 // fallen is never moved or turned. Tried out in a plugin of its own first
 // (branch anim-probe, probes 10 to 19, December 2026). Game thread only.
 
+#include "core/FallenHold.h"
+
 #include <functional>
 #include <string>
 
@@ -35,10 +37,14 @@ struct PairsFound
 };
 [[nodiscard]] PairsFound WhatPairsFound();
 
-// Whether an animation may play for these two at all: it is there, the fallen
-// lies in the engine's own bleedout (a defeat mod's has animations of its
-// own), and -- `cameraToo` -- nobody is in first person who would be in it.
-[[nodiscard]] bool PairMayPlay(RE::Actor *fallen, RE::Actor *helper, bool cameraToo = true);
+// Why no animation can play for these two, whatever the place; null: one may.
+// It is there, the fall is one it suits (core/FallenHold.h), and -- `cameraToo`
+// -- nobody is in first person who would be in it.
+[[nodiscard]] const char *WhyNoPair(RE::Actor *fallen, RE::Actor *helper, bool cameraToo = true);
+[[nodiscard]] inline bool PairMayPlay(RE::Actor *fallen, RE::Actor *helper, bool cameraToo = true)
+{
+    return WhyNoPair(fallen, helper, cameraToo) == nullptr;
+}
 [[nodiscard]] bool InFirstPerson();
 
 // Why the player cannot be the helper of one just now, whatever the place: on
@@ -61,12 +67,14 @@ struct PairRun
     {
         Seek,    // a side that fits is looked for, or waited for
         Glide,   // the helper is being put on it
+        Asked,   // a defeat mod has the fallen: asked to stand them up, its answer waited for
         Sent,    // Animation Injector was asked
         Playing, // it plays
     };
     Stage stage = Stage::Seek;
     RE::ActorHandle fallen;
     RE::ActorHandle helper;
+    Hold hold = Hold::None;  // who has the fallen down
     float reach = 0.0f;      // how far from the fallen the helper may be taken from
     float clock = 0.0f;
     float stageAt = 0.0f;
@@ -96,7 +104,10 @@ enum class PairStep
 // One frame of it.
 // `raise` is called once, at the moment the fallen's health is to come back:
 // as the pair has them, or before the event where it would refuse one lying
-// down.
+// down. One held by a defeat mod is raised with the helper on the mark, and the
+// event goes as the mod has them up (game/FallenHold.h). The mod's own clock
+// runs meanwhile, so a side is looked for once: none, and they are raised at
+// once without it.
 [[nodiscard]] PairStep StepPair(PairRun &run, float seconds, bool helperDown, bool helperKnocked,
                                 const std::function<void()> &raise);
 

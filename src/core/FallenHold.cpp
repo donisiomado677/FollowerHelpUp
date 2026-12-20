@@ -1,0 +1,69 @@
+#include "core/FallenHold.h"
+
+namespace fhu
+{
+
+const char *ToString(Hold hold) noexcept
+{
+    switch (hold)
+    {
+    case Hold::Engine:
+        return "the engine's bleedout";
+    case Hold::DeathAlternative:
+        return "Death Alternative";
+    case Hold::Acheron:
+        return "Acheron";
+    case Hold::ShadowOfSkyrim:
+        return "Shadow of Skyrim";
+    default:
+        return "nobody";
+    }
+}
+
+Hold WhoHolds(const HoldSeen &seen) noexcept
+{
+    if (seen.player && seen.deathAlternative)
+        return Hold::DeathAlternative;
+    if (seen.acheron)
+        return Hold::Acheron;
+    if (seen.player && seen.shadowRuns)
+        return seen.shadowHolds ? Hold::ShadowOfSkyrim : Hold::None;
+    return seen.bleedingOut ? Hold::Engine : Hold::None;
+}
+
+bool AnswersRaise(Hold hold) noexcept
+{
+    return hold == Hold::DeathAlternative || hold == Hold::Acheron;
+}
+
+bool PairSuits(Hold hold, bool player, bool ownFall) noexcept
+{
+    return AnswersRaise(hold) || (hold == Hold::Engine && (!player || ownFall));
+}
+
+void StepAnswer(RaiseAnswer &answer, const AnswerSeen &seen, float seconds) noexcept
+{
+    answer.clock += seconds;
+    ++answer.frames;
+    if (seen.holds)
+        return;
+    if (answer.letGoAt < 0.0f)
+        answer.letGoAt = answer.clock;
+    if (answer.upAt < 0.0f && seen.awake && (answer.hold != Hold::DeathAlternative || seen.saidUp))
+        answer.upAt = answer.clock;
+}
+
+Answer ReadAnswer(const RaiseAnswer &answer) noexcept
+{
+    const float letGo = answer.letGoAt >= 0.0f ? answer.letGoAt : answer.clock;
+    if (letGo > kLetGoWithin)
+        return Answer::Late;
+    if (answer.letGoAt < 0.0f)
+        return Answer::Waiting;
+    const float up = answer.upAt >= 0.0f ? answer.upAt : answer.clock;
+    if (up - letGo > kUpWithin)
+        return Answer::Late;
+    return answer.upAt >= 0.0f ? Answer::Up : Answer::Waiting;
+}
+
+} // namespace fhu

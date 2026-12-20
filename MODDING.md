@@ -82,7 +82,7 @@ the game.
 | `FoeTurn` | the enemies around the fallen player |
 | `HelpUpPair`, `HelpKey`, `HelpUpRing`, `Glow` | the animation, the key, the ring, the glow |
 | `OwnFall`, `PlayerHeal` | *Fall instead of dying* |
-| `PlayerDown`, `Acheron` | defeat mods |
+| `FallenHold`, `PlayerDown`, `Acheron` | who holds the fallen, and the defeat mods |
 
 ## Building
 

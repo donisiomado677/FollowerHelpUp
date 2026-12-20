@@ -5,8 +5,8 @@
 #include "core/Choose.h"
 #include "core/Glow.h"
 #include "core/HelpUp.h"
-#include "game/Acheron.h"
 #include "game/CombatArea.h"
+#include "game/FallenHold.h"
 #include "game/FoeTurn.h"
 #include "game/Glow.h"
 #include "game/HelpKey.h"
@@ -254,20 +254,11 @@ Stat ReadStat(RE::Actor *actor, RE::ActorValue av)
     return {current, current - actor->GetActorValueModifier(RE::ACTOR_VALUE_MODIFIER::kDamage, av)};
 }
 
-// The player counts as down while a death-alternative mod has them down too
-// (game/PlayerDown.h): those lie in an animation, not the engine's bleedout.
+// Down: in the engine's bleedout, or by a defeat mod, whose fallen lie in an
+// animation of its own (game/FallenHold.h).
 bool BleedingOut(RE::Actor *actor)
 {
-    if (actor && actor->IsPlayerRef() && PlayerDown())
-        return true;
-    // Acheron's defeated, the player and followers alike, lie in its own animation.
-    if (AcheronDefeated(actor))
-        return true;
-    // Shadow of Skyrim holds its player down its own way; outside that, a
-    // bleedout of theirs is on the way to its blackout.
-    if (actor && actor->IsPlayerRef() && ShadowOfSkyrimRunning())
-        return ShadowOfSkyrimHolds();
-    return actor && actor->AsActorState() && actor->AsActorState()->IsBleedingOut();
+    return HoldOf(actor) != Hold::None;
 }
 
 // Whether a fall of the player's is this mod's to help in. Only with a defeat
@@ -462,10 +453,8 @@ struct Paid
     bool stood = false;
     // Death Alternative's hold on them was taken off first (LiftDaymoylHold).
     bool daymoylLifted = false;
-    // Acheron was asked to stand them up (game/Acheron.h).
-    bool acheron = false;
-    // Shadow of Skyrim stands the player up itself, half a second later.
-    bool shadow = false;
+    // Who had them down: the engine stands them up at once, a defeat mod later.
+    Hold hold = Hold::None;
     // Another mod's no-recovery flag was taken off for the raise (HeldDownByOther).
     bool otherHold = false;
 };
@@ -480,7 +469,7 @@ struct Paid
 bool HeldDownByOther(RE::Actor *target)
 {
     const auto *state = target->AsActorState();
-    return !target->IsPlayerRef() && state && state->IsBleedingOut() && !AcheronDefeated(target) &&
+    return !target->IsPlayerRef() && state && state->IsBleedingOut() && HoldOf(target) != Hold::Acheron &&
            target->GetActorRuntimeData().boolFlags.all(RE::Actor::BOOL_FLAGS::kNoBleedoutRecovery);
 }
 
@@ -512,15 +501,16 @@ Paid RaiseUp(RE::Actor *helper, RE::Actor *target)
     paid.healthBefore = health.current;
     paid.healthMax = health.max;
     paid.threshold = ThresholdOf(target);
-    if (target->IsPlayerRef() && PlayerDown())
+    paid.hold = HoldOf(target); // before health changes it
+    if (paid.hold == Hold::DeathAlternative)
     {
-        // The mod that has them down stands them up when it hears it, a moment later.
+        // The mod that has them down stands them up when it hears it, a moment
+        // later, and gives them the health.
         paid.health = g_style.raiseHealth * health.max;
-        paid.stood = RaisePlayer(g_style.raiseHealth);
+        paid.stood = AskToRaise(paid.hold, target, g_style.raiseHealth);
     }
     else
     {
-        const bool shadow = target->IsPlayerRef() && ShadowOfSkyrimHolds(); // before health changes it
         paid.health = RaiseAmount(health.current, health.max, paid.threshold, g_style.raiseHealth);
         paid.daymoylLifted = LiftDaymoylHold(target);
         // The own fall holds the player down; the raise is ours to give.
@@ -534,18 +524,14 @@ Paid RaiseUp(RE::Actor *helper, RE::Actor *target)
             owner->RestoreActorValue(RE::ActorValue::kHealth, paid.health);
         if (paid.otherHold)
             flags.set(RE::Actor::BOOL_FLAGS::kNoBleedoutRecovery);
-        if (AcheronDefeated(target))
-        {
-            // Health does not stand Acheron's defeated up; its own rescue does, a moment later.
-            AcheronRescue(target);
-            paid.acheron = true;
-            paid.stood = true;
-        }
-        else if (shadow)
-        {
-            paid.shadow = true;
-            paid.stood = true;
-        }
+        // Health alone does not stand Acheron's defeated follower up; its own
+        // rescue does, a moment later. The player it stands up on its next
+        // frame for the health, if that is over the share set in it (20%), and
+        // finds nobody to rescue then (its source 1.12.1, and its log of 2026-12-13).
+        if (paid.hold == Hold::Acheron)
+            paid.stood = AskToRaise(paid.hold, target, g_style.raiseHealth);
+        else if (paid.hold == Hold::ShadowOfSkyrim)
+            paid.stood = true; // by itself, half a second later
         else
             paid.stood = !BleedingOut(target);
     }
@@ -572,10 +558,10 @@ void Report(const Attempt &attempt, RE::Actor *helper, RE::Actor *target, HelpUp
         const std::string numbers = fmt::format("health {:.0f} of {:.0f}, +{:.0f}; stands at {:.0f}", paid.healthBefore,
                                                 paid.healthMax, paid.health, paid.threshold);
         what = paid.stood ? fmt::format("raised ({}; -{:.0f} stamina{})", numbers, paid.stamina,
-                                        paid.daymoylLifted ? "; Death Alternative's hold lifted"
-                                        : paid.acheron     ? "; Acheron asked to rescue"
-                                        : paid.shadow      ? "; Shadow of Skyrim stands them up"
-                                                           : "")
+                                        paid.daymoylLifted                    ? "; Death Alternative's hold lifted"
+                                        : AnswersRaise(paid.hold)             ? "; asked of the mod that had them down"
+                                        : paid.hold == Hold::ShadowOfSkyrim   ? "; Shadow of Skyrim stands them up"
+                                                                              : "")
                           : fmt::format("held by them, but they did NOT stand ({}) -- not counted, no stamina taken",
                                         numbers);
         if (paid.otherHold)
@@ -801,7 +787,10 @@ void Conclude(Attempt &attempt, RE::Actor *helper, RE::Actor *target, HelpUpEnd 
                 other.state.held = 0.0;
                 EmptyRing(other.state);
             }
+        const char *noPair = attempt.pair ? nullptr : WhyNoPair(target, helper);
         paid = RaiseUp(helper, target);
+        if (AnswersRaise(paid.hold) && noPair)
+            log::info("pair: down by {} -- NO animation: {}", ToString(paid.hold), noPair);
         if (paid.stood)
         {
             // The ring closes first: the others' ends below leave a closing
@@ -1777,6 +1766,8 @@ void AskThePlayer(Attempt &attempt, RE::Actor *player, RE::Actor *target, float 
 
 void TickHelpUpFrame(float seconds)
 {
+    // What a defeat mod answers to a raise, with an attempt left or not.
+    WatchRaiseAnswers();
     // The list is this thread's alone: read without the lock.
     static bool wanted = false;
     if (g_attempts.empty())
@@ -1870,6 +1861,7 @@ void ResetHelpUps()
 {
     HideAllHelpUpRings();
     WantHelpKey(false);
+    ForgetRaiseAnswers();
     g_attempts.clear();
     g_rests.clear();
     g_raised.clear();

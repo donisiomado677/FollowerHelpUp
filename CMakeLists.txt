@@ -46,6 +46,7 @@ target_sources(
         src/core/Choose.cpp
         src/core/Distances.cpp
         src/core/FacePoint.cpp
+        src/core/FallenHold.cpp
         src/core/FollowerKey.cpp
         src/core/Glow.cpp
         src/core/HelpSide.cpp
@@ -79,6 +80,7 @@ if(FHU_TESTS)
             tests/test_choose.cpp
             tests/test_distances.cpp
             tests/test_face_point.cpp
+            tests/test_fallen_hold.cpp
             tests/test_followerkey.cpp
             tests/test_glow.cpp
             tests/test_help_side.cpp
@@ -135,6 +137,7 @@ if(FHU_PLUGIN)
             src/plugin.cpp
             src/game/Acheron.cpp
             src/game/CombatArea.cpp
+            src/game/FallenHold.cpp
             src/game/Glow.cpp
             src/game/HelpKey.cpp
             src/game/HelpUp.cpp
