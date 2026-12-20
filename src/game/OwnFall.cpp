@@ -6,6 +6,7 @@
 #include "game/Log.h"
 #include "game/PlayerDown.h"
 #include "game/PlayerHeal.h"
+#include "game/PlayTime.h"
 #include "game/Settings.h"
 #include "game/State.h"
 #include "game/Tick.h"
@@ -120,6 +121,18 @@ bool RevengeRespawnHolds()
 {
     return g_rrState && g_rrState->value > 2.5f;
 }
+
+// Paired, a lost fall is no longer ours from the handoff on. Without Revenge
+// and Respawn never true: there a fall being let die stays ours until it is
+// over, and a heal in that second still stands the player up (harness S5).
+bool OverForUs()
+{
+    return g_revengeRespawn.load() && g_dying.load();
+}
+
+// A new fall began: its wait starts clean at the next look. Asked for from
+// wherever the fall is noticed (the hit event too), done where the wait lives.
+std::atomic<bool> g_freshFall{false};
 
 bool SwitchOn()
 {
@@ -286,7 +299,7 @@ void NoteFall(RE::PlayerCharacter *player)
     // clean: the tick can fall asleep before it sees the player up after a
     // handoff to Revenge and Respawn.
     const bool beast = Beast();
-    g_wait.Forget();
+    g_freshFall = true;
     g_fallForeign = brawl || quest || beast;
     g_fallInCombat = player->IsInCombat();
     if ((brawl || quest) && SwitchOn())
@@ -316,7 +329,7 @@ void LetGo(RE::PlayerCharacter *player, const char *why)
 // what was given, once; nothing after the window, nor while still down.
 void KeepRaisedHealth(RE::PlayerCharacter *player)
 {
-    if (g_dying.load())
+    if (OverForUs())
     {
         g_keepTo = -1.0f;
         return;
@@ -482,7 +495,8 @@ void HandOffToRevengeRespawn(const char *why, double downFor)
     // stands them up while Revenge and Respawn has the defeat.
     if (player)
         EndHelpUpsFor(player->GetFormID(), "handed to Revenge and Respawn");
-    if (g_rr.HandOff(SteadySeconds()) == RrStep::HandOff)
+    // In play time: a menu open over the answer must not count as no answer.
+    if (g_rr.HandOff(ReadPlayTime().seconds) == RrStep::HandOff)
     {
         if (g_rrState)
             g_rrState->value = 2.0f;
@@ -561,15 +575,14 @@ bool PlayerDownByOwnFall()
     if (!player)
         return false;
     NoteFall(player);
-    // Not once the fall is over for us (a death, or a handoff to Revenge and
-    // Respawn): the player still lies in bleedout for a while, but the own
-    // fall is done with it -- nobody runs to them, and nothing holds them.
-    // Nor while Revenge and Respawn holds the down itself (State 3: its own
-    // route, a beast-form fall for one): the own fall keeps out from the claim
-    // to the clear, so the re-bleedout of its own revert is not taken for a
-    // new fall.
+    // Not once the fall is over for us (a handoff to Revenge and Respawn): the
+    // player still lies in bleedout for a while, but the own fall is done with
+    // it -- nobody runs to them, and nothing holds them. Nor while Revenge and
+    // Respawn holds the down itself (State 3: its own route, a beast-form fall
+    // for one): the own fall keeps out from the claim to the clear, so the
+    // re-bleedout of its own revert is not taken for a new fall.
     return OwnFallOn(SwitchOn(), AnyDeathModPresent(), false, Beast()) && EngineDown(player) && !g_fallForeign.load() &&
-           !g_dying.load() && !RevengeRespawnHolds();
+           !OverForUs() && !RevengeRespawnHolds();
 }
 
 void KeepOwnFallFlag()
@@ -590,7 +603,7 @@ void KeepOwnFallFlag()
         // as Taken does: it has the player, so the kill fallback must not run while
         // it holds them.
         const bool answered = (g_rrTaken && g_rrTaken->value > 0.5f) || RevengeRespawnHolds();
-        const RrStep step = g_rr.Poll(answered, SteadySeconds());
+        const RrStep step = g_rr.Poll(answered, ReadPlayTime().seconds);
         if (step == RrStep::Taken)
             log::info("own fall: Revenge and Respawn took the defeat");
         else if (step == RrStep::KillFallback)
@@ -603,6 +616,9 @@ void KeepOwnFallFlag()
             g_holding = g_handedRecovery.exchange(false);
             g_blockingSaves = g_handedSaving.exchange(false);
             g_handedOff = false;
+            // Too late for it now: an answer from here on would be a dead player's.
+            if (g_rrState && g_rrState->value < 2.5f)
+                g_rrState->value = 0.0f;
             if (FlagSet(player))
                 SetFlag(player, false);
             LetDie(player, "Revenge and Respawn did not take the defeat");
@@ -647,7 +663,7 @@ void KeepOwnFallFlag()
         log::warn("own fall: still alive 1 s after the kill (life state {}) -- killing outright", LifeState(player));
         player->KillImmediate();
     }
-    const bool downNow = PlayerDownByOwnFall();
+    const bool downNow = PlayerDownByOwnFall() && !g_dying.load();
     // Revenge and Respawn: told the moment the own fall takes the down (State 1),
     // and told again when a claimed down is over without a defeat (State 0).
     switch (g_rr.Down(downNow))
@@ -755,9 +771,11 @@ OwnFallEnd StepOwnFall(double now, const OwnFallLook &look)
     }
     g_wasDown = down;
 
-    // Once the fall is over for us (a death, or a handoff to Revenge and
-    // Respawn), the wait stops: nothing more is decided or raised here.
-    const OwnFallEnd end = g_dying.load() ? OwnFallEnd::None : g_wait.Step(
+    if (g_freshFall.exchange(false))
+        g_wait.Forget();
+    // Once the fall is over for us (a handoff to Revenge and Respawn), the
+    // wait stops: nothing more is decided or raised here.
+    const OwnFallEnd end = OverForUs() ? OwnFallEnd::None : g_wait.Step(
         {.down = down, .helped = look.helped, .partyFighting = look.partyFighting,
          .followerStanding = look.followerStanding, .partyDown = look.partyDown,
          .waitSeconds = look.waitSeconds, .foughtAtFall = g_fallInCombat.load(),
