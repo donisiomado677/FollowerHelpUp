@@ -1649,6 +1649,49 @@ void EndAllHelpUps(const char *why)
     g_rests.clear();
 }
 
+void EndHelpUpsFor(std::uint32_t targetId, const char *why)
+{
+    const double now = ReadPlayTime().seconds;
+    std::size_t ended = 0;
+    for (Attempt &attempt : g_attempts)
+    {
+        if (attempt.targetId != targetId || attempt.over)
+            continue;
+        const auto helper = attempt.helper.get();
+        const auto target = attempt.target.get();
+        KeepHoldGlow(attempt.helperGlow, helper.get(), false, now);
+        KeepHoldGlow(attempt.targetGlow, target.get(), false, now);
+        if (helper)
+            ReleaseDraw(helper.get());
+        attempt.over = true;
+        EndPair(attempt);
+        ++ended;
+        if (attempt.raised)
+            continue; // told already
+        KeepDown(attempt, target.get(), false);
+        PresentHelpUpEnd(attempt, false);
+        Report(attempt, helper.get(), target.get(), HelpUpEnd::Abandoned, now, Paid{});
+    }
+    std::erase_if(g_attempts, [targetId](const Attempt &a) { return a.targetId == targetId && a.over; });
+    if (ended > 0)
+        log::info("help: {} attempt(s) for {:08X} let go: {}", ended, targetId, why);
+    if (const auto *player = RE::PlayerCharacter::GetSingleton(); player && targetId == player->GetFormID())
+    {
+        // Every run order is a run to the player: no longer ours to help,
+        // the helpers on their way are let go and sent back to the fight.
+        for (std::size_t i = RunOrderCount(); i-- > 0;)
+        {
+            const std::uint32_t id = RunOrderHelperAt(i);
+            RE::Actor *helper = RE::TESForm::LookupByID<RE::Actor>(id);
+            EndRunOrder(id, why);
+            if (helper)
+                SendBackToFight(helper, id, now);
+        }
+        // A heal waiting to be taken is the player's: forgotten with the rest.
+        ForgetHealOnPlayer();
+    }
+}
+
 void ApplyBalance()
 {
     // "Once a fight" switched off: those already raised in this fight may
