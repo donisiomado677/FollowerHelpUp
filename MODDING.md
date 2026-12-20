@@ -51,9 +51,23 @@ put back.
 | Acheron | the keyword `AcheronDefeated` | `Acheron.RescueActor` |
 | Shadow of Skyrim | its quest, and health at 0 or less | restoring health |
 
+With Death Alternative and Acheron the help-up animation starts once the mod has let the player go:
+`da_PlayerRecovered`, or the keyword gone. If that takes over 2 seconds, there is no animation.
+
 *Fall instead of dying* stays off with these three and with Death Defiance System, Last Man Standing,
 Stay In The Fight, Price of Defeat and Player Self Revive. Any other defeat mod is not noticed: both
 would take the same fall. Open an issue to have yours added.
+
+**...takes over a lost fall.** Where *Fall instead of dying* would kill the player, Revenge and Respawn
+can take them instead. Two globals in `RevengeRespawn.esp` say who does what:
+
+| Global | Value |
+|---|---|
+| `DefeatRevenge_FhuState` (`81C`) | 1: we hold the player down. 2: the fall is lost, take over. 3, written by that mod: it holds the player itself, we keep out. 0: nothing |
+| `DefeatRevenge_FhuTaken` (`81D`) | 1, written by that mod: taken |
+
+Not taken in 45 seconds of play, the player dies. A `RevengeRespawn.esp` without the globals counts as
+a defeat mod that is not supported, and *Fall instead of dying* stays off.
 
 ## Game versions
 
