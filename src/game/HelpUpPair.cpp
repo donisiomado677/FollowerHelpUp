@@ -3,6 +3,7 @@
 #include "core/FacePoint.h"
 #include "core/HelpSide.h"
 #include "core/PairRefusals.h"
+#include "core/PlayClock.h"
 #include "game/FallenHold.h"
 #include "game/Log.h"
 #include "game/OwnFall.h"
@@ -13,6 +14,7 @@
 #include <Windows.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <filesystem>
 #include <numbers>
@@ -556,6 +558,11 @@ const char *WhyNoPair(RE::Actor *fallen, RE::Actor *helper, bool cameraToo)
         return "not a fall it suits";
     if (AnswersRaise(hold) && Sprawled(fallen))
         return "the fallen is knocked over, not in the bleedout pose";
+    // The animation is stepped from the player's update. Should the mod have
+    // stopped it, none is begun: its own clock runs, and finding out takes 1.5 s.
+    if (const std::chrono::duration<double> now = std::chrono::steady_clock::now().time_since_epoch();
+        AnswersRaise(hold) && !PulseFelt(now.count(), LastPlayerPulse(), PlayerPulseKnown()))
+        return "the player is not being updated";
     // One skeleton for both: no dog helps anyone up with these.
     if (_stricmp(SkeletonOf(fallen), SkeletonOf(helper)) != 0)
         return "not the same skeleton";
