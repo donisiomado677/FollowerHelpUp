@@ -67,7 +67,10 @@ An update keeps your settings.
 
 - The animations are third person only, and not for creatures. If there is no room (a wall, a steep
   slope, someone in the way), the fallen simply stands up.
-- If a defeat mod puts you down, you are raised without the animation.
+- The animation also plays when Death Alternative or Acheron put you down. With Shadow of Skyrim you
+  are raised without it.
+- You tremble while down by Death Alternative, and you have Precision? Turn *Apply Hit Impulse* off in
+  Precision's menu. It is between those two mods.
 - In a thick crowd a follower may be held up for a few seconds before they get through.
 - A follower who was not in the fight does not come.
 - Works with Fight With Me: its combat styles are left alone.
