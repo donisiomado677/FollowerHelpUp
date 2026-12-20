@@ -5,6 +5,7 @@
 #include "game/Party.h"
 #include "game/PlayerDown.h"
 #include "game/PlayerPulse.h"
+#include "game/State.h"
 
 #include <algorithm>
 #include <chrono>
@@ -20,7 +21,8 @@ struct Asked
     std::uint32_t id{0};
     RE::ActorHandle actor;
     RaiseAnswer answer;
-    bool told{false};
+    bool told{false};          // that they are up
+    bool animationTold{false}; // whether it played
 };
 std::vector<Asked> g_asked;
 constexpr float kWatchedFor = 10.0f;
@@ -86,10 +88,22 @@ const RaiseAnswer *AnswerFor(std::uint32_t id)
     return found == g_asked.end() ? nullptr : &found->answer;
 }
 
+void NoteAnimation(std::uint32_t id, bool played, const char *why)
+{
+    const auto found = std::ranges::find(g_asked, id, &Asked::id);
+    if (found == g_asked.end() || found->animationTold)
+        return;
+    found->animationTold = true;
+    const auto actor = found->actor.get();
+    log::info("raise: {}, down by {} -- {}{}", actor ? NameAndId(actor.get()) : fmt::format("{:08X}", id),
+              ToString(found->answer.hold), played ? "the animation PLAYED" : "NO animation: ", played ? "" : why);
+}
+
 void WatchRaiseAnswers()
 {
     if (g_asked.empty())
         return;
+    const auto lock = LockState();
     const double now = SteadySeconds();
     const auto seconds = static_cast<float>(std::clamp(now - g_watchedAt, 0.0, kLongestFrame));
     g_watchedAt = now;
@@ -119,6 +133,9 @@ void WatchRaiseAnswers()
                       answer.letGoAt < 0.0f ? fmt::format("has them down still")
                                             : fmt::format("let go of them after {:.2f} s", answer.letGoAt));
     }
+    for (const Asked &asked : g_asked)
+        if (asked.answer.clock >= kWatchedFor)
+            NoteAnimation(asked.id, false, "nothing was heard of it");
     std::erase_if(g_asked, [](const Asked &a) { return a.answer.clock >= kWatchedFor; });
 }
 

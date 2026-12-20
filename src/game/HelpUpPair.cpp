@@ -464,9 +464,10 @@ void HoldFallen(const PairRun &run, RE::Actor *fallen)
 PairStep Ended(PairRun &run, PairStep how, const char *why)
 {
     log::info("pair: {} ({:.1f} s, {} tries)", why, run.clock, run.tries);
-    if (AnswersRaise(run.hold))
-        log::info("pair: down by {} -- {}", ToString(run.hold),
-                  run.stage == PairRun::Stage::Playing ? "the animation PLAYED" : "NO animation");
+    // One whose raise was asked of a defeat mod: said already if it played.
+    if (run.raised)
+        if (const auto fallen = run.fallen.get())
+            NoteAnimation(fallen->GetFormID(), false, why);
     DropPair(run);
     return how;
 }
@@ -678,6 +679,8 @@ PairStep StepPair(PairRun &run, float seconds, bool helperDown, bool helperKnock
         switch (answer ? ReadAnswer(*answer) : Answer::Late)
         {
         case Answer::Up:
+            if (helperKnocked)
+                return Ended(run, PairStep::NoPlay, "the helper was knocked about as the mod had them up");
             Ask(run, fallen, helper, raise);
             break;
         case Answer::Waiting:
@@ -706,6 +709,7 @@ PairStep StepPair(PairRun &run, float seconds, bool helperDown, bool helperKnock
                       answer ? fmt::format("; {:.2f} s after {} was asked, {:.2f} s after it let go of them",
                                            answer->clock, ToString(run.hold), answer->clock - answer->letGoAt)
                              : std::string{});
+            NoteAnimation(fallen->GetFormID(), true, "");
             g_refusals.Played();
             ToStage(run, PairRun::Stage::Playing);
         }

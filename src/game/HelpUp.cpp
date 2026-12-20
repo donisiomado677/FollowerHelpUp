@@ -789,8 +789,9 @@ void Conclude(Attempt &attempt, RE::Actor *helper, RE::Actor *target, HelpUpEnd 
             }
         const char *noPair = attempt.pair ? nullptr : WhyNoPair(target, helper);
         paid = RaiseUp(helper, target);
-        if (AnswersRaise(paid.hold) && noPair)
-            log::info("pair: down by {} -- NO animation: {}", ToString(paid.hold), noPair);
+        if (!attempt.pair)
+            NoteAnimation(attempt.targetId, false,
+                          noPair ? noPair : "none was begun, or its wait ran out (the lines before this say)");
         if (paid.stood)
         {
             // The ring closes first: the others' ends below leave a closing
@@ -909,7 +910,9 @@ bool Step(Attempt &attempt, double now)
         log::info("pair: no frame of the player's for two looks -- {}",
                   attempt.raised ? "let go" : "raised without the animation");
         EndPair(attempt);
-        if (!attempt.raised)
+        if (attempt.raised)
+            NoteAnimation(attempt.targetId, false, "no frame of the player's");
+        else
             RaiseNow(attempt, now);
         attempt.over = true;
         return true;
@@ -1665,7 +1668,10 @@ void EndAllHelpUps(const char *why)
         attempt.over = true;
         EndPair(attempt);
         if (attempt.raised)
+        {
+            NoteAnimation(attempt.targetId, false, why);
             continue; // told already
+        }
         KeepDown(attempt, target.get(), false);
         PresentHelpUpEnd(attempt, false);
         Report(attempt, helper.get(), target.get(), HelpUpEnd::Abandoned, now, Paid{});
