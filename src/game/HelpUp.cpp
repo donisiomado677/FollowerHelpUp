@@ -75,8 +75,6 @@ struct Attempt
     std::uint32_t targetId = 0;
     HelpUpState state;
     float lastDistance = 0.0f;
-    // The stand the pull was begun anew for (PullStuck): once for each.
-    double pullAnewFor = -1.0;
     // The farthest they were from the fallen while holding: how much room the
     // fight's 180 leaves within the reach (review of rc3, to be read in play).
     float farthest = 0.0f;
@@ -1051,16 +1049,7 @@ bool Step(Attempt &attempt, double now)
         else
             EndRunClear(attempt.helperId);
         if (running)
-        {
             SayRun(helper, target, seen.distance, UnderRunOrder(helper), now);
-            // After the log has seen it as it was. On again at the next look.
-            if (!UnderRunOrder(helper) && PullStuck(attempt.state, now) &&
-                attempt.pullAnewFor != attempt.state.walk.progressAt)
-            {
-                attempt.pullAnewFor = attempt.state.walk.progressAt;
-                RestartPull(helper);
-            }
-        }
         else
             EndRun(helper, attempt.helperId, "arrived", now);
         PresentHelpUpProgress(attempt, now);

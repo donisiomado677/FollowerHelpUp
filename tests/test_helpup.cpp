@@ -266,23 +266,6 @@ TEST_CASE("a run that gets no closer is given up, and rested after", "[helpup]")
     REQUIRE(AdvanceHelpUp(up, stood, 1.0, kStyle) == HelpUpEnd::AlreadyUp);
 }
 
-TEST_CASE("a runner who stands gets the pull anew before the run is given up", "[helpup]")
-{
-    STATIC_REQUIRE(kPullRestartSeconds < kStallSeconds);
-    HelpUpState state = BeginHelpUp(0.0, kStyle, 800.0f, true);
-    REQUIRE(AdvanceHelpUp(state, ByThem(600.0f), 1.0, kStyle) == HelpUpEnd::None);
-    REQUIRE(AdvanceHelpUp(state, ByThem(595.0f), 2.0, kStyle) == HelpUpEnd::None);
-    REQUIRE_FALSE(PullStuck(state, 2.0));
-    REQUIRE(AdvanceHelpUp(state, ByThem(598.0f), 2.5, kStyle) == HelpUpEnd::None);
-    REQUIRE(PullStuck(state, 2.5));
-    // Nearer again: not stuck.
-    REQUIRE(AdvanceHelpUp(state, ByThem(500.0f), 3.0, kStyle) == HelpUpEnd::None);
-    REQUIRE_FALSE(PullStuck(state, 3.0));
-    // Nor by the fallen.
-    REQUIRE(AdvanceHelpUp(state, ByThem(150.0f), 3.5, kStyle) == HelpUpEnd::None);
-    REQUIRE_FALSE(PullStuck(state, 9.0));
-}
-
 TEST_CASE("help up, or a run begun within reach, walks nowhere", "[helpup]")
 {
     REQUIRE_FALSE(BeginHelpUp(0.0, kStyle, 800.0f, false).walking);

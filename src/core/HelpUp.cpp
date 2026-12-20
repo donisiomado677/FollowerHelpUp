@@ -197,11 +197,6 @@ bool FullRingRaises(const HelpUpState &state, const HelpUpSeen &seen, HelpUpEnd 
            end == HelpUpEnd::HelperHurt || end == HelpUpEnd::Timeout;
 }
 
-bool PullStuck(const HelpUpState &state, double now) noexcept
-{
-    return state.walking && now - state.walk.progressAt + 1e-9 >= kPullRestartSeconds;
-}
-
 float HelpUpProgress(const HelpUpState &state, double now, const HelpUpStyle &style) noexcept
 {
     if (style.holdSeconds <= 0.0)

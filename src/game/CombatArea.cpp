@@ -333,16 +333,6 @@ bool DrawInCombat(RE::Actor *actor, RE::TESObjectREFR *centre, float radius)
     return true;
 }
 
-void RestartPull(RE::Actor *actor)
-{
-    auto *controller = g_state == State::Ready ? ControllerOf(actor) : nullptr;
-    auto *area = controller ? OursOn(controller) : nullptr;
-    if (!area)
-        return;
-    log::info("area: {} stands with the pull on (valid {}) -- begun anew", NameAndId(actor), area->valid);
-    area->enabled = false;
-}
-
 std::string PullSeen(RE::Actor *actor)
 {
     auto *controller = g_state == State::Ready ? ControllerOf(actor) : nullptr;

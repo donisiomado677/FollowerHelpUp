@@ -191,12 +191,6 @@ struct HelpUpSeen
 // as the fight ends (the engine stands them up), and never without the wait.
 [[nodiscard]] bool FullRingRaises(const HelpUpState &state, const HelpUpSeen &seen, HelpUpEnd end) noexcept;
 
-// Whether a runner has come no nearer for kPullRestartSeconds: the area that
-// pulls them is begun anew then (game/CombatArea.h, RestartPull), well before
-// the run is given up for it (kStallSeconds).
-inline constexpr double kPullRestartSeconds = 1.5;
-[[nodiscard]] bool PullStuck(const HelpUpState &state, double now) noexcept;
-
 // How far the time by them has come, 0 to 1, for the look of it (a ring
 // over the fallen filling as the helper stays): the share of `holdSeconds`
 // stood so far, waiting where it is while the helper is still running over
