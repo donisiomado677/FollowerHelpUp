@@ -59,7 +59,8 @@ struct Held
     bool player{false};
     Way way{Way::AtOnce};
     bool posed{false};
-    float poseFor{0.0f}; // how long the pose has been tried
+    bool engine{false};        // the player, down by a blow: the engine's own bleedout, no pose of ours
+    bool controlsOff{false};
     bool madeEssential{false}; // the record's flag is ours, off again as they stand
     bool asked{false};
     bool standing{false}; // on their feet, the word still owed
@@ -73,6 +74,10 @@ struct Held
 std::vector<Held> g_held;
 float g_lookAgain{-1.0f};              // the player stands: how they move, looked at once more
 std::vector<std::uint32_t> g_fromSave; // down as the loaded save was made
+
+bool g_catches{false};  // the player's essential flag is ours
+bool g_wasOut{false};   // the player was in bleedout at the last frame
+bool g_savingOff{false}; // the lock on saving is ours
 
 std::atomic<unsigned> g_keys{0};
 
@@ -123,7 +128,17 @@ void Keep(const Held &held, RE::Actor *actor, bool on)
     if (held.player)
     {
         base->actorData.actorBaseFlags.set(on, BaseFlag::kInvulnerable);
-        return;
+        // No saving as they lie: loaded again, the graph takes no pose, and
+        // they ran on the spot (played 2026-12-20, api-1 and api-2).
+        auto &charGen = static_cast<RE::PlayerCharacter *>(actor)->GetGameStatsData().byCharGenFlag;
+        constexpr auto noSaving = RE::PlayerCharacter::ByCharGenFlag::kDisableSaving;
+        if (on && !charGen.all(noSaving))
+        {
+            charGen.set(noSaving);
+            g_savingOff = true;
+        }
+        else if (!on && std::exchange(g_savingOff, false))
+            charGen.reset(noSaving);
     }
     actor->GetActorRuntimeData().boolFlags.set(on, Flag::kNoBleedoutRecovery);
 }
@@ -146,7 +161,7 @@ void LetGo(Held &held, RE::Actor *actor)
     Keep(held, actor, false);
     if (std::exchange(held.madeEssential, false))
         MakeEssential(actor, false);
-    if (held.player && held.poseFor > 0.0f)
+    if (std::exchange(held.controlsOff, false))
         PlayerControls(true);
 }
 
@@ -171,27 +186,25 @@ bool MovedByAnimation(RE::Actor *actor)
     return actor->GetGraphVariableBool("bAnimationDriven", moved) && moved;
 }
 
-// The player's graph takes nothing in the first moments after a load (played
-// 2026-12-20: refused 0.4 s after one, and the player then ran on the spot).
-// Tried each frame until it does.
-void Pose(Held &held, RE::Actor *actor, float seconds)
+void Pose(Held &held, RE::Actor *actor)
 {
-    if (held.player)
-    {
-        if (held.poseFor == 0.0f)
-        {
-            PlayerControls(false);
-            HealthTo(actor, 0.05f);
-            log::info("pose: the player is moved by animation before it: {}", MovedByAnimation(actor));
-        }
-        held.poseFor += (std::max)(seconds, 0.001f);
-        held.posed = actor->NotifyAnimationGraph("BleedoutStart") || held.poseFor > 5.0f;
-        if (held.posed)
-            log::info("pose: tried for {:.2f} s{}", held.poseFor, held.poseFor > 5.0f ? ", NEVER taken" : "");
-        return;
-    }
     held.posed = true;
     const auto *state = actor->AsActorState();
+    if (held.player)
+    {
+        held.engine = state && state->IsBleedingOut();
+        HealthTo(actor, 0.05f);
+        if (held.engine)
+        {
+            log::info("pose: the player is in the engine's bleedout");
+            return;
+        }
+        held.controlsOff = true;
+        PlayerControls(false);
+        const bool taken = actor->NotifyAnimationGraph("BleedoutStart");
+        log::info("pose: the player's graph took BleedoutStart: {}", taken);
+        return;
+    }
     if (state && state->IsBleedingOut())
         return;
     // The engine's own way down, for which they have to be essential. On the
@@ -213,7 +226,7 @@ void Stand(Held &held, RE::Actor *actor)
     Keep(held, actor, false);
     HealthTo(actor, held.share);
     LetGo(held, actor);
-    if (held.player)
+    if (held.player && !held.engine)
     {
         const bool taken = actor->NotifyAnimationGraph("BleedoutStop");
         log::info("pose: the player's graph took BleedoutStop: {}", taken);
@@ -310,7 +323,7 @@ bool Step(Held &held, float seconds)
     if (!actor->Is3DLoaded())
         return true;
     if (!held.posed)
-        Pose(held, actor, seconds);
+        Pose(held, actor);
     if (!held.standing)
     {
         Keep(held, actor, true);
@@ -374,8 +387,41 @@ RE::Actor *NearestFollower(RE::PlayerCharacter *player)
     return nearest;
 }
 
+// A blow that would kill the player puts them down, as a defeat mod does: they
+// are essential in memory (off for a save), so the engine's bleedout comes in
+// place of the death.
+void CatchDeath(RE::PlayerCharacter *player, bool on)
+{
+    auto *base = player->GetActorBase();
+    if (!on)
+    {
+        if (std::exchange(g_catches, false))
+            MakeEssential(player, false);
+        return;
+    }
+    if (base && !base->actorData.actorBaseFlags.all(RE::ACTOR_BASE_DATA::Flag::kEssential))
+    {
+        MakeEssential(player, true);
+        g_catches = true;
+        log::info("a blow that would kill the player is caught from here on");
+    }
+    const auto *state = player->AsActorState();
+    const bool out = state && state->IsBleedingOut();
+    if (out && !std::exchange(g_wasOut, out))
+    {
+        if (!IsHeld(player->GetFormID()))
+        {
+            Tell("that blow would have killed you");
+            PutDown(player);
+        }
+    }
+    g_wasOut = out;
+}
+
 void Frame(RE::PlayerCharacter *player, float seconds)
 {
+    if (player->Is3DLoaded() && !player->IsDead())
+        CatchDeath(player, true);
     const unsigned keys = g_keys.exchange(0);
     if (keys & 1u)
         PutDown(player);
@@ -496,12 +542,17 @@ void OnMessage(SKSE::MessagingInterface::Message *message)
         for (const Held &held : g_held)
             if (const auto actor = held.actor.get())
                 Keep(held, actor.get(), false);
+        if (auto *player = RE::PlayerCharacter::GetSingleton())
+            CatchDeath(player, false);
         break;
     case SKSE::MessagingInterface::kPreLoadGame:
     case SKSE::MessagingInterface::kNewGame:
         for (Held &held : std::exchange(g_held, {}))
             if (const auto actor = held.actor.get())
                 LetGo(held, actor.get());
+        if (auto *player = RE::PlayerCharacter::GetSingleton())
+            CatchDeath(player, false);
+        g_wasOut = false;
         g_fromSave.clear();
         break;
     case SKSE::MessagingInterface::kPostLoadGame:
