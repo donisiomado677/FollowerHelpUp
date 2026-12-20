@@ -7,6 +7,7 @@
 #include "core/HelpUp.h"
 #include "game/Acheron.h"
 #include "game/CombatArea.h"
+#include "game/FoeWatch.h"
 #include "game/Glow.h"
 #include "game/HelpKey.h"
 #include "game/HelpUpPair.h"
@@ -205,6 +206,14 @@ struct FallFoe
     RE::ActorHandle handle;
 };
 std::vector<FallFoe> g_fallFoes;
+
+std::vector<RE::ActorHandle> FallFoeHandles()
+{
+    std::vector<RE::ActorHandle> handles;
+    for (const FallFoe &foe : g_fallFoes)
+        handles.push_back(foe.handle);
+    return handles;
+}
 
 bool FoughtThisFall(std::uint32_t id)
 {
@@ -1399,6 +1408,9 @@ void NoteFallFight(RE::PlayerCharacter *player, const std::vector<RE::Actor *> &
 {
     if (!player || !BleedingOut(player))
     {
+        // Up, by whichever way: the foes are watched on for the log.
+        if (player && !player->IsDead() && !g_fallFoes.empty())
+            WatchFoesAfterFall(FallFoeHandles(), g_now);
         g_fallFighters.clear();
         g_fallFoes.clear();
         return;
@@ -1463,6 +1475,7 @@ bool TickHelpUps(double now, const std::vector<RE::Actor *> &followers)
                                FoesFightParty();
     SayFightWhileDown(player, followers, partyFighting);
     NoteFallFight(player, followers);
+    SayFoes(player, FallFoeHandles(), player && BleedingOut(player), player && InOurPair(player->GetFormID()), now);
     g_fightOn = partyFighting;
     WatchSentBack(now);
     std::erase_if(g_raised, [now, partyFighting](Raised &r) {
@@ -1558,7 +1571,7 @@ bool TickHelpUps(double now, const std::vector<RE::Actor *> &followers)
     }
     SweepRunOrders(player, now);
     return anyoneDown || !g_attempts.empty() || !g_rests.empty() || !g_raised.empty() || RunOrderCount() > 0 ||
-           !g_sentBack.empty();
+           !g_sentBack.empty() || WatchingFoes();
 }
 
 void EndAllHelpUps(const char *why)
@@ -1742,6 +1755,8 @@ void NoteFallFrame()
     auto *player = RE::PlayerCharacter::GetSingleton();
     if (player && BleedingOut(player))
         NoteFallFight(player, PartyNearby());
+    if (!g_fallFoes.empty() || WatchingFoes())
+        SampleFoes(FallFoeHandles());
 }
 
 void LetFallenStandBeforeSave()
@@ -1764,6 +1779,7 @@ void ResetHelpUps()
     g_glows.Clear();
     g_fallFighters.clear();
     g_fallFoes.clear();
+    ForgetFoeWatch();
     g_sentBack.clear();
     ForgetRunOrderRefusals();
 }

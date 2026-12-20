@@ -154,6 +154,7 @@ if(FHU_PLUGIN)
             src/game/PlayerHeal.cpp
             src/game/Tick.cpp
             src/game/RunOrder.cpp
+            src/game/FoeWatch.cpp
     )
     fhu_own_target(FollowerHelpUp)
     target_precompile_headers(FollowerHelpUp PRIVATE src/PCH.h)
