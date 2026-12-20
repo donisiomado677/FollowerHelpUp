@@ -70,12 +70,31 @@ TEST_CASE("such a mod is asked, and its word is the answer", "[hold]")
     REQUIRE(ReadAnswer(answer) == Answer::Waiting);
     StepAnswer(answer, {.holds = false, .saidUp = true}, 0.25f);
     REQUIRE(ReadAnswer(answer) == Answer::Up);
-    // Let go with no "up" (lost, or silent): no animation.
+    // Their AI still off: a moment is waited for it.
+    RaiseAnswer asleep{.hold = Hold::Partner};
+    StepAnswer(asleep, {.holds = false, .saidUp = true, .awake = false}, 0.25f);
+    REQUIRE(ReadAnswer(asleep) == Answer::Waiting);
+    StepAnswer(asleep, {.holds = false, .saidUp = true}, 0.25f);
+    REQUIRE(ReadAnswer(asleep) == Answer::Up);
+    // Let go with no "up" (lost, or silent): its last word, no animation, and
+    // nobody is kept waiting for one.
     RaiseAnswer lost{.hold = Hold::Partner};
     StepAnswer(lost, {.holds = false}, 0.25f);
-    REQUIRE(ReadAnswer(lost) == Answer::Waiting);
-    StepAnswer(lost, {.holds = false}, 0.75f);
     REQUIRE(ReadAnswer(lost) == Answer::Late);
+}
+
+TEST_CASE("the player is not kept on the mark for long", "[hold]")
+{
+    // Played 2026-12-20: put back on it for the whole two seconds, they ran on
+    // the spot.
+    RaiseAnswer answer{.hold = Hold::Partner};
+    REQUIRE(KeepsOnMark(answer, true));
+    StepAnswer(answer, {.holds = true}, 0.5f);
+    REQUIRE(KeepsOnMark(answer, true));
+    StepAnswer(answer, {.holds = true}, 0.25f);
+    REQUIRE_FALSE(KeepsOnMark(answer, true));
+    // A follower has nowhere else to be.
+    REQUIRE(KeepsOnMark(answer, false));
 }
 
 TEST_CASE("which falls the animation suits", "[hold]")

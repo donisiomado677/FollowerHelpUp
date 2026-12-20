@@ -706,10 +706,13 @@ PairStep StepPair(PairRun &run, float seconds, bool helperDown, bool helperKnock
                 if (head >= kUprightHead)
                     return Ended(run, PairStep::NoPlay, "the mod said \"up\" only once they stood");
             }
+            // Not kept on the mark any more, the player may have walked off.
+            if (!KeepsOnMark(*answer, helper->IsPlayerRef()) && !FitsFromHere(fallen, helper))
+                return Ended(run, PairStep::NoPlay, "the player had walked off before the mod answered");
             Ask(run, fallen, helper, raise);
             break;
         case Answer::Waiting:
-            if (!helperKnocked)
+            if (!helperKnocked && KeepsOnMark(*answer, helper->IsPlayerRef()))
                 KeepOnMark(run, fallen, helper);
             break;
         case Answer::Late:

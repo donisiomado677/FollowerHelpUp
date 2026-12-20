@@ -57,6 +57,7 @@ struct RaiseAnswer
     Hold hold{Hold::None};
     float clock{0.0f};     // since it was asked
     float letGoAt{-1.0f};  // it no longer has them down
+    bool lost{false};      // a partner's last word was not "up": there is no more to come
     float upAt{-1.0f};     // they are up and their own again: the animation may start
     int frames{0};         // looked at since
 };
@@ -79,5 +80,12 @@ enum class Answer
 inline constexpr float kLetGoWithin = 2.0f;
 inline constexpr float kUpWithin = 0.5f;
 [[nodiscard]] Answer ReadAnswer(const RaiseAnswer &answer) noexcept;
+
+// Whether the helper is put back on the mark they were on when the mod was
+// asked: a follower for as long as it is waited for, the player for a moment
+// only. It covers every answer of a mod that does answer (0.02 to 0.33 s,
+// played); past it the player goes where they like.
+inline constexpr float kPlayerKept = 0.5f;
+[[nodiscard]] bool KeepsOnMark(const RaiseAnswer &answer, bool playerHelps) noexcept;
 
 } // namespace fhu

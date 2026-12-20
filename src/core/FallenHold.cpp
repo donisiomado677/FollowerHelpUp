@@ -54,7 +54,10 @@ void StepAnswer(RaiseAnswer &answer, const AnswerSeen &seen, float seconds) noex
     if (seen.holds)
         return;
     if (answer.letGoAt < 0.0f)
+    {
         answer.letGoAt = answer.clock;
+        answer.lost = answer.hold == Hold::Partner && !seen.saidUp;
+    }
     if (answer.upAt < 0.0f && seen.awake && (answer.hold == Hold::Acheron || seen.saidUp))
         answer.upAt = answer.clock;
 }
@@ -62,7 +65,7 @@ void StepAnswer(RaiseAnswer &answer, const AnswerSeen &seen, float seconds) noex
 Answer ReadAnswer(const RaiseAnswer &answer) noexcept
 {
     const float letGo = answer.letGoAt >= 0.0f ? answer.letGoAt : answer.clock;
-    if (letGo > kLetGoWithin)
+    if (letGo > kLetGoWithin || answer.lost)
         return Answer::Late;
     if (answer.letGoAt < 0.0f)
         return Answer::Waiting;
@@ -70,6 +73,11 @@ Answer ReadAnswer(const RaiseAnswer &answer) noexcept
     if (up - letGo > kUpWithin)
         return Answer::Late;
     return answer.upAt >= 0.0f ? Answer::Up : Answer::Waiting;
+}
+
+bool KeepsOnMark(const RaiseAnswer &answer, bool playerHelps) noexcept
+{
+    return !playerHelps || answer.clock <= kPlayerKept;
 }
 
 } // namespace fhu
