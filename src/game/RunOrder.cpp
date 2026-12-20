@@ -63,7 +63,7 @@ struct Standing
 
 std::vector<Standing> g_standing;
 
-// TEST BUILD, mode 2: who ran under an order with their combat AI off, until
+// Who ran under an order with their combat AI off, until
 // it is seen on again.
 std::vector<RE::ActorHandle> g_muted;
 
@@ -435,12 +435,12 @@ bool OrdersHere()
 // Null when it may be given; else why not.
 static const char *WhyNoOrderNow(RE::Actor *helper, bool noArea)
 {
-    // TEST BUILD: the released rules are off, so that the enemies are left
-    // with nobody to fight at nearly every fall and not once in an evening.
-    if (CurrentRunMode() == RunMode::RunnerStyle && !noArea)
-        return "mode 3 runs under the combat area";
-    static const bool releasedRules = false;
-    if (!releasedRules)
+    // Where the order leaves them in combat (ReadHere) the enemies keep
+    // whom they fight: no such rule then (played 2026-12-20). The runner
+    // style needs none but where no area could be put on them.
+    if (RunModeOf(helper) == RunMode::RunnerStyle && !noArea)
+        return "they run by the runner style, under the combat area";
+    if (ReadHere())
         return nullptr;
     const std::uint32_t id = helper->GetFormID();
     if (std::ranges::any_of(g_standing, [id](const Standing &s) { return s.helperId != id; }))
@@ -500,14 +500,15 @@ bool OrderRunToPlayer(RE::Actor *helper, bool noArea)
         return false;
     }
     made->condition->data.functionData.params[0] = helper;
-    // Out of the fight they are in, so that the package's IgnoreCombat has
-    // nothing to give back to the combat AI.
+    // Where the combat AI can be kept muted (ReadHere) they stay in combat.
+    // Elsewhere out of the fight they are in, as in 0.4.0, so that the
+    // package's IgnoreCombat has nothing to give back to the combat AI.
     const bool was = helper->IsInCombat();
-    const bool stops = CurrentRunMode() != RunMode::IgnoreCombat;
+    const bool stops = !ReadHere();
     if (stops)
         helper->StopCombat();
     const std::string stopped = stops ? fmt::format("; combat stopped (in combat {} -> {})", was, helper->IsInCombat())
-                                      : fmt::format("; combat NOT stopped (mode 2; in combat {})", was);
+                                      : fmt::format("; kept in combat, their combat AI muted (in combat {})", was);
     helper->EvaluatePackage(true, false);
     g_standing.push_back({made->helperId, helper->GetHandle(), made->package, stops ? 1 : 0});
     log::info("order: {} runs to the player -- package {:08X} first in {}; running {} before, {} now{}",
@@ -594,7 +595,7 @@ bool CoversOnTheWay(const RE::Actor *helper)
 
 void KeepOrderedOutOfCombat()
 {
-    // Mode 2's: nobody is left with their combat AI off once the order is
+    // Nobody is left with their combat AI off once the order is
     // over. The engine turns it on as our package goes; seen to here if not.
     std::erase_if(g_muted, [](const RE::ActorHandle &handle) {
         const auto helper = handle.get();
@@ -616,7 +617,7 @@ void KeepOrderedOutOfCombat()
     for (Standing &standing : g_standing)
     {
         const auto helper = standing.helper.get();
-        if (CurrentRunMode() == RunMode::IgnoreCombat)
+        if (ReadHere())
         {
             // Only while ours is what they run: another package may want them
             // to fight.

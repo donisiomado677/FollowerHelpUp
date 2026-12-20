@@ -40,7 +40,7 @@ inline constexpr std::size_t kPlayerUpdateSlot = 0xAD;
 // package comes back with no data). RunOrder.cpp calls it with 18.
 inline constexpr REL::RelocationID kCreatePackage{28732, 29496};
 
-// TEST BUILD ONLY (game/RunMode.cpp). Read on 1.6.1170 alone, 2026-12-20, and
+// game/RunMode.cpp. Read on 1.6.1170 alone, 2026-12-20, and
 // called there alone.
 // (controller): ignoringCombat on and the combat behaviour stopped; and off
 // again, the behaviour started from its root. What the engine calls (39181)

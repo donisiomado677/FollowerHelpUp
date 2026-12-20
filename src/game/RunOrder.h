@@ -26,6 +26,10 @@
 // input keeps its value 0x10 into its data object; a package placed through
 // Actor::PutCreatedPackage is not evaluated in a fight, the alias arrays are.
 
+// Since 2026-12-20, on 1.6.1170: given at once and alone to those whose
+// combat style another mod holds (game/RunMode.h), and with it they stay in
+// combat, their combat AI muted, instead of being taken out of it.
+
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -40,9 +44,9 @@ namespace fhu::game
 {
 
 // Order `helper` to run to the player. True when the order stands (made now
-// or already standing). Game thread. TEST BUILD: given to everyone, not one
-// at a time; in mode 3 only with `noArea`, when they have no other way over
-// (game/RunMode.h).
+// or already standing). Game thread. To one who runs by the runner
+// style only with `noArea`, when they have no other way over (game/RunMode.h);
+// one at a time only where it takes them out of combat (not 1.6.1170).
 bool OrderRunToPlayer(RE::Actor *helper, bool noArea = false);
 
 // Whether orders are given at all here: on the game version they were read

@@ -19,8 +19,27 @@ namespace fhu::game
 namespace
 {
 
-std::atomic<RunMode> g_wanted{RunMode::RunnerStyle};
-RunMode g_mode = RunMode::RunnerStyle;
+// What each helper's run was decided to be, the last time one began.
+struct Chosen
+{
+    std::uint32_t helperId{0};
+    RunMode mode{RunMode::RunnerStyle};
+};
+std::vector<Chosen> g_chosen;
+
+RunMode ModeOf(std::uint32_t helperId)
+{
+    const auto found = std::ranges::find(g_chosen, helperId, &Chosen::helperId);
+    if (found != g_chosen.end())
+        return found->mode;
+    return ReadHere() ? RunMode::RunnerStyle : RunMode::StopCombat;
+}
+
+bool FightWithMeLoaded()
+{
+    static const bool loaded = REX::W32::GetModuleHandleW(L"FightWithMe.dll") != nullptr;
+    return loaded;
+}
 
 RE::CombatController *ControllerOf(const RE::Actor *actor)
 {
@@ -261,30 +280,42 @@ bool ReadHere()
     return here;
 }
 
-void WantRunMode(RunMode mode)
+RunMode ChooseRunMode(RE::Actor *helper)
 {
-    g_wanted.store(mode);
-}
-
-RunMode WantedRunMode()
-{
-    return g_wanted.load();
-}
-
-void TakeRunMode()
-{
-    g_mode = g_wanted.load();
-    if (g_mode != RunMode::StopCombat && !ReadHere())
+    if (!helper || !ReadHere())
+        return RunMode::StopCombat;
+    RunMode mode = RunMode::RunnerStyle;
+    std::string why = "nobody else's style on them";
+    // Ours from a run still on is no one else's.
+    const bool ours = RunnerStyleOn(helper);
+    const auto *controller = ControllerOf(helper);
+    const auto *held = controller && !ours ? controller->combatStyle : nullptr;
+    const auto *own = held ? StyleInUse(helper) : nullptr;
+    if (FightWithMeLoaded())
     {
-        log::warn("TEST: modes 2 and 3 are for 1.6.1170 alone -- mode 1 instead");
-        g_mode = RunMode::StopCombat;
+        mode = RunMode::IgnoreCombat;
+        why = "Fight With Me is loaded";
     }
-    log::info("TEST: the player is down -- this fall runs on mode {}", ToString(g_mode));
+    else if (held && held != own)
+    {
+        mode = RunMode::IgnoreCombat;
+        why = fmt::format("their combat holds the style {:08X}, the engine would give them {:08X}", held->GetFormID(),
+                          own ? own->GetFormID() : 0u);
+    }
+    const std::uint32_t id = helper->GetFormID();
+    auto chosen = std::ranges::find(g_chosen, id, &Chosen::helperId);
+    const bool first = chosen == g_chosen.end();
+    if (first)
+        chosen = g_chosen.insert(g_chosen.end(), {id, mode});
+    if (first || chosen->mode != mode)
+        log::info("run: {} runs on mode {} from now on: {}", NameAndId(helper), ToString(mode), why);
+    chosen->mode = mode;
+    return mode;
 }
 
-RunMode CurrentRunMode()
+RunMode RunModeOf(const RE::Actor *helper)
 {
-    return g_mode;
+    return ModeOf(helper ? helper->GetFormID() : 0);
 }
 
 std::string_view ToString(RunMode mode)
@@ -292,7 +323,7 @@ std::string_view ToString(RunMode mode)
     switch (mode)
     {
     case RunMode::StopCombat:
-        return "1 (order, StopCombat)";
+        return "1 (as 0.4.0)";
     case RunMode::IgnoreCombat:
         return "2 (order, IgnoreCombat)";
     case RunMode::RunnerStyle:
@@ -392,6 +423,7 @@ void ForgetRunnerStyles()
     // The memory stays: an actor on their way out may still point at it.
     for (Runner &runner : g_runners)
         runner.on = false;
+    g_chosen.clear();
 }
 
 void InstallRunFilter()
@@ -401,7 +433,7 @@ void InstallRunFilter()
     // Character's IAnimationGraphManagerHolder (at 0x38), NotifyAnimationGraph.
     REL::Relocation<std::uintptr_t> table{RE::VTABLE_Character[3]};
     AnimationEvent::original = table.write_vfunc(0x1, AnimationEvent::Thunk);
-    log::info("TEST: a runner's stagger, shield, bash and dodge can be dropped");
+    log::info("run: a runner's stagger, shield, bash and dodge can be dropped");
 }
 
 void KeepRunClear(RE::Actor *helper)
@@ -488,7 +520,7 @@ void NoteMuted(const RE::Actor *helper, Muted what)
     ++(what == Muted::Again ? look.mutedAgain : look.notTold);
 }
 
-void SayRun(RE::Actor *helper, float distance, bool underOrder, double now)
+void SayRun(RE::Actor *helper, RE::Actor *fallen, float distance, bool underOrder, double now)
 {
     if (!helper)
         return;
@@ -517,10 +549,10 @@ void SayRun(RE::Actor *helper, float distance, bool underOrder, double now)
         const float most = owner ? owner->GetPermanentActorValue(av) : 0.0f;
         return most > 0.0f ? 100.0f * owner->GetActorValue(av) / most : 0.0f;
     };
-    log::info("run: {} {:.0f} from the player ({:+.0f}) -- mode {}, {}, {}; in combat {}, target {} ({:.0f} from them); "
+    log::info("run: {} {:.0f} from {} ({:+.0f}) -- mode {}, {}, {}; in combat {}, target {} ({:.0f} from them); "
               "package {:08X}; ignoring combat: process {}, controller {}, inactive {}; running {}, sprinting {}, "
               "walking {}, marked staggered {}; health {:.0f}%, stamina {:.0f}%; {}",
-              NameAndId(helper), distance, change, ToString(g_mode), underOrder ? "ORDER" : "area only",
+              NameAndId(helper), distance, NameAndId(fallen), change, ToString(RunModeOf(helper)), underOrder ? "ORDER" : "area only",
               RunnerStyleOn(helper) ? "runner style" : "own style", helper->IsInCombat(), NameAndId(target.get()),
               target ? helper->GetPosition().GetDistance(target->GetPosition()) : 0.0f,
               package ? package->GetFormID() : 0u, process && process->ignoringCombat,
@@ -541,7 +573,7 @@ void EndRun(RE::Actor *helper, std::uint32_t helperId, const char *how, double n
     {
         run->total.Add(run->look);
         log::info("run END: mode {}, {}: {} -- {:.0f} -> {:.0f} in {:.1f} s; looks {}: closer {}, still {}, away {}; {}",
-                  ToString(g_mode), helper ? NameAndId(helper) : fmt::format("{:08X}", helperId), how, run->from,
+                  ToString(ModeOf(helperId)), helper ? NameAndId(helper) : fmt::format("{:08X}", helperId), how, run->from,
                   run->last, now - run->startedAt, run->looks, run->closer, run->still, run->away, run->total.Say());
         log::info("run END: what their animations were told on the way -- {}", TakeTold(helperId));
     }

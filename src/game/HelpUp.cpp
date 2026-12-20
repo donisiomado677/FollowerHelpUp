@@ -460,7 +460,23 @@ struct Paid
     bool acheron = false;
     // Shadow of Skyrim stands the player up itself, half a second later.
     bool shadow = false;
+    // Another mod's no-recovery flag was taken off for the raise (HeldDownByOther).
+    bool otherHold = false;
 };
+
+// A follower in bleedout whom another mod keeps there by the actor's
+// no-recovery flag: NFF's "Disable Bleedout Recovery", Last Man Standing. With
+// it the engine stands nobody up, whatever health is restored (38633, read
+// 2026-12-20). Off for the raise and back on after it, as NFF's own revive
+// does: the flag stays theirs. Our own is off by now (KeepDown). Not the
+// player, whose fall belongs to the defeat mod, and not Acheron's defeated,
+// whom its rescue stands up.
+bool HeldDownByOther(RE::Actor *target)
+{
+    const auto *state = target->AsActorState();
+    return !target->IsPlayerRef() && state && state->IsBleedingOut() && !AcheronDefeated(target) &&
+           target->GetActorRuntimeData().boolFlags.all(RE::Actor::BOOL_FLAGS::kNoBleedoutRecovery);
+}
 
 // Death Alternative - Your Money or Your Life (daymoyl.esm) keeps a follower
 // who went down on the ground: it gives them its Incapacitated debuff and,
@@ -504,8 +520,14 @@ Paid RaiseUp(RE::Actor *helper, RE::Actor *target)
         // The own fall holds the player down; the raise is ours to give.
         if (target->IsPlayerRef())
             ReleaseOwnFallHold(health.current + paid.health);
+        paid.otherHold = HeldDownByOther(target);
+        auto &flags = target->GetActorRuntimeData().boolFlags;
+        if (paid.otherHold)
+            flags.reset(RE::Actor::BOOL_FLAGS::kNoBleedoutRecovery);
         if (auto *owner = target->AsActorValueOwner(); owner && paid.health > 0.0f)
             owner->RestoreActorValue(RE::ActorValue::kHealth, paid.health);
+        if (paid.otherHold)
+            flags.set(RE::Actor::BOOL_FLAGS::kNoBleedoutRecovery);
         if (AcheronDefeated(target))
         {
             // Health does not stand Acheron's defeated up; its own rescue does, a moment later.
@@ -550,6 +572,8 @@ void Report(const Attempt &attempt, RE::Actor *helper, RE::Actor *target, HelpUp
                                                            : "")
                           : fmt::format("held by them, but they did NOT stand ({}) -- not counted, no stamina taken",
                                         numbers);
+        if (paid.otherHold)
+            what += "; another mod's no-recovery flag was off for the raise, and is back on";
     }
     // An attempt that got nowhere: how the helper stands, to say why.
     std::string state;
@@ -996,21 +1020,25 @@ bool Step(Attempt &attempt, double now)
         // core/Approach.h, below at Unreached) or no area could be put on
         // them as the run began (Begin), and to one helper at a time
         // (game/RunOrder.h).
-        const bool toPlayer = attempt.state.walking && helper && target && target->IsPlayerRef();
+        const bool running = attempt.state.walking && helper && target && !helper->IsPlayerRef();
+        const bool toPlayer = running && target->IsPlayerRef();
         if (toPlayer && UnderRunOrder(helper))
             OrderRunToPlayer(helper);
+        // To a fallen follower as to the player (the user, 2026-12-20).
+        const bool runner = running && RunModeOf(helper) == RunMode::RunnerStyle;
         // Off as they arrive: by the fallen they fight as themselves.
-        if (toPlayer && CurrentRunMode() == RunMode::RunnerStyle && !UnderRunOrder(helper))
+        if (runner && !UnderRunOrder(helper))
             KeepRunnerStyle(helper);
         else
             ReleaseRunnerStyle(helper);
-        if (toPlayer)
+        // By the area alone they fight their way over: nothing dropped then.
+        if (runner || toPlayer)
             KeepRunClear(helper);
         else
             EndRunClear(attempt.helperId);
-        if (toPlayer)
-            SayRun(helper, seen.distance, UnderRunOrder(helper), now);
-        else if (target && target->IsPlayerRef())
+        if (running)
+            SayRun(helper, target, seen.distance, UnderRunOrder(helper), now);
+        else
             EndRun(helper, attempt.helperId, "arrived", now);
         PresentHelpUpProgress(attempt, now);
         // The ring full: a follower plays it at once. The player is asked for
@@ -1099,10 +1127,12 @@ bool Begin(RE::Actor *helper, RE::Actor *target, float distance, double now, boo
     // at once only when no area can be put on them, and kept for one still
     // under it from a run given up (its rest is spent on the way).
     bool drawn = DrawInCombat(helper, target, HoldRadius(attempt.state.walking, g_style.reach));
-    // TEST BUILD, mode 3: in the fight all the way, so into it first if they
+    const bool running = attempt.state.walking && !helper->IsPlayerRef();
+    const bool toPlayer = running && target->IsPlayerRef();
+    const RunMode mode = running ? ChooseRunMode(helper) : RunMode::StopCombat;
+    // In the fight all the way by the runner style, so into it first if they
     // are out of it (no combat controller, nothing to put the area on).
-    if (!drawn && attempt.state.walking && target->IsPlayerRef() && CurrentRunMode() == RunMode::RunnerStyle &&
-        !helper->IsInCombat())
+    if (!drawn && toPlayer && mode == RunMode::RunnerStyle && !helper->IsInCombat())
         if (RE::Actor *foe = FoesOfParty().first)
         {
             const bool said = helper->StartCombat(foe);
@@ -1111,10 +1141,9 @@ bool Begin(RE::Actor *helper, RE::Actor *target, float distance, double now, boo
                       "area {}",
                       NameAndId(helper), NameAndId(foe), said, helper->IsInCombat(), drawn ? "on" : "NOT on");
         }
-    // TEST BUILD: the order at once in modes 1 and 2, not after a stall.
-    const bool toPlayer = attempt.state.walking && target->IsPlayerRef();
-    const bool orderAtOnce = CurrentRunMode() != RunMode::RunnerStyle;
-    if (toPlayer && drawn && !orderAtOnce && !UnderRunOrder(helper))
+    // The order at once where another mod holds their style, not after a stall.
+    const bool orderAtOnce = mode == RunMode::IgnoreCombat;
+    if (drawn && mode == RunMode::RunnerStyle && !UnderRunOrder(helper))
         KeepRunnerStyle(helper);
     if (toPlayer && (orderAtOnce || !drawn || UnderRunOrder(helper)))
     {
@@ -1148,11 +1177,14 @@ bool Begin(RE::Actor *helper, RE::Actor *target, float distance, double now, boo
     {
         log::info("help: {} runs {:.0f} to {} ({:.1f} s allowed)", NameAndId(helper), distance, NameAndId(target),
                   attempt.state.walk.deadline - attempt.state.walk.startedAt);
-        if (toPlayer)
+        if (running)
         {
-            SayRun(helper, distance, UnderRunOrder(helper), now);
-            KeepRunClear(helper);
+            // Called off from a run to another: that one ends here.
+            EndRun(helper, attempt.helperId, "sent to someone else", now);
+            SayRun(helper, target, distance, UnderRunOrder(helper), now);
         }
+        if (toPlayer || mode == RunMode::RunnerStyle)
+            KeepRunClear(helper);
     }
     else
         log::info("help: {} helps {} up from {:.0f} away{}", NameAndId(helper), NameAndId(target), distance,
@@ -1520,12 +1552,7 @@ bool TickHelpUps(double now, const std::vector<RE::Actor *> &followers)
                                std::ranges::any_of(followers, [](RE::Actor *a) { return a && a->IsInCombat(); }) ||
                                FoesFightParty();
     SayFightWhileDown(player, followers, partyFighting);
-    // One fall, one mode: taken at the first look of it.
-    static bool wasDown = false;
     const bool isDown = player && BleedingOut(player);
-    if (isDown && !wasDown)
-        TakeRunMode();
-    wasDown = isDown;
     NoteFallFight(player, followers);
     SayFoes(player, FallFoeHandles(), isDown, player && InOurPair(player->GetFormID()), now);
     // After the log has seen them as they were.
@@ -1839,7 +1866,7 @@ void NoteFallFrame()
     if (!g_fallFoes.empty() || WatchingFoes())
         SampleFoes(FallFoeHandles());
     for (const Attempt &attempt : g_attempts)
-        if (!attempt.over && attempt.state.walking && player && attempt.targetId == player->GetFormID())
+        if (!attempt.over && attempt.state.walking && player && attempt.helperId != player->GetFormID())
             SampleRun(attempt.helper.get().get());
 }
 
