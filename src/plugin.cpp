@@ -1,7 +1,7 @@
-// SKSE entry point. No trampoline, no forms of our own, nothing written to a
-// record. One vtable slot is taken, for the ring (game/HelpUpRing.cpp), and
-// one of the engine's events is listened to (game/Tick.cpp); both are gone
-// with the DLL. What the mod decides is tested under Catch2 (tests/); the
+// SKSE entry point. No trampoline and no plugin file. Two vtable slots are
+// taken: the player's update (game/PlayerPulse.cpp) and the animation events
+// of characters (game/RunMode.cpp). What is changed in the game, and when it
+// is taken off again, is listed in MODDING.md. What the mod decides is tested under Catch2 (tests/); the
 // plugin links the same fhu_core the tests do.
 
 #include "core/Version.h"
