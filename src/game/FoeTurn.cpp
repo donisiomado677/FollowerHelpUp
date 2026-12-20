@@ -45,7 +45,7 @@ void LetGo(const Kept &kept, const char *why)
         actor->formFlags &= ~kNoAIAcquire;
     if (auto *controller = kept.pushOurs ? actor->GetCharController() : nullptr)
         controller->flags.reset(Push::kNotPushable);
-    log::info("fallen: {} let go ({}) -- {:.0f} from where they fell; \"not pushable\" taken off by something {} "
+    log::debug("fallen: {} let go ({}) -- {:.0f} from where they fell; \"not pushable\" taken off by something {} "
               "time(s)",
               NameAndId(actor.get()), why, Aside(actor->GetPosition(), kept.at), kept.pushLost);
 }
@@ -144,7 +144,7 @@ void TurnOne(RE::Actor *foe, RE::CombatController *controller, const std::vector
             Write<float>(selector, kPickedAt, RE::AITimer::QTimer());
             Write<std::uint32_t>(selector, kPick, pick->GetHandle().native_handle());
         }
-        log::info("turn: {} was on {} -- {} {} ({:.0f} from them)", NameAndId(foe), before,
+        log::debug("turn: {} was on {} -- {} {} ({:.0f} from them)", NameAndId(foe), before,
                   selector ? "turned to" : "no selector of the engine's to turn them to", NameAndId(pick),
                   foe->GetPosition().GetDistance(pick->GetPosition()));
         return;
@@ -175,7 +175,7 @@ void KeepFallen(RE::Actor *fallen)
         kept = std::prev(g_kept.end());
         kept->at = fallen->GetPosition();
         const auto *state = fallen->AsActorState();
-        log::info("fallen: {} kept from being gone to as a body (life state {}, marked so already {})",
+        log::debug("fallen: {} kept from being gone to as a body (life state {}, marked so already {})",
                   NameAndId(fallen), state ? static_cast<int>(state->GetLifeState()) : -1,
                   (fallen->formFlags & kNoAIAcquire) != 0);
     }
@@ -231,13 +231,6 @@ void TurnFoes(RE::PlayerCharacter *player, const std::vector<RE::ActorHandle> &f
 {
     if (!player || !ReadHere())
         return;
-    if (const auto kept = std::ranges::find(g_kept, player->GetFormID(), &Kept::id); kept != g_kept.end())
-    {
-        auto *controller = player->GetCharController();
-        log::info("fallen: the player {:.0f} from where they fell; no body to go to {}, not pushable {}",
-                  Aside(player->GetPosition(), kept->at), (player->formFlags & kNoAIAcquire) != 0,
-                  controller && controller->flags.any(Push::kNotPushable));
-    }
     for (const RE::ActorHandle &handle : foes)
     {
         const auto foe = handle.get();

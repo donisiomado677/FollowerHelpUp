@@ -11,14 +11,14 @@ themselves (Fight With Me), a run to *you* is an order instead (see *The player*
 Followers also help the player up: when a death-alternative mod puts the player down, or, with
 none installed, through the mod's own fall, off unless you switch it on (see below).
 
-**Status:** 0.4.0 is the released version, for Skyrim SE 1.6.1170. This source is ahead of it:
-*Changes since 0.4.0* are in test builds only. Licence: GPL-3.0.
+**Status:** 0.4.1, for Skyrim SE 1.6.1170; what is new is under *Changes in 0.4.1*. Licence:
+GPL-3.0.
 
 The mod does nothing while everyone is on their feet. It wakes when the game itself says
 one of your followers went into bleedout, works for as long as someone is down or being
 helped, and goes back to sleep.
 
-## Changes since 0.4.0 (not released)
+## Changes in 0.4.1
 
 On Skyrim 1.6.1170. On other versions runs go as in 0.4.0.
 
@@ -145,7 +145,7 @@ however many are helping them.
 out of reach, or when the fallen stands. The switch is *Help up glow* in the menu, on by default.
 
 **Animations.** Optional: they need [Animation Injector](https://www.nexusmods.com/skyrimspecialedition/mods/197945)
-(tested with 1.1.7), no Nemesis or Pandora run. When the ring is full, the helper is put by the
+(tested with 1.1.7 and 1.2.0), no Nemesis or Pandora run. When the ring is full, the helper is put by the
 fallen's side that suits best, at most a few steps away, and the two play the help up; neither can
 be hurt while it plays. Until then a follower fights on as before. Out of a fight mostly the long
 animations are picked, in a fight mostly the short ones (3 to 1).

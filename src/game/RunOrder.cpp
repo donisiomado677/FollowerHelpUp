@@ -425,14 +425,11 @@ bool OrdersHere()
 
 } // namespace
 
-// The order takes its helper out of the fight, and with every helper out of
-// it the enemies by the downed player had nobody to fight: they put their
-// weapons away and pushed against the player's body, and followed the
-// player unarmed once raised (seen in play 2026-12-18, both helpers ordered
-// at the same look). So one helper at a time, and only while another of the
-// party fights on (asked by the user 2026-12-18). One who travels with a
-// single follower never gets it: their follower runs under the area alone.
-// Null when it may be given; else why not.
+// Why no order now; null when it may be given. On 1.6.1170 (ReadHere) it is
+// given whenever it is asked for, but to one who runs by the runner style.
+// Elsewhere it takes its helper out of the fight, and with every helper out
+// of it the enemies had nobody to fight (seen in play 2026-12-18): so one
+// helper at a time there, and only while another of the party fights on.
 static const char *WhyNoOrderNow(RE::Actor *helper, bool noArea)
 {
     // Where the order leaves them in combat (ReadHere) the enemies keep
@@ -625,7 +622,7 @@ void KeepOrderedOutOfCombat()
             // to fight.
             if (!helper || helper->GetCurrentPackage() != standing.package)
                 continue;
-            NoteMuted(helper.get(), KeepMuted(helper.get()));
+            KeepMuted(helper.get());
             if (std::ranges::find(g_muted, standing.helper) == g_muted.end())
                 g_muted.push_back(standing.helper);
             continue;

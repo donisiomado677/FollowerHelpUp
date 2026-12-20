@@ -1,6 +1,6 @@
 #pragma once
 // How a follower runs to the fallen: chosen for each run by itself (the user,
-// 2026-12-20), and what is watched of them on the way for the log.
+// 2026-12-20), and what keeps them running.
 
 #include <cstdint>
 #include <string_view>
@@ -37,14 +37,7 @@ RunMode ChooseRunMode(RE::Actor *helper);
 // ignore combat; KeepMuted stops it again by the engine's own call. The
 // engine does it once, as the package becomes current (39181), and starts it
 // again as the package goes: nothing is muted that it would not unmute.
-enum class Muted : std::uint8_t
-{
-    NoController, // not in combat: nothing to mute
-    Already,      // muted, and still is
-    Again,        // was running: stopped now
-    NotTold       // the engine has not told them to ignore combat (yet)
-};
-Muted KeepMuted(RE::Actor *helper);
+void KeepMuted(RE::Actor *helper);
 // Once the order is over: a combat AI left muted would stand for good. True
 // when it was, and is running again.
 bool UnmuteIfLeft(RE::Actor *helper);
@@ -72,11 +65,9 @@ void KeepRunClear(RE::Actor *helper);
 void EndRunClear(std::uint32_t helperId);
 void EndAllRunClear();
 
-// The log of a helper on their way to the fallen: SampleRun every frame,
-// SayRun each look, EndRun the totals of the run.
-void SampleRun(RE::Actor *helper);
-void NoteMuted(const RE::Actor *helper, Muted what);
-void SayRun(RE::Actor *helper, RE::Actor *target, float distance, bool underOrder, double now);
+// A helper on their way to the fallen: NoteRun each look, EndRun one line in the
+// log of how far they came.
+void NoteRun(RE::Actor *helper, float distance, double now);
 void EndRun(RE::Actor *helper, std::uint32_t helperId, const char *how, double now);
 void ForgetRuns();
 

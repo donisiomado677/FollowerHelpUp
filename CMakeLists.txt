@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.21)
 
 project(
     FollowerHelpUp
-    VERSION 0.4.0
+    VERSION 0.4.1
     DESCRIPTION "SKSE plugin: followers help each other up from bleedout"
     LANGUAGES CXX
 )
@@ -154,7 +154,6 @@ if(FHU_PLUGIN)
             src/game/PlayerHeal.cpp
             src/game/Tick.cpp
             src/game/RunOrder.cpp
-            src/game/FoeWatch.cpp
             src/game/FoeTurn.cpp
             src/game/RunMode.cpp
     )

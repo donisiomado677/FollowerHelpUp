@@ -56,11 +56,6 @@ namespace fhu::game
 // not fighting), the layout not confirmed yet or not matching.
 bool DrawInCombat(RE::Actor *actor, RE::TESObjectREFR *centre, float radius);
 
-// For the log: whether our area is the one the engine goes by, whether it
-// still counts it, and what the combat AI is at (the behaviour tree's
-// branches now running, by the engine's own names). Game thread.
-[[nodiscard]] std::string PullSeen(RE::Actor *actor);
-
 // Let them go: our area on their controller, if any, disabled. The
 // controller owns it and frees it with itself.
 void ReleaseDraw(RE::Actor *actor);

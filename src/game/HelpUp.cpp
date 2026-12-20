@@ -8,7 +8,6 @@
 #include "game/Acheron.h"
 #include "game/CombatArea.h"
 #include "game/FoeTurn.h"
-#include "game/FoeWatch.h"
 #include "game/Glow.h"
 #include "game/HelpKey.h"
 #include "game/HelpUpPair.h"
@@ -1046,7 +1045,7 @@ bool Step(Attempt &attempt, double now)
         else
             EndRunClear(attempt.helperId);
         if (running)
-            SayRun(helper, target, seen.distance, UnderRunOrder(helper), now);
+            NoteRun(helper, seen.distance, now);
         else
             EndRun(helper, attempt.helperId, "arrived", now);
         PresentHelpUpProgress(attempt, now);
@@ -1079,9 +1078,9 @@ bool Step(Attempt &attempt, double now)
     // Stuck on the way with no order: one is given (unless refused above, in
     // an earlier run of this fall), and stands through the rest that follows
     // a run given up (game/RunOrder.h), so the rest is spent on the way.
-    // No order given at a stall (one at a time, or nobody else fights on):
-    // they go on under the area at once -- a new run next look, with no rest
-    // and not counted as failed.
+    // Before that, on a game other than 1.6.1170, no order given at a stall
+    // (one at a time, or nobody else fights on): they go on under the area at
+    // once -- a new run next look, with no rest and not counted as failed.
     bool onUnderArea = false;
     if (end == HelpUpEnd::Unreached && helper && target && target->IsPlayerRef())
     {
@@ -1193,7 +1192,7 @@ bool Begin(RE::Actor *helper, RE::Actor *target, float distance, double now, boo
         {
             // Called off from a run to another: that one ends here.
             EndRun(helper, attempt.helperId, "sent to someone else", now);
-            SayRun(helper, target, distance, UnderRunOrder(helper), now);
+            NoteRun(helper, distance, now);
             KeepRunClear(helper);
         }
     }
@@ -1484,9 +1483,6 @@ void NoteFallFight(RE::PlayerCharacter *player, const std::vector<RE::Actor *> &
 {
     if (!player || !BleedingOut(player))
     {
-        // Up, by whichever way: the foes are watched on for the log.
-        if (player && !player->IsDead() && !g_fallFoes.empty())
-            WatchFoesAfterFall(FallFoeHandles(), g_now);
         g_fallFighters.clear();
         g_fallFoes.clear();
         return;
@@ -1552,8 +1548,6 @@ bool TickHelpUps(double now, const std::vector<RE::Actor *> &followers)
     SayFightWhileDown(player, followers, partyFighting);
     const bool isDown = player && BleedingOut(player);
     NoteFallFight(player, followers);
-    SayFoes(player, FallFoeHandles(), isDown, player && InOurPair(player->GetFormID()), now);
-    // After the log has seen them as they were.
     // A fall of the player's that is not ours is left alone, the enemies too.
     const bool isOurFall = isDown && HelpsThePlayer();
     std::vector<RE::Actor *> fallenNow;
@@ -1662,7 +1656,7 @@ bool TickHelpUps(double now, const std::vector<RE::Actor *> &followers)
     }
     SweepRunOrders(player, now);
     return anyoneDown || !g_attempts.empty() || !g_rests.empty() || !g_raised.empty() || RunOrderCount() > 0 ||
-           !g_sentBack.empty() || WatchingFoes() || KeepingFallen();
+           !g_sentBack.empty() || KeepingFallen();
 }
 
 void EndAllHelpUps(const char *why)
@@ -1864,11 +1858,6 @@ void NoteFallFrame()
     else if (wasDown && player)
         LetFallenGo(player->GetFormID(), "up, or dead");
     wasDown = isDown;
-    if (!g_fallFoes.empty() || WatchingFoes())
-        SampleFoes(FallFoeHandles());
-    for (const Attempt &attempt : g_attempts)
-        if (!attempt.over && attempt.state.walking && player && attempt.helperId != player->GetFormID())
-            SampleRun(attempt.helper.get().get());
 }
 
 void LetFallenStandBeforeSave()
@@ -1890,7 +1879,6 @@ void ResetHelpUps()
     g_downSince.clear();
     g_fallFighters.clear();
     g_fallFoes.clear();
-    ForgetFoeWatch();
     ForgetRunnerStyles();
     ForgetRuns();
     EndAllRunClear();

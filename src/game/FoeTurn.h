@@ -1,7 +1,7 @@
 #pragma once
-// TEST BUILD run-modes-2: the fallen are no body to be robbed, the fallen
-// player is not pushed about, and the enemies turn to the followers with
-// their weapons out (asked by the user 2026-12-20). Game thread.
+// The fallen are no body to be robbed, and the enemies of the player's fall
+// turn to the followers with their weapons out (asked by the user
+// 2026-12-20). Game thread.
 //
 // Why they put their weapons away (read on 1.6.1170, 2026-12-20): an enemy
 // whose target is further than 384 goes to get a weapon if one is to be had

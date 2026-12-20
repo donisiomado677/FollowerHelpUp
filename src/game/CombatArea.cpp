@@ -333,35 +333,6 @@ bool DrawInCombat(RE::Actor *actor, RE::TESObjectREFR *centre, float radius)
     return true;
 }
 
-std::string PullSeen(RE::Actor *actor)
-{
-    auto *controller = g_state == State::Ready ? ControllerOf(actor) : nullptr;
-    if (!controller)
-        return "no pull";
-    const auto *ours = OursOn(controller);
-    const auto *current = reinterpret_cast<const Area *>(controller->GetRuntimeData().currentArea);
-    std::string said = !ours ? std::string{"no pull"}
-                             : fmt::format("pull {}, valid {}, on {}, radius {:.0f}, {:.0f} from its centre",
-                                           ours == current ? "current" : "NOT current", ours->valid, ours->enabled,
-                                           ours->radius, actor->GetPosition().GetDistance(ours->centre));
-    if (current && current != ours)
-        said += fmt::format(" (current: priority {}, radius {:.0f})", current->priority, current->radius);
-    // The trees are the engine's own and stay for the session; a thread knows
-    // the node it is at. Names alone are read.
-    const auto *behaviour = controller->behaviorController;
-    if (!behaviour)
-        return said;
-    for (const auto *thread : behaviour->activeThreads)
-    {
-        std::string path;
-        int up = 0;
-        for (const auto *node = thread ? thread->currentNode : nullptr; node && up < 4; node = node->parent, ++up)
-            path = std::string{node->name.c_str() ? node->name.c_str() : "?"} + (path.empty() ? "" : " > ") + path;
-        said += fmt::format("; AI [{}]", path);
-    }
-    return said;
-}
-
 void ReleaseDraw(RE::Actor *actor)
 {
     if (g_state != State::Ready)
