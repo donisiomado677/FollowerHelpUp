@@ -3,20 +3,44 @@
 An SKSE plugin for Skyrim Special Edition. When one of your followers goes down in a
 fight (bleedout), another follower runs over through the fight and helps them up.
 
-No scripts, no plugin file (.esp), nothing of its own in your save. A follower who runs to a
-fallen follower is never taken out of combat: the engine's own combat AI is nudged towards the
-fallen and goes on blocking and swinging at whatever is in the way. A follower who runs to *you*
-is drawn the same way, and ordered through the fight only when stuck (see *The player*).
+No scripts, no plugin file (.esp), nothing of its own in your save. A follower who runs to the
+fallen stays in combat: the engine's own combat AI is drawn towards them, and on the way it hardly
+strikes, blocks or dodges, so that they get there. Beside mods that set a follower's combat style
+themselves (Fight With Me), a run to *you* is an order instead (see *The player*).
 
 Followers also help the player up: when a death-alternative mod puts the player down, or, with
 none installed, through the mod's own fall, off unless you switch it on (see below).
 
-**Status:** 0.4.0, for Skyrim SE 1.6.1170; what is new is under *Changes in 0.4.0*. Licence:
-GPL-3.0.
+**Status:** 0.4.0 is the released version, for Skyrim SE 1.6.1170. This source is ahead of it:
+*Changes since 0.4.0* are in test builds only. Licence: GPL-3.0.
 
 The mod does nothing while everyone is on their feet. It wakes when the game itself says
 one of your followers went into bleedout, works for as long as someone is down or being
 helped, and goes back to sleep.
+
+## Changes since 0.4.0 (not released)
+
+On Skyrim 1.6.1170. On other versions runs go as in 0.4.0.
+
+- **Followers run, they do not fight their way over.** On the way to the fallen, you or a follower,
+  they use a copy of their own combat style that hardly strikes, shoots, casts, blocks, dodges or
+  circles; their own is back as they arrive. A blow they are stuck in is ended, and staggers, blocks
+  and dodges (TK Dodge too) are kept off until they are there.
+- **They stay in combat all the way.** The order that took a follower out of the fight is no longer
+  given in an ordinary run, and a lone follower comes the same way as the rest.
+- **Beside Fight With Me**, or any mod whose combat style a follower is fighting by, that style is
+  never touched. They run to you by the order, still in combat, and to a follower by the combat
+  area alone.
+- **Cover on every run**: a follower on the way to another follower gets back the Balance page's
+  *Cover* share of what they lose, as by the fallen.
+- **Enemies no longer put their weapons away by a downed player** to go up to them. The game took
+  the downed for a body to take a better weapon from. Enemies left with nobody to fight turn to your
+  followers at once. With a defeat mod whose falls this mod does not help in, nothing of it is done.
+- **A follower just raised, or still raising, helps nobody** until the animation is over.
+- **A follower held down by another mod's no-recovery flag can be raised** (Nether's Follower
+  Framework's *Disable Bleedout Recovery*, Last Man Standing). The flag is put back after. Not yet
+  tried in play.
+- A follower who got no nearer to you on a run lets another go first.
 
 ## Changes in 0.4.0
 
@@ -104,7 +128,7 @@ helped, and goes back to sleep.
    A stagger, a knockdown or a step too far stops the count. The count is the fallen's: a
    helper the fight pulls out of reach for 2 s is the helper no more, and whoever comes
    next goes on from where it was. While they hold there the fight keeps them within 180 of
-   the fallen, room to go on fighting. Within reach, they are covered:
+   the fallen, room to go on fighting. On the way and within reach, they are covered:
    **half of the health they lose is given back** to them. While a helper is by them the
    fallen follower does not get up by themself: the game would otherwise stand them up with
    next to no health before the count is through. The moment the helper is gone, it may again.
@@ -167,21 +191,23 @@ death-alternative mod that puts you down. Supported:
 When one of them puts you down, a follower runs over, the ring fills over you, and when it is full
 the mod asks that mod to stand you up, with the same share of health a follower gets.
 
-**How they get to you.** A follower on the way to you is drawn through the fight by the combat
-area, as to a fallen follower, fighting what is in the way. A crowd can still hold them in their
-own fight, so one who comes no closer for 3 s is ordered there instead: taken out of the fight
-(again whenever the engine draws them back in) and given an order to run to you, past the enemies.
-They do not fight back on the way, so they are covered as they are by you: the Balance page's
-*Cover* share of what they lose is given back. The moment they reach you the order ends and they
-fight again while they hold. Only one follower at a time is under the order, and only while another
-follower of yours is in the fight: with every follower out of it the enemies by you have nobody to
-fight. So with a single follower there is no order, and they come through the fight as in 0.3.0.
-A follower the order does not bring, or who does not take it within 3 s, is let go for the rest of
-that fall and comes on through the fight; whenever an order ends while the fight goes on, they
-are sent back into it with the nearest enemy. The order is a copy of Skyrim's own follow package,
-made while the game runs; it is taken back when they reach you and before every save. Not with
-Shadow of Skyrim installed: its own revive reads whether your followers are in combat, so they are
-drawn over by the combat area, as in 0.3.0.
+**How they get to you.** As to a fallen follower: drawn by the combat area, in combat all the way,
+with a combat style that runs instead of fighting, and covered (the Balance page's *Cover* share of
+what they lose is given back). At you they have their own style again and fight while they hold. One
+who comes no closer for 3 s is given up, and another goes first.
+
+**The order.** Where Fight With Me is installed, or a follower is fighting by a combat style some
+other mod gave them, the mod leaves that style alone and orders them to run to you, past the
+enemies. They stay in combat under it, but their combat AI is off until they arrive, or until the
+order is let go. Several may be under it at once. One it does not bring, or who does not take it
+within 3 s, is let go for the rest of that fall and comes on by the combat area; when an order ends
+while the fight goes on, they are sent back into it. The same order is given when no combat area
+can be put on a follower. It is a copy of Skyrim's own follow package, made while the game runs; it is taken back
+when they reach you and before every save. Not with Shadow of Skyrim installed: they are drawn over
+by the combat area alone.
+
+On other 1.6 versions of the game none of this was tried: there the run and the order go as in 0.4.0
+(the area first; one who is stuck is taken out of combat and ordered, one at a time).
 
 A follower goes to you before a downed follower: with nobody on the way to you, one already helping a
 follower leaves them for you (unless a second or less from done), and the follower left keeps the
@@ -244,14 +270,12 @@ its own revive spell does; with Acheron, its downed followers are raised through
 
 ## Known limits
 
-- A follower the fight drives off does not get to a fallen follower. The helper stays in combat
-  and the game's own combat AI moves them: under heavy blows it may hold them back, or send them
-  fleeing, and the attempt is given up. To you one stuck follower at a time is ordered through
-  (see *The player*), but a stagger still stops them for a moment. A single follower is never
-  ordered, and a single follower who is in no fight when you fall does not set out to you.
-- When you go down and no follower is near you, the enemies by you may put their weapons away for
-  a few seconds, and push against you, until they turn on a follower. That is the game's own
-  behaviour with a downed player nobody else is near.
+- A follower on the way may stand for a few seconds in a crowd, sometimes a few steps short of the
+  fallen: the game means them to go on and they do not move. After 3 s the attempt is given up, and
+  they or another try again. Why is not known yet; most likely bodies in the way.
+- A frightened follower (a fear poison, a fear spell) runs away first and comes when it wears off.
+- A follower who was in no fight when you fell does not set out to you.
+- Enemies and followers fighting by you still push you about while you are down.
 - With *Fall instead of dying*, a fall just after the last enemy died is a fall outside a
   fight: death 3 s later.
 
@@ -280,7 +304,7 @@ no release ships. It is read over `FollowerHelpUp.ini` each time a save is loade
 | `HoldSeconds` | 3 | 0.5 to 10 | time the helper has to stay by the fallen, in all |
 | `RaiseHealthPercent` | 30 | 5 to 90 | health the one raised stands with |
 | `StaminaCostPercent` | 30 | 0 to 100 | what a raise costs the helper |
-| `CoverPercent` | 50 | 0 to 100 | share of the damage given back while holding, and on the way to you |
+| `CoverPercent` | 50 | 0 to 100 | share of the damage given back while holding, and on the way |
 | `RetreatHealthPercent` | 25 | 0 to 90 | the helper lets go under this much health |
 | `RestSeconds` | 5 | 0 to 30 | pause after an attempt given up |
 | `OncePerFight` | true | true, false | each follower is helped up once a fight |
@@ -337,6 +361,10 @@ Safe both ways.
 - No plugin file, no scripts, no factions or spells; no record of the game is changed.
 - The numbers of the Balance page are written to the mod's own `FollowerHelpUp_Balance.ini`,
   nowhere else.
+- While a follower runs to the fallen, they fight by a copy of their combat style made in memory.
+  Their own comes back as they arrive, and before every save; no style of the game or of another mod
+  is changed. Enemies are kept from taking a downed one for a body by a mark in memory, off as they
+  stand and before every save.
 - While a follower is ordered to you, they carry an order made in memory: a copy of Skyrim.esm's
   `DefaultFollowPlayerRun` package, put first in their own package list. It is taken back when
   they reach you, when you stand, and before every save, so no save holds it.
