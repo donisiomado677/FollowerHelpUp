@@ -29,6 +29,7 @@ void SayFoes(RE::PlayerCharacter *player, const std::vector<RE::ActorHandle> &fo
 
 // Somebody is watched still: the tick must not fall asleep.
 [[nodiscard]] bool WatchingFoes();
+[[nodiscard]] const std::vector<RE::ActorHandle> &WatchedFoes();
 
 void ForgetFoeWatch();
 

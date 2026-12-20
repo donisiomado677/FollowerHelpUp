@@ -5,10 +5,12 @@
 #include "game/Party.h"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cstddef>
 #include <cstring>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -17,15 +19,8 @@ namespace fhu::game
 namespace
 {
 
-std::atomic<RunMode> g_wanted{RunMode::StopCombat};
-RunMode g_mode = RunMode::StopCombat;
-
-// The engine's calls used here were read on this version alone.
-bool ReadHere()
-{
-    static const bool here = !REL::Module::IsVR() && REL::Module::get().version() == REL::Version{1, 6, 1170, 0};
-    return here;
-}
+std::atomic<RunMode> g_wanted{RunMode::RunnerStyle};
+RunMode g_mode = RunMode::RunnerStyle;
 
 RE::CombatController *ControllerOf(const RE::Actor *actor)
 {
@@ -119,8 +114,79 @@ void Release(Runner &runner)
               StyleInUse(helper.get()) == runner.Style() ? "NOT: ours is still answered" : "checked");
 }
 
+// Who runs with nothing to hold them up: asked from the threads the actors'
+// animations are told on, so ids alone, no lock.
+std::array<std::atomic<std::uint32_t>, 8> g_clear{};
+
+bool RunsClear(std::uint32_t id)
+{
+    return id != 0 && std::ranges::any_of(g_clear, [id](const auto &slot) {
+               return slot.load(std::memory_order_relaxed) == id;
+           });
+}
+
+// Dropped while they run. The engine's own for a stagger, a recoil, the
+// shield and a bash; then TK Dodge RE's, which Ultimate NPC Dodging sends.
+bool HoldsUp(const char *event)
+{
+    static constexpr std::array names{"staggerStart",   "recoilStart",    "recoilLargeStart", "blockStart",
+                                      "bashStart",      "TKDodgeForward", "TKDodgeBack",      "TKDodgeLeft",
+                                      "TKDodgeRight"};
+    return event && std::ranges::any_of(names, [event](const char *name) { return _stricmp(name, event) == 0; });
+}
+
+// What their animations were told on the way, for the log.
+struct Told
+{
+    std::uint32_t id{0};
+    std::string event;
+    bool dropped{false};
+    int times{0};
+};
+std::mutex g_toldLock;
+std::vector<Told> g_told;
+
+void NoteTold(std::uint32_t id, const char *event, bool dropped)
+{
+    const std::lock_guard guard{g_toldLock};
+    const auto found = std::ranges::find_if(g_told, [&](const Told &t) { return t.id == id && t.event == event; });
+    if (found != g_told.end())
+        ++found->times;
+    else if (g_told.size() < 200)
+        g_told.push_back({id, event, dropped, 1});
+}
+
+std::string TakeTold(std::uint32_t id)
+{
+    const std::lock_guard guard{g_toldLock};
+    std::string dropped, let;
+    for (const Told &t : g_told)
+        if (t.id == id)
+            (t.dropped ? dropped : let) += fmt::format(" {} x{}", t.event, t.times);
+    std::erase_if(g_told, [id](const Told &t) { return t.id == id; });
+    return fmt::format("dropped:{}; let through:{}", dropped.empty() ? " none" : dropped, let.empty() ? " none" : let);
+}
+
+struct AnimationEvent
+{
+    static bool Thunk(RE::IAnimationGraphManagerHolder *holder, const RE::BSFixedString &event)
+    {
+        const auto *actor = static_cast<const RE::TESObjectREFR *>(holder);
+        if (const std::uint32_t id = actor ? actor->GetFormID() : 0; RunsClear(id))
+        {
+            const bool drop = HoldsUp(event.c_str());
+            NoteTold(id, event.c_str(), drop);
+            if (drop)
+                return false;
+        }
+        return original(holder, event);
+    }
+    static inline REL::Relocation<decltype(Thunk)> original;
+};
+
 struct Frames
 {
+    std::array<int, 16> attackStates{}; // frames in each attack state but none
     int all{0}, staggered{0}, knocked{0}, attacking{0}, blocking{0}, dodging{0}, inCombat{0}, treeRuns{0};
     int mutedAgain{0}, notTold{0};
 
@@ -136,15 +202,23 @@ struct Frames
         treeRuns += f.treeRuns;
         mutedAgain += f.mutedAgain;
         notTold += f.notTold;
+        for (std::size_t i = 0; i < attackStates.size(); ++i)
+            attackStates[i] += f.attackStates[i];
     }
 
     [[nodiscard]] std::string Say() const
     {
         const auto share = [this](int n) { return all != 0 ? 100 * n / all : 0; };
+        std::string states;
+        for (std::size_t i = 0; i < attackStates.size(); ++i)
+            if (attackStates[i] != 0)
+                states += fmt::format(" {}:{}", i, attackStates[i]);
         return fmt::format("{} frames: staggered {}%, knocked {}%, attacking {}%, blocking {}%, dodging {}%, in combat "
-                           "{}%, combat AI running {}%; muted again {} time(s), not told to ignore combat {}",
+                           "{}%, combat AI running {}%; muted again {} time(s), not told to ignore combat {}; "
+                           "attack states{}",
                            all, share(staggered), share(knocked), share(attacking), share(blocking), share(dodging),
-                           share(inCombat), share(treeRuns), mutedAgain, notTold);
+                           share(inCombat), share(treeRuns), mutedAgain, notTold,
+                           states.empty() ? " none" : states);
     }
 };
 
@@ -156,6 +230,7 @@ struct Run
     double startedAt{-1.0};
     float from{0.0f};
     float last{0.0f};
+    bool wasAttacking{false}; // at the last look
     int looks{0}, closer{0}, still{0}, away{0};
 };
 std::vector<Run> g_runs;
@@ -179,6 +254,12 @@ bool Graph(RE::Actor *actor, const char *name)
 constexpr float kStillWithin = 20.0f;
 
 } // namespace
+
+bool ReadHere()
+{
+    static const bool here = !REL::Module::IsVR() && REL::Module::get().version() == REL::Version{1, 6, 1170, 0};
+    return here;
+}
 
 void WantRunMode(RunMode mode)
 {
@@ -313,6 +394,70 @@ void ForgetRunnerStyles()
         runner.on = false;
 }
 
+void InstallRunFilter()
+{
+    if (!ReadHere())
+        return;
+    // Character's IAnimationGraphManagerHolder (at 0x38), NotifyAnimationGraph.
+    REL::Relocation<std::uintptr_t> table{RE::VTABLE_Character[3]};
+    AnimationEvent::original = table.write_vfunc(0x1, AnimationEvent::Thunk);
+    log::info("TEST: a runner's stagger, shield, bash and dodge can be dropped");
+}
+
+void KeepRunClear(RE::Actor *helper)
+{
+    if (!helper || !ReadHere())
+        return;
+    const std::uint32_t id = helper->GetFormID();
+    const bool first = !RunsClear(id);
+    if (first)
+    {
+        TakeTold(id); // nothing left over from a run that had no end
+        const auto slot = std::ranges::find_if(g_clear, [](const auto &s) { return s.load() == 0; });
+        if (slot == g_clear.end())
+            return;
+        slot->store(id);
+    }
+    auto *state = helper->AsActorState();
+    if (!state)
+        return;
+    const auto at = static_cast<int>(state->GetAttackState());
+    const bool attacking = helper->IsAttacking();
+    Run &run = RunOf(id);
+    // An attack under way as the run begins, or held over a whole look.
+    const bool stuck = attacking && (first || run.wasAttacking);
+    run.wasAttacking = attacking;
+    const bool blocking = Graph(helper, "IsBlocking");
+    if (stuck)
+    {
+        // As the engine ends one itself (38543): the graph told, the state
+        // cleared.
+        const bool said = helper->NotifyAnimationGraph("attackStop");
+        state->actorState1.meleeAttackState = RE::ATTACK_STATE_ENUM::kNone;
+        log::info("clear: {} in an attack ({}, state {}) -- ended, the animation said {}; attacking now {}",
+                  NameAndId(helper), first ? "as the run began" : "held over a look", at, said, helper->IsAttacking());
+    }
+    if (blocking)
+    {
+        const bool said = helper->NotifyAnimationGraph("blockStop");
+        state->actorState2.wantBlocking = 0;
+        log::info("clear: {} had the shield up -- lowered, the animation said {}", NameAndId(helper), said);
+    }
+}
+
+void EndRunClear(std::uint32_t helperId)
+{
+    for (auto &slot : g_clear)
+        if (helperId != 0 && slot.load() == helperId)
+            slot.store(0);
+}
+
+void EndAllRunClear()
+{
+    for (auto &slot : g_clear)
+        slot.store(0);
+}
+
 void SampleRun(RE::Actor *helper)
 {
     if (!helper)
@@ -326,6 +471,9 @@ void SampleRun(RE::Actor *helper)
     look.knocked += knocked ? 1 : 0;
     look.attacking += helper->IsAttacking() ? 1 : 0;
     look.blocking += Graph(helper, "IsBlocking") ? 1 : 0;
+    if (const auto at = state ? static_cast<std::size_t>(state->GetAttackState()) : 0;
+        at != 0 && at < look.attackStates.size())
+        ++look.attackStates[at];
     look.dodging += Graph(helper, "bIsDodging") ? 1 : 0;
     look.inCombat += helper->IsInCombat() ? 1 : 0;
     const auto *controller = ControllerOf(helper);
@@ -371,13 +519,14 @@ void SayRun(RE::Actor *helper, float distance, bool underOrder, double now)
     };
     log::info("run: {} {:.0f} from the player ({:+.0f}) -- mode {}, {}, {}; in combat {}, target {} ({:.0f} from them); "
               "package {:08X}; ignoring combat: process {}, controller {}, inactive {}; running {}, sprinting {}, "
-              "walking {}; health {:.0f}%, stamina {:.0f}%; {}",
+              "walking {}, marked staggered {}; health {:.0f}%, stamina {:.0f}%; {}",
               NameAndId(helper), distance, change, ToString(g_mode), underOrder ? "ORDER" : "area only",
               RunnerStyleOn(helper) ? "runner style" : "own style", helper->IsInCombat(), NameAndId(target.get()),
               target ? helper->GetPosition().GetDistance(target->GetPosition()) : 0.0f,
               package ? package->GetFormID() : 0u, process && process->ignoringCombat,
               controller && controller->ignoringCombat, controller && controller->inactive,
               state && state->IsRunning(), state && state->IsSprinting(), state && state->IsWalking(),
+              state && state->actorState2.staggered != 0,
               share(RE::ActorValue::kHealth), share(RE::ActorValue::kStamina), run.look.Say());
     run.total.Add(run.look);
     run.look = {};
@@ -394,6 +543,7 @@ void EndRun(RE::Actor *helper, std::uint32_t helperId, const char *how, double n
         log::info("run END: mode {}, {}: {} -- {:.0f} -> {:.0f} in {:.1f} s; looks {}: closer {}, still {}, away {}; {}",
                   ToString(g_mode), helper ? NameAndId(helper) : fmt::format("{:08X}", helperId), how, run->from,
                   run->last, now - run->startedAt, run->looks, run->closer, run->still, run->away, run->total.Say());
+        log::info("run END: what their animations were told on the way -- {}", TakeTold(helperId));
     }
     g_runs.erase(run);
 }

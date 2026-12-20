@@ -16,7 +16,7 @@ namespace fhu::game
 
 enum class RunMode : std::uint8_t
 {
-    StopCombat = 1,   // the order, taken out of combat every frame: as released
+    StopCombat = 1,   // the order, taken out of combat every frame: as released; not in the menu any more
     IgnoreCombat = 2, // the order, in combat, the combat AI kept muted every frame
     RunnerStyle = 3   // no order: our combat area, with a combat style that runs
 };
@@ -29,6 +29,9 @@ void WantRunMode(RunMode mode);
 void TakeRunMode();
 [[nodiscard]] RunMode CurrentRunMode();
 [[nodiscard]] std::string_view ToString(RunMode mode);
+// Whether this is the one version of the game the engine's calls and fields
+// used by the test were read on (1.6.1170).
+[[nodiscard]] bool ReadHere();
 
 // Mode 2. Whether the helper's combat AI runs although they are told to
 // ignore combat; KeepMuted stops it again by the engine's own call. The
@@ -57,6 +60,17 @@ void ReleaseRunnerStyle(RE::Actor *helper);
 void ReleaseAllRunnerStyles();
 [[nodiscard]] bool RunnerStyleOn(const RE::Actor *helper);
 void ForgetRunnerStyles(); // a load: the actors are on their way out
+
+// Nothing to hold a helper up on the way to the player, asked again each
+// look: an attack they are stuck in is ended and the shield lowered, and
+// while it is on their animations take no stagger, no block, no bash and no
+// dodge (the events are dropped before the graph: InstallRunFilter, once, as
+// the game's data is loaded). Off as they arrive: by the player they fight as
+// ever.
+void InstallRunFilter();
+void KeepRunClear(RE::Actor *helper);
+void EndRunClear(std::uint32_t helperId);
+void EndAllRunClear();
 
 // The log of a helper on their way to the player: SampleRun every frame,
 // SayRun each look, EndRun the totals of the run.

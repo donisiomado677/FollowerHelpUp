@@ -6,6 +6,7 @@
 
 #include "core/Version.h"
 #include "game/CombatArea.h"
+#include "game/FoeTurn.h"
 #include "game/Glow.h"
 #include "game/HelpKey.h"
 #include "game/HelpUp.h"
@@ -39,6 +40,7 @@ void OnMessage(SKSE::MessagingInterface::Message *message)
         fhu::game::InstallHelpUpRings();
         fhu::game::InstallPlayerPulse();
         fhu::game::InstallPairs(); // after the pulse it runs on
+        fhu::game::InstallRunFilter();
         fhu::game::InstallHelpKey();
         fhu::game::InstallPlayerDown();
         fhu::game::InstallOwnFall();
@@ -57,6 +59,7 @@ void OnMessage(SKSE::MessagingInterface::Message *message)
         // No order of ours in a save: the next look gives it back.
         fhu::game::EndAllRunOrders("a save");
         fhu::game::ReleaseAllRunnerStyles();
+        fhu::game::LetFallenGo("a save");
         fhu::game::LetFallenStandBeforeSave();
         fhu::game::OwnFallBeforeSave();
         fhu::game::ForgetGlowsBeforeSave();
@@ -71,6 +74,8 @@ void OnMessage(SKSE::MessagingInterface::Message *message)
         fhu::game::EndAllHelpUps("loading");
         fhu::game::EndAllRunOrders("loading");
         fhu::game::ReleaseAllRunnerStyles();
+        fhu::game::EndAllRunClear();
+        fhu::game::LetFallenGo("loading");
         fhu::game::OrphanAllAreas();
         fhu::game::OwnFallBeforeLoad();
         fhu::game::ForgetHealOnPlayer();
@@ -130,8 +135,8 @@ SKSEPluginLoad(const SKSE::LoadInterface *skse)
     SKSE::Init(skse, {.log = false});
 
     fhu::log::info("{} {} loaded (game {})", fhu::kModName, fhu::Version(), skse->RuntimeVersion().string("."));
-    fhu::log::info("TEST BUILD run-modes-1 (not a release): the order to every follower, three ways to run, the "
-                   "enemies and the runners in the log");
+    fhu::log::info("TEST BUILD run-modes-2 (not a release): two ways to run with nothing to hold a runner up, the "
+                   "fallen no body to rob or push, the enemies turned to the followers");
     fhu::game::LoadSettings();
 
     // The run distances live in the co-save: SKSE is told now, before any

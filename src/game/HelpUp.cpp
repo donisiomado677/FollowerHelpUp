@@ -7,6 +7,7 @@
 #include "core/HelpUp.h"
 #include "game/Acheron.h"
 #include "game/CombatArea.h"
+#include "game/FoeTurn.h"
 #include "game/FoeWatch.h"
 #include "game/Glow.h"
 #include "game/HelpKey.h"
@@ -592,6 +593,9 @@ void EndAlongside(Attempt &attempt, double now)
     KeepHoldGlow(attempt.targetGlow, target.get(), false, now);
     if (helper)
         ReleaseDraw(helper.get());
+    ReleaseRunnerStyle(helper.get());
+    EndRunClear(attempt.helperId);
+    EndRun(helper.get(), attempt.helperId, "another raised them", now);
     PresentHelpUpEnd(attempt, !attempt.state.walking);
     Report(attempt, helper.get(), target.get(), HelpUpEnd::AlreadyUp, now, Paid{});
 }
@@ -1001,6 +1005,10 @@ bool Step(Attempt &attempt, double now)
         else
             ReleaseRunnerStyle(helper);
         if (toPlayer)
+            KeepRunClear(helper);
+        else
+            EndRunClear(attempt.helperId);
+        if (toPlayer)
             SayRun(helper, seen.distance, UnderRunOrder(helper), now);
         else if (target && target->IsPlayerRef())
             EndRun(helper, attempt.helperId, "arrived", now);
@@ -1019,6 +1027,7 @@ bool Step(Attempt &attempt, double now)
     if (helper)
         ReleaseDraw(helper);
     ReleaseRunnerStyle(helper);
+    EndRunClear(attempt.helperId);
     EndRun(helper, attempt.helperId, ToString(end), now);
     // Let go too hurt to go on: no order over their rest. It would keep
     // them out of the fight, uncovered, while they get their breath back.
@@ -1140,7 +1149,10 @@ bool Begin(RE::Actor *helper, RE::Actor *target, float distance, double now, boo
         log::info("help: {} runs {:.0f} to {} ({:.1f} s allowed)", NameAndId(helper), distance, NameAndId(target),
                   attempt.state.walk.deadline - attempt.state.walk.startedAt);
         if (toPlayer)
+        {
             SayRun(helper, distance, UnderRunOrder(helper), now);
+            KeepRunClear(helper);
+        }
     }
     else
         log::info("help: {} helps {} up from {:.0f} away{}", NameAndId(helper), NameAndId(target), distance,
@@ -1515,7 +1527,18 @@ bool TickHelpUps(double now, const std::vector<RE::Actor *> &followers)
         TakeRunMode();
     wasDown = isDown;
     NoteFallFight(player, followers);
-    SayFoes(player, FallFoeHandles(), player && BleedingOut(player), player && InOurPair(player->GetFormID()), now);
+    SayFoes(player, FallFoeHandles(), isDown, player && InOurPair(player->GetFormID()), now);
+    // After the log has seen them as they were.
+    std::vector<RE::Actor *> fallenNow;
+    if (isDown)
+        fallenNow.push_back(player);
+    for (RE::Actor *a : followers)
+        if (a && !a->IsDead() && BleedingOut(a))
+            fallenNow.push_back(a);
+    for (RE::Actor *a : fallenNow)
+        KeepFallen(a);
+    LetRaisedGo(fallenNow);
+    TurnFoes(player, isDown ? FallFoeHandles() : WatchedFoes(), followers, isDown);
     g_fightOn = partyFighting;
     WatchSentBack(now);
     std::erase_if(g_raised, [now, partyFighting](Raised &r) {
@@ -1611,7 +1634,7 @@ bool TickHelpUps(double now, const std::vector<RE::Actor *> &followers)
     }
     SweepRunOrders(player, now);
     return anyoneDown || !g_attempts.empty() || !g_rests.empty() || !g_raised.empty() || RunOrderCount() > 0 ||
-           !g_sentBack.empty() || WatchingFoes();
+           !g_sentBack.empty() || WatchingFoes() || KeepingFallen();
 }
 
 void EndAllHelpUps(const char *why)
@@ -1626,6 +1649,7 @@ void EndAllHelpUps(const char *why)
         if (helper)
             ReleaseDraw(helper.get());
         ReleaseRunnerStyle(helper.get());
+        EndRunClear(attempt.helperId);
         EndRun(helper.get(), attempt.helperId, why, now);
         attempt.over = true;
         EndPair(attempt);
@@ -1637,6 +1661,8 @@ void EndAllHelpUps(const char *why)
     }
     if (!g_attempts.empty())
         log::info("help: {} attempt(s) let go: {}", g_attempts.size(), why);
+    EndAllRunClear();
+    LetFallenGo(why);
     g_attempts.clear();
     g_rests.clear();
 }
@@ -1795,8 +1821,21 @@ void TickHelpUpFrame(float seconds)
 void NoteFallFrame()
 {
     auto *player = RE::PlayerCharacter::GetSingleton();
-    if (player && BleedingOut(player))
-        NoteFallFight(player, PartyNearby());
+    static bool wasDown = false;
+    const bool isDown = player && BleedingOut(player);
+    if (isDown)
+    {
+        const std::vector<RE::Actor *> party = PartyNearby();
+        NoteFallFight(player, party);
+        KeepFallen(player);
+        // From the frame of the fall, not from the next look.
+        if (!wasDown)
+            TurnFoes(player, FallFoeHandles(), party, true);
+    }
+    // That same frame, whether or not the looks go on.
+    else if (wasDown && player)
+        LetFallenGo(player->GetFormID(), "up, or dead");
+    wasDown = isDown;
     if (!g_fallFoes.empty() || WatchingFoes())
         SampleFoes(FallFoeHandles());
     for (const Attempt &attempt : g_attempts)
@@ -1827,6 +1866,8 @@ void ResetHelpUps()
     ForgetFoeWatch();
     ForgetRunnerStyles();
     ForgetRuns();
+    EndAllRunClear();
+    LetFallenGo("a load");
     g_sentBack.clear();
     ForgetRunOrderRefusals();
 }
