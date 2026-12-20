@@ -59,6 +59,7 @@ struct Held
     bool player{false};
     Way way{Way::AtOnce};
     bool posed{false};
+    float poseFor{0.0f}; // how long the pose has been tried
     bool engine{false};        // the player, down by a blow: the engine's own bleedout, no pose of ours
     bool controlsOff{false};
     bool madeEssential{false}; // the record's flag is ours, off again as they stand
@@ -128,11 +129,11 @@ void Keep(const Held &held, RE::Actor *actor, bool on)
     if (held.player)
     {
         base->actorData.actorBaseFlags.set(on, BaseFlag::kInvulnerable);
-        // No saving as they lie: loaded again, the graph takes no pose, and
-        // they ran on the spot (played 2026-12-20, api-1 and api-2).
+        // No saving as they lie in the engine's bleedout: a save has them
+        // without the essential flag, at next to no health.
         auto &charGen = static_cast<RE::PlayerCharacter *>(actor)->GetGameStatsData().byCharGenFlag;
         constexpr auto noSaving = RE::PlayerCharacter::ByCharGenFlag::kDisableSaving;
-        if (on && !charGen.all(noSaving))
+        if (on && held.engine && !charGen.all(noSaving))
         {
             charGen.set(noSaving);
             g_savingOff = true;
@@ -186,25 +187,35 @@ bool MovedByAnimation(RE::Actor *actor)
     return actor->GetGraphVariableBool("bAnimationDriven", moved) && moved;
 }
 
-void Pose(Held &held, RE::Actor *actor)
+// After a load the player's graph refuses the pose. Asked once, they ran on the
+// spot when up (played 2026-12-20, api-1); asked each frame it was not seen to
+// take it, but they stood up well (api-2). So: asked each frame, for 5 s.
+void Pose(Held &held, RE::Actor *actor, float seconds)
 {
-    held.posed = true;
     const auto *state = actor->AsActorState();
     if (held.player)
     {
-        held.engine = state && state->IsBleedingOut();
-        HealthTo(actor, 0.05f);
-        if (held.engine)
+        if (held.poseFor == 0.0f)
         {
-            log::info("pose: the player is in the engine's bleedout");
-            return;
+            held.engine = state && state->IsBleedingOut();
+            HealthTo(actor, 0.05f);
+            if (held.engine)
+            {
+                held.posed = true;
+                log::info("pose: the player is in the engine's bleedout");
+                return;
+            }
+            held.controlsOff = true;
+            PlayerControls(false);
         }
-        held.controlsOff = true;
-        PlayerControls(false);
+        held.poseFor += (std::max)(seconds, 0.001f);
         const bool taken = actor->NotifyAnimationGraph("BleedoutStart");
-        log::info("pose: the player's graph took BleedoutStart: {}", taken);
+        held.posed = taken || held.poseFor > 5.0f;
+        if (held.posed)
+            log::info("pose: the player's graph took BleedoutStart: {}, after {:.2f} s", taken, held.poseFor);
         return;
     }
+    held.posed = true;
     if (state && state->IsBleedingOut())
         return;
     // The engine's own way down, for which they have to be essential. On the
@@ -323,7 +334,7 @@ bool Step(Held &held, float seconds)
     if (!actor->Is3DLoaded())
         return true;
     if (!held.posed)
-        Pose(held, actor);
+        Pose(held, actor, seconds);
     if (!held.standing)
     {
         Keep(held, actor, true);
