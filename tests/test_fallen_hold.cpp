@@ -83,18 +83,16 @@ TEST_CASE("such a mod is asked, and its word is the answer", "[hold]")
     REQUIRE(ReadAnswer(lost) == Answer::Late);
 }
 
-TEST_CASE("the player is not kept on the mark for long", "[hold]")
+TEST_CASE("the helper is not kept on the mark for long", "[hold]")
 {
-    // Played 2026-12-20: put back on it for the whole two seconds, they ran on
-    // the spot.
+    // Played: put back on it for the whole two seconds, the player ran on the
+    // spot (2026-12-20) and a follower in a fight jerked there (2026-12-21).
     RaiseAnswer answer{.hold = Hold::Partner};
-    REQUIRE(KeepsOnMark(answer, true));
+    REQUIRE(KeepsOnMark(answer));
     StepAnswer(answer, {.holds = true}, 0.5f);
-    REQUIRE(KeepsOnMark(answer, true));
+    REQUIRE(KeepsOnMark(answer));
     StepAnswer(answer, {.holds = true}, 0.25f);
-    REQUIRE_FALSE(KeepsOnMark(answer, true));
-    // A follower has nowhere else to be.
-    REQUIRE(KeepsOnMark(answer, false));
+    REQUIRE_FALSE(KeepsOnMark(answer));
 }
 
 TEST_CASE("which falls the animation suits", "[hold]")

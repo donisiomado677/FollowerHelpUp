@@ -75,9 +75,9 @@ Answer ReadAnswer(const RaiseAnswer &answer) noexcept
     return answer.upAt >= 0.0f ? Answer::Up : Answer::Waiting;
 }
 
-bool KeepsOnMark(const RaiseAnswer &answer, bool playerHelps) noexcept
+bool KeepsOnMark(const RaiseAnswer &answer) noexcept
 {
-    return !playerHelps || answer.clock <= kPlayerKept;
+    return answer.clock <= kKeptOnMark;
 }
 
 } // namespace fhu

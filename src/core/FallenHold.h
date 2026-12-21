@@ -81,11 +81,11 @@ inline constexpr float kLetGoWithin = 2.0f;
 inline constexpr float kUpWithin = 0.5f;
 [[nodiscard]] Answer ReadAnswer(const RaiseAnswer &answer) noexcept;
 
-// Whether the helper is put back on the mark they were on when the mod was
-// asked: a follower for as long as it is waited for, the player for a moment
-// only. It covers every answer of a mod that does answer (0.02 to 0.33 s,
-// played); past it the player goes where they like.
-inline constexpr float kPlayerKept = 0.5f;
-[[nodiscard]] bool KeepsOnMark(const RaiseAnswer &answer, bool playerHelps) noexcept;
+// Whether the helper, the player or a follower, is put back on the mark they
+// were on when the mod was asked: for a moment only. It covers every answer of
+// a mod that does answer (0.02 to 0.33 s, played); past it they go where they
+// like.
+inline constexpr float kKeptOnMark = 0.5f;
+[[nodiscard]] bool KeepsOnMark(const RaiseAnswer &answer) noexcept;
 
 } // namespace fhu
