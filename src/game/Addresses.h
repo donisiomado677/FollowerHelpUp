@@ -3,7 +3,8 @@
 
 #include <cstddef>
 // Every address taken from the game rather than from CommonLibSSE-NG, each an
-// (SE, AE) pair of Address Library ids. The AE halves read on 1.6.1170, the SE
+// (SE, AE) pair of Address Library ids. The AE halves read on 1.6.1170 and
+// the same on 1.7.104, instruction for instruction (2026-12-22), the SE
 // halves on 1.5.97 (2026-12-21, found by the shape of the AE body and settled
 // by who calls them).
 

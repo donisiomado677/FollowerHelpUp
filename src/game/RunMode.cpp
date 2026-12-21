@@ -205,7 +205,8 @@ bool ReadHere()
     static const bool here = [] {
         const auto version = REL::Module::get().version();
         return !REL::Module::IsVR() &&
-               (version == REL::Version{1, 6, 1170, 0} || version == REL::Version{1, 5, 97, 0});
+               (version == REL::Version{1, 7, 104, 0} || version == REL::Version{1, 6, 1170, 0} ||
+                version == REL::Version{1, 5, 97, 0});
     }();
     return here;
 }

@@ -265,11 +265,11 @@ void InstallDownCamera()
     static std::atomic_flag installed;
     if (installed.test_and_set())
         return;
-    // Read on 1.6.1170 and 1.5.97 (the byte at +0xDE, slot 3, the wall check),
+    // Read on 1.7.104, 1.6.1170 and 1.5.97 (the byte at +0xDE, slot 3, the wall check),
     // as the runner is (game/RunMode.h). And no use where our fall never comes.
     if (!ReadHere())
     {
-        log::info("camera: left as the game has it: read on Skyrim 1.6.1170 and 1.5.97 only");
+        log::info("camera: left as the game has it: read on Skyrim 1.7.104, 1.6.1170 and 1.5.97 only");
         return;
     }
     if (AnyDeathModPresent())
