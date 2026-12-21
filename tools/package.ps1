@@ -48,10 +48,12 @@ if ($project -notmatch '(?s)project\(\s*FollowerHelpUp\s+VERSION\s+(\d+\.\d+\.\d
 }
 $version = $Matches[1]
 
-# A DLL older than the last commit was not built from it.
-$committed = git -C $root log -1 --format=%ct 2>$null
-if ($committed -and (Get-Item $built).LastWriteTimeUtc -lt [DateTimeOffset]::FromUnixTimeSeconds([long]$committed).UtcDateTime) {
-    throw "$built is older than the last commit. Build first: tools\build.ps1 -Preset plugin -Test"
+# A DLL older than a file of the code was not built from it.
+$code = @(Get-ChildItem -Recurse -File (Join-Path $root 'src')) +
+    @(Get-Item (Join-Path $root 'CMakeLists.txt'), (Join-Path $root 'vcpkg.json'))
+$newest = $code | Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 1
+if ((Get-Item $built).LastWriteTimeUtc -lt $newest.LastWriteTimeUtc) {
+    throw "$built is older than $($newest.FullName). Build first: tools\build.ps1 -Preset plugin -Test"
 }
 
 # Laid out in a scratch folder under build\ (never committed), then zipped.

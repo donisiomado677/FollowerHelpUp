@@ -395,9 +395,11 @@ void NoteUpAgain(RE::PlayerCharacter *player)
         return;
     g_dying = false;
     g_handedOff = false;
-    // Up with the no-recovery flag we left for the handoff still on (a taker
-    // that stood them up some other way): ours to take off.
-    if (g_handedRecovery.exchange(false) && BoolFlags(player).all(RE::Actor::BOOL_FLAGS::kNoBleedoutRecovery))
+    // Up with the no-recovery flag we left for a taker still on (one that stood
+    // them up some other way): ours to take off. Not with Revenge and Respawn,
+    // which keeps its own pin on the same flag: the bit cannot tell whose.
+    if (g_handedRecovery.exchange(false) && !g_revengeRespawn.load() &&
+        BoolFlags(player).all(RE::Actor::BOOL_FLAGS::kNoBleedoutRecovery))
     {
         BoolFlags(player).reset(RE::Actor::BOOL_FLAGS::kNoBleedoutRecovery);
         log::info("own fall: the handoff fall is over -- the no-recovery flag left for it taken off");
@@ -990,9 +992,10 @@ void OwnFallBeforeSave()
     // next frame (KeepOwnFallFlag) while the handoff is still under way.
     if (auto *player = Player(); player && g_handedSaving.load())
         CharGenFlags(player).reset(RE::PlayerCharacter::ByCharGenFlag::kDisableSaving);
-    // Nor the no-recovery flag left for the handoff (the game saves it).
-    if (auto *player = Player();
-        player && g_handedRecovery.load() && BoolFlags(player).all(RE::Actor::BOOL_FLAGS::kNoBleedoutRecovery))
+    // Nor the no-recovery flag left for a taker (the game saves it). Not with
+    // Revenge and Respawn: its own pin is on the same flag.
+    if (auto *player = Player(); player && g_handedRecovery.load() && !g_revengeRespawn.load() &&
+                                 BoolFlags(player).all(RE::Actor::BOOL_FLAGS::kNoBleedoutRecovery))
     {
         BoolFlags(player).reset(RE::Actor::BOOL_FLAGS::kNoBleedoutRecovery);
         g_recoverySaved = true;

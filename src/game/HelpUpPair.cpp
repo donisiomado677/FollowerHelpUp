@@ -704,7 +704,7 @@ PairStep StepPair(PairRun &run, float seconds, bool helperDown, bool helperKnock
             if (run.hold == Hold::Partner)
             {
                 const float head = HeadHeight(fallen);
-                log::info("pair: {} is said to be up; the head {:.0f} over the feet", NameAndId(fallen), head);
+                log::debug("pair: {} is said to be up; the head {:.0f} over the feet", NameAndId(fallen), head);
                 if (head >= kUprightHead)
                 {
                     StoodBeforeAnswer(fallen->GetFormID());
