@@ -47,7 +47,7 @@ they do with the animations off.
   Any other defeat mod can connect itself (its author follows [MODDING.md](MODDING.md)). Until then,
   with it followers help each other, but not you.
 
-- **The mod's own *Fall instead of dying*.** Off by default, and only there without a defeat mod. A
+- **The mod's own *Fall instead of dying*.** On by default; greyed out in the menu when a defeat mod it knows is installed. A
   killing blow in a fight puts you down. You get up when a follower helps or heals you, or when the
   fight is won. If nobody comes within 20 seconds, you die, or, with
   [Revenge and Respawn](https://www.nexusmods.com/skyrimspecialedition/mods/193087) 1.4 or later installed,
@@ -84,6 +84,8 @@ An update keeps your settings.
 ## New in 0.5.0
 
 - The help-up animation now plays when Death Alternative or Acheron put you down.
+- *Fall instead of dying* is now on by default, in saves from before too. Switch it off in the menu if you
+  don't want it.
 - With *Fall instead of dying* and Revenge and Respawn 1.4 or later, a fall nobody could help you up
   from goes to Revenge and Respawn instead of death.
 - Down by *Fall instead of dying*, you can turn the camera with the mouse or the right stick and move

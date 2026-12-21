@@ -117,14 +117,25 @@ void __stdcall Render()
         }
         Note("When your defeat mod knocks you down. See Compatibility for the settings it needs.");
     }
-    // Without any death-alternative mod: the mod's own, off unless chosen
-    // (game/OwnFall.h).
-    else if (!AnyDeathModPresent())
+    // The mod's own fall (game/OwnFall.h), on unless switched off. With a
+    // death-alternative mod it knows of, greyed out: that mod decides what a
+    // fall is.
+    if (AnyDeathModPresent())
     {
-        // After a load that failed the switch stays off until a game is
-        // loaded: no box that would show the save's choice.
+        bool off = false;
+        Im::PushItemFlag(Im::ImGuiItemFlags_Disabled, true);
+        Im::PushStyleVar(Im::ImGuiStyleVar_Alpha, 0.5f);
+        Im::Checkbox("Fall instead of dying", &off);
+        Im::PopStyleVar();
+        Im::PopItemFlag();
+        Note("Disabled: another defeat mod detected.");
+    }
+    // After a load that failed the switch stays off until a game is loaded: no
+    // box that would show the save's choice.
+    else if (!OwnFallLoadUnfinished())
+    {
         bool ownFall = CurrentDistances().ownFall;
-        if (!OwnFallLoadUnfinished() && Im::Checkbox("Fall instead of dying", &ownFall))
+        if (Im::Checkbox("Fall instead of dying", &ownFall))
         {
             CurrentDistances().ownFall = ownFall;
             SetOwnFallSwitch(ownFall);

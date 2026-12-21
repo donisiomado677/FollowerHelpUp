@@ -47,8 +47,9 @@ class Distances
     // follower does. The menu's switch; saved with the distances.
     bool playerHelps{true};
     // Whether the player falls into the engine's bleedout themselves when no
-    // death-alternative mod is there to (core/OwnFall.h). Off unless chosen.
-    bool ownFall{false};
+    // death-alternative mod is there to (core/OwnFall.h). On unless switched
+    // off (off by default until 0.5.0).
+    bool ownFall{true};
     // Whether helper and fallen glow gold while a help up holds (game/Glow.h).
     // The menu's switch; on unless switched off.
     bool glow{true};

@@ -202,16 +202,26 @@ TEST_CASE("whether the player helps followers up is kept in the same record, on 
     REQUIRE(distances.playerHelps);
 }
 
-TEST_CASE("whether the player has the own fall is kept in the same record, off unless switched on", "[distances]")
+TEST_CASE("whether the player has the own fall is kept in the same record, on unless switched off", "[distances]")
 {
     Distances distances;
-    REQUIRE_FALSE(distances.ownFall);
-    distances.ownFall = true;
-    REQUIRE(DistancesFromJson(DistancesToJson(distances))->ownFall);
-    REQUIRE_FALSE(DistancesFromJson(R"({"followers":[]})")->ownFall);
+    REQUIRE(distances.ownFall);
+    REQUIRE(WriteSave(distances, {}).empty()); // the default: nothing to save
+    distances.ownFall = false;
+    REQUIRE_FALSE(DistancesFromJson(DistancesToJson(distances))->ownFall);
+    REQUIRE(DistancesFromJson(R"({"followers":[]})")->ownFall);
     REQUIRE(WriteSave(distances, {}).size() == 1); // saved with no slider touched
     distances.Clear();
-    REQUIRE_FALSE(distances.ownFall);
+    REQUIRE(distances.ownFall);
+}
+
+TEST_CASE("the own fall's choice of a save before 0.5.0 is not kept: it was off by default then", "[distances]")
+{
+    // Until 0.5.0 the key was "ownFall" and off by default, so an "off" there
+    // is no choice of the player's: the new default, on, is taken.
+    REQUIRE(DistancesFromJson(R"({"followers":[],"ownFall":false})")->ownFall);
+    REQUIRE(DistancesFromJson(R"({"followers":[],"ownFall":true})")->ownFall);
+    REQUIRE_FALSE(DistancesFromJson(R"({"followers":[],"fallInsteadOfDying":false})")->ownFall);
 }
 
 TEST_CASE("whether followers glow is kept in the same record, on unless switched off", "[distances]")
