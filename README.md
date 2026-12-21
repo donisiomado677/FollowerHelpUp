@@ -76,7 +76,7 @@ An update keeps your settings.
 - A follower who was not in the fight does not come.
 - Works with Fight With Me: its combat styles are left alone.
 
-## New in the next version (not released yet)
+## New in 0.5.0 (not released yet)
 
 - The help-up animation now plays when Death Alternative or Acheron put you down.
 - Defeat mods can connect to Follower Help Up by themselves: their author adds a few lines, and
