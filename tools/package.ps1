@@ -48,6 +48,12 @@ if ($project -notmatch '(?s)project\(\s*FollowerHelpUp\s+VERSION\s+(\d+\.\d+\.\d
 }
 $version = $Matches[1]
 
+# A DLL older than the last commit was not built from it.
+$committed = git -C $root log -1 --format=%ct 2>$null
+if ($committed -and (Get-Item $built).LastWriteTimeUtc -lt [DateTimeOffset]::FromUnixTimeSeconds([long]$committed).UtcDateTime) {
+    throw "$built is older than the last commit. Build first: tools\build.ps1 -Preset plugin -Test"
+}
+
 # Laid out in a scratch folder under build\ (never committed), then zipped.
 $scratch = Join-Path $root 'build\package'
 if (Test-Path $scratch) {
@@ -77,12 +83,21 @@ Copy-Item -Recurse (Join-Path $root 'assets\meshes') (Join-Path $scratch 'meshes
 $null = New-Item -ItemType Directory -Force (Join-Path $root 'dist')
 $label = if ($Name) { $Name } else { $version }
 $archive = Join-Path $root "dist\FollowerHelpUp-$label.zip"
+# A release's archive never changes once made: it may be uploaded already.
+if (-not $Name -and (Test-Path $archive)) {
+    throw "$archive is there already. A release's archive is never made again; move the version on, or give -Name."
+}
 if (Test-Path $archive) {
     Remove-Item -Force $archive
 }
 Compress-Archive -Path (Get-ChildItem $scratch).FullName -DestinationPath $archive
 
-Write-Host "Packed $archive"
+# The symbols beside it, to read a player's crash log with.
+$symbols = New-Item -ItemType Directory -Force (Join-Path $root "dist\symbols-$label")
+Copy-Item $built $symbols
+Copy-Item ([IO.Path]::ChangeExtension($built, 'pdb')) $symbols
+
+Write-Host "Packed $archive (symbols in $symbols)"
 foreach ($file in Get-ChildItem -Recurse -File $scratch) {
     Write-Host ('  {0,10}  {1}' -f $file.Length, $file.FullName.Substring($scratch.Length + 1))
 }

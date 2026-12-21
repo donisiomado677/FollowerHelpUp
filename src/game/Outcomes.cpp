@@ -160,6 +160,7 @@ void ForgetOutcomes()
     g_outcomes.Forget();
     const std::scoped_lock lock(g_takeLock);
     g_takes.clear();
+    g_fellAgain.clear();
 }
 
 } // namespace fhu::game

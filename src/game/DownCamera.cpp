@@ -3,6 +3,7 @@
 #include "core/DownCamera.h"
 #include "game/Log.h"
 #include "game/OwnFall.h"
+#include "game/RunMode.h"
 
 #include <atomic>
 #include <chrono>
@@ -41,10 +42,13 @@ std::atomic<float> g_stickX{0.0f};
 std::atomic<float> g_stickY{0.0f};
 
 // The game's own pitch and distance, as the camera was made with them: its
-// Begin (AE 50714) sets neither again, so they are put back at each camera's
-// first frame -- a death, a knockdown, another's bleedout keep the game's view.
+// Begin (AE 50714) sets neither again, so after a camera of ours they are put
+// back at the next one's first frame -- a death, a knockdown, another's
+// bleedout keep the game's view. Not after one we left alone: a mod that set
+// its own keeps it.
 float g_gamePitch = 0.5235988f;
 float g_gameZoom = 200.0f;
+bool g_changed = false;
 
 // What the player chose while down, kept for their next fall this session
 // (the heading is the game's own random one each time).
@@ -61,8 +65,7 @@ bool g_turned = false;
 bool g_said = false;
 std::chrono::steady_clock::time_point g_lastSaid{};
 
-// The game's own question whether the camera may stand there (AE only: its
-// SE id is not read yet; there the game turns the camera by a wall as before).
+// The game's own question whether the camera may stand there.
 using CollisionFn = bool (*)(RE::TESCamera *, RE::NiPoint3 *, bool);
 CollisionFn g_collision = nullptr;
 
@@ -139,7 +142,7 @@ float ClearFor(RE::BleedoutCameraState *state, float wanted)
     });
 }
 
-// The camera's own update (slot 3 of its vtable on SE and AE): the input
+// The camera's own update (slot 3 of its vtable): the input
 // put into its heading, pitch and distance first, then the game's own.
 struct CameraUpdate
 {
@@ -152,8 +155,12 @@ struct CameraUpdate
             auto *firstFrame = reinterpret_cast<std::uint8_t *>(state) + kFirstFrameOffset;
             if (*firstFrame != 0)
             {
-                state->pitch = g_gamePitch;
-                state->zoom = g_gameZoom;
+                if (g_changed)
+                {
+                    state->pitch = g_gamePitch;
+                    state->zoom = g_gameZoom;
+                    g_changed = false;
+                }
                 g_applied = g_checked = g_turned = g_said = false;
                 g_mouseX = g_mouseY = g_wheel = 0;
                 g_stickX = g_stickY = 0.0f;
@@ -177,10 +184,9 @@ struct CameraUpdate
                 g_said = true;
                 log::info("camera: the player is down -- the mouse and the right stick turn the camera, the wheel "
                           "brings it nearer or further (heading {:.0f}, pitch {:.0f}, distance {:.0f}; the game's "
-                          "look: mouse x{:.2f}, stick x{:.2f}, Y {}){}",
+                          "look: mouse x{:.2f}, stick x{:.2f}, Y {})",
                           Degrees(std::fmod(state->randHeading, kTwoPi)), Degrees(state->pitch), g_wantZoom,
-                          g_feel.mouse, g_feel.stick, g_feel.invertY ? "inverted" : "as is",
-                          g_collision ? "" : "; by a wall the game turns it as before");
+                          g_feel.mouse, g_feel.stick, g_feel.invertY ? "inverted" : "as is");
             }
             LookInput in;
             in.mouseX = g_mouseX.exchange(0);
@@ -191,6 +197,7 @@ struct CameraUpdate
             const int notches = g_wheel.exchange(0);
             if (lying)
             {
+                g_changed = true;
                 if (in.Any())
                 {
                     const ViewAngles view =
@@ -207,11 +214,13 @@ struct CameraUpdate
                     g_chosen = true;
                     g_chosenPitch = state->pitch;
                     const auto now = std::chrono::steady_clock::now();
+                    if (!g_turned)
+                        log::info("camera: turned by the player (heading {:.0f}, pitch {:.0f}, distance {:.0f})",
+                                  Degrees(state->randHeading), Degrees(state->pitch), g_wantZoom);
                     if (!g_turned || now - g_lastSaid >= std::chrono::seconds(2))
                     {
-                        log::info("camera: {} by the player (heading {:.0f}, pitch {:.0f}, distance {:.0f})",
-                                  g_turned ? "turning" : "turned", Degrees(state->randHeading), Degrees(state->pitch),
-                                  g_wantZoom);
+                        log::debug("camera: turning by the player (heading {:.0f}, pitch {:.0f}, distance {:.0f})",
+                                   Degrees(state->randHeading), Degrees(state->pitch), g_wantZoom);
                         g_turned = true;
                         g_lastSaid = now;
                     }
@@ -230,7 +239,7 @@ struct CameraUpdate
             const auto &m = state->rotationMtx.entry;
             const float off = std::fabs(m[0][1] - ours.x) + std::fabs(m[1][1] - ours.y) + std::fabs(m[2][1] - ours.z);
             if (off < 0.01f)
-                log::info("camera: the game's view direction is the one reckoned here");
+                log::debug("camera: the game's view direction is the one reckoned here");
             else
                 log::warn("camera: the game's view direction ({:.3f}, {:.3f}, {:.3f}) is not the one reckoned here "
                           "({:.3f}, {:.3f}, {:.3f}) -- the check by walls looks the wrong way",
@@ -247,9 +256,16 @@ void InstallDownCamera()
     static std::atomic_flag installed;
     if (installed.test_and_set())
         return;
-    if (REL::Module::IsVR())
+    // Read on 1.6.1170 alone (the byte at +0xDE, slot 3, the wall check), as
+    // the runner is (game/RunMode.h). And no use where our fall never comes.
+    if (!ReadHere())
     {
-        log::info("camera: left as the game has it on VR");
+        log::info("camera: left as the game has it: read on Skyrim 1.6.1170 only");
+        return;
+    }
+    if (AnyDeathModPresent())
+    {
+        log::info("camera: left as the game has it: a death-alternative mod puts the player down, not us");
         return;
     }
     if (auto *camera = RE::PlayerCamera::GetSingleton())
@@ -258,8 +274,7 @@ void InstallDownCamera()
             g_gamePitch = static_cast<RE::BleedoutCameraState *>(state)->pitch;
             g_gameZoom = static_cast<RE::BleedoutCameraState *>(state)->zoom;
         }
-    if (REL::Module::IsAE())
-        g_collision = reinterpret_cast<CollisionFn>(REL::ID(50832).address());
+    g_collision = reinterpret_cast<CollisionFn>(REL::ID(50832).address());
     REL::Relocation<std::uintptr_t> table{RE::VTABLE_BleedoutCameraState[0]};
     CameraUpdate::original = table.write_vfunc(0x3, CameraUpdate::Thunk);
     if (auto *input = RE::BSInputDeviceManager::GetSingleton())

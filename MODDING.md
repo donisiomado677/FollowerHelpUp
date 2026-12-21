@@ -28,7 +28,7 @@ All of it is in memory. Whatever a save could hold is taken off before every sav
 | Enemies of the fall | a target that is down, or none, is changed to the nearest of your side on their feet | while the player is down |
 | Player | essential | as long as *Fall instead of dying* is on |
 | Player | no-bleedout-recovery, saving switched off | while down by *Fall instead of dying* |
-| The game's bleedout camera | its heading, pitch and distance, from the mouse, the right stick and the wheel; brought in by a wall (`BleedoutCameraState::Update`, vtable slot 3, runs first); the game's pitch and distance put back as each such camera begins | while down by *Fall instead of dying* |
+| The game's bleedout camera | its heading, pitch and distance, from the mouse, the right stick and the wheel; brought in by a wall (`BleedoutCameraState::Update`, vtable slot 3, runs first; 1.6.1170 only, not beside a defeat mod); after such a camera, the game's pitch and distance put back as the next one begins | while down by *Fall instead of dying* |
 
 Forms made at run time (a package, a shader) use the ids `FF3E0800` to `FF3E10FF`.
 
@@ -211,6 +211,9 @@ a price for the player, a death, a respawn. The same SKSE mod events as above, t
 - **One ending.** After `FHU_Fell` comes at most one `FHU_Rose`. None if they died, left the party or the loaded
   area, a mod of the API above took their fall over, a save was loaded, or the fall was taken (below). After
   `FHU_Defeat` there is no `FHU_Rose`.
+- **When.** Falls are seen at our looks, about two a second: `FHU_Fell` and `FHU_Rose` may come up to half a
+  second after the fact, and the seconds in `FHU_Rose` count from the look that saw the fall. A fall shorter than
+  the time between two looks may not be told at all.
 - Followers are not killed by us: with nobody to help them, the engine stands them up, as in the plain game.
 - **An injury or a price needs nothing more.** Put it on at `FHU_Rose`, or whenever you like. How they stood and
   how long they lay are yours to weigh: an injury after a helper raised them is as much your call as one after
@@ -238,6 +241,8 @@ Not in `Partners`: a file there turns *Fall instead of dying* off, and then ther
 With a file in `Takers`, `FHU_Defeat` says 45, and the player lies on, not killed, until your `FHU_Take` or the
 end of those seconds (play time). The first answer wins; none, and the player dies. Without a file it says 0 and
 the player dies at once. With Revenge and Respawn paired, it takes the fall itself and `FHU_Defeat` says 0.
+Ship the file with your plugin, so that it goes when your mod goes: a file left behind makes every lost fall
+lie 45 seconds before the death.
 
 After your `FHU_Take` the player is yours. What we leave on them:
 
@@ -245,7 +250,7 @@ After your `FHU_Take` the player is yours. What we leave on them:
 |---|---|
 | Essential | ours stays on, and is yours now: take it off before you kill them (`GetActorBase().SetEssential(false)`, then `Kill()`) |
 | No recovery from bleedout | stays on. Take it off (`SetNoBleedoutRecovery(false)`) and give health to stand them up, or kill them |
-| Saving | stays off until we see them on their feet or dead |
+| Saving | stays off until we see them on their feet (a death ends in a load, which lets it go too) |
 
 If your mod never stands them up, switching *Fall instead of dying* off in our menu ends the fall: the player
 dies.
@@ -292,7 +297,11 @@ A DLL that plays this side, ours for testing, is in [testmod/TestTaker.cpp](test
 Read and played on **1.6.1170** only. The runner's combat style, the dropped events, the muted combat
 AI and the turned enemies are off on every other version. Other 1.6 versions run as 0.4.0 did, with two
 things of 0.4.1 on top: No AI Acquire on the fallen, and the cover on the way. On 1.5.97 and VR there is
-no run at all, only No AI Acquire. None of this was played there. Every address is in `src/game/Addresses.h`.
+no run at all, only No AI Acquire. None of this was played there. The camera while down by *Fall instead of
+dying* is on 1.6.1170 only as well, and not at all beside a defeat mod. Every address is in
+`src/game/Addresses.h`, but for the camera's, in `src/game/DownCamera.cpp`: the update in slot 3 of
+`BleedoutCameraState`'s vtable, its first-frame byte at `+0xDE`, and `PlayerCamera::CheckCameraCollision`
+(Address Library id 50832).
 
 ## Settings files
 
@@ -314,9 +323,10 @@ the game.
 | `CombatArea`, `RunMode`, `RunOrder` | the ways to reach the fallen |
 | `FoeTurn` | the enemies around the fallen player |
 | `HelpUpPair`, `HelpKey`, `HelpUpRing`, `Glow` | the animation, the key, the ring, the glow |
-| `OwnFall`, `PlayerHeal` | *Fall instead of dying* |
+| `OwnFall`, `PlayerHeal`, `DownCamera` | *Fall instead of dying*, and the camera while down by it |
 | `FallenHold`, `PlayerDown`, `Acheron` | who holds the fallen, and the defeat mods |
-| `Partners` | the API |
+| `Partners` | the API: your fall, our help |
+| `Outcomes` | the API: our fall, your consequence |
 
 ## Building
 

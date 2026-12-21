@@ -49,7 +49,9 @@ they do with the animations off.
 
 - **The mod's own *Fall instead of dying*.** Off by default, and only there without a defeat mod. A
   killing blow in a fight puts you down. You get up when a follower helps or heals you, or when the
-  fight is won. If nobody comes within 20 seconds, you die. You cannot save while you are down.
+  fight is won. If nobody comes within 20 seconds, you die, or, with
+  [Revenge and Respawn](https://www.nexusmods.com/skyrimspecialedition/mods/193087) 1.4 or later installed,
+  it takes your fall instead. You cannot save while you are down.
   While you lie there, the mouse or the right stick turns the camera round you and the wheel brings it
   nearer or further, so you can watch the fight and who comes for you.
 
@@ -78,9 +80,11 @@ An update keeps your settings.
 - A follower who was not in the fight does not come.
 - Works with Fight With Me: its combat styles are left alone.
 
-## New in 0.5.0 (not released yet)
+## New in 0.5.0
 
 - The help-up animation now plays when Death Alternative or Acheron put you down.
+- With *Fall instead of dying* and Revenge and Respawn 1.4 or later, a fall nobody could help you up
+  from goes to Revenge and Respawn instead of death.
 - Down by *Fall instead of dying*, you can turn the camera with the mouse or the right stick and move
   it nearer or further with the wheel. By a wall it comes in instead of jumping round.
 - Defeat mods can connect to Follower Help Up by themselves: their author adds a few lines, and

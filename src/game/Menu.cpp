@@ -135,9 +135,11 @@ void __stdcall Render()
             SetOwnFallSwitch(ownFall);
             log::info("menu: the player's own fall: {}", ownFall ? "on" : "off");
         }
+        const bool taken = RevengeRespawnPaired() || !TakerMods().empty();
         Note(fmt::format("A killing blow in a fight puts you down. You get up when a follower helps or heals you, or "
-                         "the fight is won. No help for {:.0f} s: you die.",
-                         CurrentSettings().fallWaitSeconds));
+                         "the fight is won. No help for {:.0f} s: {}.",
+                         CurrentSettings().fallWaitSeconds,
+                         taken ? "a mod takes your fall (see Compatibility)" : "you die"));
     }
     bool playerHelps = CurrentDistances().playerHelps;
     if (Im::Checkbox("You help followers up", &playerHelps))
@@ -286,11 +288,15 @@ void __stdcall RenderCompatibility()
     }
     // Mods that take a lost fall of Fall instead of dying instead of death
     // (Revenge and Respawn by its own handshake, the rest by the API's case B).
+    // Not beside a defeat mod: there Fall instead of dying cannot be on.
     std::vector<std::string> takers;
-    if (RevengeRespawnPaired())
-        takers.emplace_back("Revenge and Respawn");
-    else
-        takers = TakerMods();
+    if (!AnyDeathModPresent())
+    {
+        if (RevengeRespawnPaired())
+            takers.emplace_back("Revenge and Respawn");
+        else
+            takers = TakerMods();
+    }
     for (const std::string &mod : takers)
     {
         Im::Separator();

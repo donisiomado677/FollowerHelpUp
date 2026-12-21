@@ -25,7 +25,7 @@ namespace
 {
 
 // Death-alternative mods this mod does not support, by the file each brings
-// (studied 2026-12-12/13, D:\paratruper\knowledge\mods\player-bleedout-mods).
+// (studied 2026-12-12/13).
 // With any of them the own fall stays off: they decide what a fall is, and
 // some write the same essential flag.
 constexpr const char *kOtherDeathPlugins[] = {"DeathDefianceSystem.esl", "LastManStanding.esp", "StayInTheFight.esp"};
@@ -81,6 +81,8 @@ std::atomic<bool> g_handedEssential{false};
 std::atomic<bool> g_takerOwns{false};
 // Our flag taken off for a save while a taker had the player: put back once.
 std::atomic<bool> g_essentialSaved{false};
+// The same with the no-recovery flag left on for the handoff.
+std::atomic<bool> g_recoverySaved{false};
 std::mutex g_takerLock; // over g_takerName
 std::string g_takerName;
 // The switch was turned off: a player lying down by it dies (the way out of
@@ -393,7 +395,14 @@ void NoteUpAgain(RE::PlayerCharacter *player)
         return;
     g_dying = false;
     g_handedOff = false;
-    g_handedRecovery = false;
+    // Up with the no-recovery flag we left for the handoff still on (a taker
+    // that stood them up some other way): ours to take off.
+    if (g_handedRecovery.exchange(false) && BoolFlags(player).all(RE::Actor::BOOL_FLAGS::kNoBleedoutRecovery))
+    {
+        BoolFlags(player).reset(RE::Actor::BOOL_FLAGS::kNoBleedoutRecovery);
+        log::info("own fall: the handoff fall is over -- the no-recovery flag left for it taken off");
+    }
+    g_recoverySaved = false;
     g_takerWaiting = false;
     g_takerOwns = false;
     g_essentialSaved = false;
@@ -522,6 +531,7 @@ void HandOffDefeat(const char *why, double downFor)
     // before a kill (MODDING.md).
     g_owned = false;
     g_essentialSaved = false;
+    g_recoverySaved = false;
     if (!rr)
     {
         g_handedEssential = true;
@@ -544,7 +554,7 @@ void HandOffDefeat(const char *why, double downFor)
     // under the run order, a heal waiting to be taken -- so nothing of FHU's
     // stands them up while Revenge and Respawn has the defeat.
     if (player)
-        EndHelpUpsFor(player->GetFormID(), "handed to Revenge and Respawn");
+        EndHelpUpsFor(player->GetFormID(), rr ? "handed to Revenge and Respawn" : "handed to a mod that takes the fall");
     // In play time: a menu open over the answer must not count as no answer.
     if (g_rr.HandOff(ReadPlayTime().seconds) == RrStep::HandOff)
     {
@@ -774,6 +784,9 @@ void KeepOwnFallFlag()
         if (!chargen.all(RE::PlayerCharacter::ByCharGenFlag::kDisableSaving))
             chargen.set(RE::PlayerCharacter::ByCharGenFlag::kDisableSaving);
     }
+    // And the no-recovery flag left for the handoff, if a save took it off.
+    if (g_dying.load() && g_handedOff.load() && g_handedRecovery.load() && g_recoverySaved.exchange(false))
+        BoolFlags(player).set(RE::Actor::BOOL_FLAGS::kNoBleedoutRecovery);
     // The same with our flag through a taker's wait; once taken, only what a
     // save took off: the taker may take it off itself, to kill.
     if (g_dying.load() && g_handedOff.load() && g_handedEssential.load() && !FlagSet(player))
@@ -805,8 +818,8 @@ void KeepOwnFallFlag()
         else if (g_dying.load() && g_handedOff.load() && !g_revengeRespawn.load())
         {
             (void)CloseTakerWait();
-            log::warn("own fall: switched off while {} has the player's fall -- the player dies",
-                      g_takerOwns.load() ? "a taker" : "a taker is waited for and");
+            log::warn("own fall: switched off while {} -- the player dies",
+                      g_takerOwns.load() ? "a taker has the player's fall" : "a taker is waited for");
             g_holding = g_handedRecovery.exchange(false);
             g_blockingSaves = g_handedSaving.exchange(false);
             g_handedOff = false;
@@ -977,6 +990,13 @@ void OwnFallBeforeSave()
     // next frame (KeepOwnFallFlag) while the handoff is still under way.
     if (auto *player = Player(); player && g_handedSaving.load())
         CharGenFlags(player).reset(RE::PlayerCharacter::ByCharGenFlag::kDisableSaving);
+    // Nor the no-recovery flag left for the handoff (the game saves it).
+    if (auto *player = Player();
+        player && g_handedRecovery.load() && BoolFlags(player).all(RE::Actor::BOOL_FLAGS::kNoBleedoutRecovery))
+    {
+        BoolFlags(player).reset(RE::Actor::BOOL_FLAGS::kNoBleedoutRecovery);
+        g_recoverySaved = true;
+    }
     // Nor our flag left on through a taker's wait: put back on the next frame.
     if (auto *player = Player(); player && g_handedEssential.load() && FlagSet(player))
     {
@@ -1017,6 +1037,7 @@ void OwnFallBeforeLoad()
     if (auto *player = Player(); player && g_handedSaving.exchange(false))
         CharGenFlags(player).reset(RE::PlayerCharacter::ByCharGenFlag::kDisableSaving);
     g_handedRecovery = false;
+    g_recoverySaved = false;
     g_handedSaving = false;
     g_handedOff = false;
     g_takerWaiting = false;

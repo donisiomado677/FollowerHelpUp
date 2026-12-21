@@ -4,7 +4,7 @@
 
 // The player down instead of dead. Vanilla Skyrim has no such state: a
 // death-alternative mod puts the player down, each its own way, and stands
-// them up its own way (read 2026-12-12; D:\paratruper\knowledge\mods\player-bleedout-mods).
+// them up its own way (read 2026-12-12).
 //
 // Supported, each tested in play alone:
 // - Death Alternative - Your Money or Your Life (daymoyl.esm): its mod events.

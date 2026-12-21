@@ -85,9 +85,9 @@ class PartnerEvents final : public RE::BSTEventSink<SKSE::ModCallbackEvent>
         if (take)
             HearTake(actor, id, mod);
         else if (down)
-            HearDown(actor, id, mod, event->numArg);
+            HearDown(id, mod, event->numArg);
         else
-            HearEnd(actor, id, mod, up);
+            HearEnd(id, mod, up);
         return RE::BSEventNotifyControl::kContinue;
     }
 
@@ -109,8 +109,14 @@ class PartnerEvents final : public RE::BSTEventSink<SKSE::ModCallbackEvent>
                       mod);
     }
 
-    static void HearDown(RE::Actor *actor, std::uint32_t id, std::string_view mod, float seconds)
+    static void HearDown(std::uint32_t id, std::string_view mod, float seconds)
     {
+        // No name, no mod to judge or to name: not taken.
+        if (mod.empty())
+        {
+            log::debug("partner: a fall said with no mod's name -- not taken");
+            return;
+        }
         PartnerFalls::Heard heard;
         bool noFile = false;
         const auto same = [mod](const std::string &name) { return SameName(name, mod); };
@@ -123,7 +129,9 @@ class PartnerEvents final : public RE::BSTEventSink<SKSE::ModCallbackEvent>
         }
         if (heard == PartnerFalls::Heard::Again)
             return;
-        log::info("partner: {} is down, says \"{}\" ({:.1f} s){}", NameAndId(actor), mod, seconds,
+        // The id alone: this is the script's thread, not the game's, and an
+        // actor's name is read on the game's.
+        log::info("partner: {:08X} is down, says \"{}\" ({:.1f} s){}", id, mod, seconds,
                   heard == PartnerFalls::Heard::TakenOver ? " -- taken over from another mod" : "");
         if (noFile)
             log::warn("partner: \"{}\" has no file of its name in {} -- helped all the same, but Fall instead of "
@@ -132,7 +140,7 @@ class PartnerEvents final : public RE::BSTEventSink<SKSE::ModCallbackEvent>
         RouseTick();
     }
 
-    static void HearEnd(RE::Actor *actor, std::uint32_t id, std::string_view mod, bool up)
+    static void HearEnd(std::uint32_t id, std::string_view mod, bool up)
     {
         std::string holder;
         bool taken = false;
@@ -143,9 +151,9 @@ class PartnerEvents final : public RE::BSTEventSink<SKSE::ModCallbackEvent>
             taken = up ? g_falls.Up(id, mod) : g_falls.Lost(id, mod);
         }
         if (taken)
-            log::info("partner: {} {}, says \"{}\"", NameAndId(actor), up ? "is up" : "is lost to us", mod);
+            log::info("partner: {:08X} {}, says \"{}\"", id, up ? "is up" : "is lost to us", mod);
         else
-            log::info("partner: \"{}\" says that {} {}, but {} -- not taken", mod, NameAndId(actor),
+            log::debug("partner: \"{}\" says that {:08X} {}, but {} -- not taken", mod, id,
                       up ? "is up" : "is lost",
                       holder.empty() ? std::string{"is not down by anyone's word"}
                                      : fmt::format("\"{}\" has them", holder));
