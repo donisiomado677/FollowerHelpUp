@@ -88,15 +88,36 @@ TEST_CASE("down camera: it looks along its heading, down by its pitch", "[down-c
 
 TEST_CASE("down camera: by a wall it comes closer instead of turning away", "[down-camera]")
 {
-    // Clear from 150 in: the first clear distance going in is taken.
+    // Clear from 150 in: as near the wall as a few units, on the clear side.
     const auto wall = [](float zoom) { return zoom > 150.0f; };
     const float zoom = ClearZoom(400.0f, wall);
     REQUIRE(zoom <= 150.0f);
-    REQUIRE(zoom > 150.0f * kDownCameraPullInStep - 1e-3f);
+    REQUIRE(zoom > 150.0f - 3.0f);
+    // Moving along the wall moves it smoothly: no steps between near distances.
+    const float a = ClearZoom(600.0f, [](float z) { return z > 333.0f; });
+    const float b = ClearZoom(600.0f, [](float z) { return z > 340.0f; });
+    REQUIRE(b - a > 4.0f);
+    REQUIRE(b - a < 10.0f);
     // Clear at once: as wanted.
     REQUIRE_THAT(ClearZoom(400.0f, [](float) { return false; }), WithinAbs(400.0, 1e-5));
     // Never clear: the nearest it goes, for the game to try its own way.
     REQUIRE_THAT(ClearZoom(400.0f, [](float) { return true; }), WithinAbs(kDownCameraPullInMin, 1e-5));
+}
+
+TEST_CASE("down camera: it comes in at once and goes back out smoothly", "[down-camera]")
+{
+    // In: at once, or it would stand in the wall.
+    REQUIRE_THAT(EaseZoom(400.0f, 150.0f, 0.016f), WithinAbs(150.0, 1e-5));
+    // Out: part of the way each frame, all of it in the end.
+    const float step = EaseZoom(150.0f, 400.0f, 0.016f);
+    REQUIRE(step > 150.0f);
+    REQUIRE(step < 200.0f);
+    float zoom = 150.0f;
+    for (int i = 0; i < 200; ++i)
+        zoom = EaseZoom(zoom, 400.0f, 0.016f);
+    REQUIRE_THAT(zoom, WithinAbs(400.0, 0.5));
+    // No time, no move.
+    REQUIRE_THAT(EaseZoom(150.0f, 400.0f, 0.0f), WithinAbs(150.0, 1e-5));
 }
 
 TEST_CASE("down camera: any input at all is told", "[down-camera]")

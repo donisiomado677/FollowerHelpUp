@@ -38,6 +38,14 @@ float ZoomByWheel(float zoom, int notches) noexcept
                       kDownCameraZoomMax);
 }
 
+float EaseZoom(float shown, float target, float seconds) noexcept
+{
+    if (target <= shown)
+        return target;
+    const float share = 1.0f - std::exp(-kDownCameraEaseOutRate * (std::max)(seconds, 0.0f));
+    return shown + (target - shown) * share;
+}
+
 ViewDirection DownViewDirection(ViewAngles view) noexcept
 {
     const float level = std::cos(view.pitch);

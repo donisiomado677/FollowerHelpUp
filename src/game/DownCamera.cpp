@@ -51,6 +51,7 @@ float g_gameZoom = 200.0f;
 bool g_chosen = false;
 float g_chosenPitch = 0.0f;
 float g_wantZoom = 200.0f;
+float g_shownZoom = 200.0f; // where it stands now: in from a wall, easing back out
 
 // This camera: the player's choice put into it, the direction checked
 // against the game's, what the log said.
@@ -109,7 +110,8 @@ float Degrees(float radians)
     return radians * 180.0f / std::numbers::pi_v<float>;
 }
 
-// The distance the game will find clear this frame, the view as it stands.
+// The furthest distance up to the one wanted that the game will find clear
+// this frame, the view as it stands (found to a few units: no steps).
 float ClearFor(RE::BleedoutCameraState *state, float wanted)
 {
     if (!g_collision || !state->animatedBone || !state->camera)
@@ -152,6 +154,7 @@ struct CameraUpdate
                 }
                 else
                     g_wantZoom = g_gameZoom;
+                g_shownZoom = g_wantZoom;
             }
             if (lying && !g_said)
             {
@@ -195,7 +198,8 @@ struct CameraUpdate
                         g_lastSaid = now;
                     }
                 }
-                state->zoom = ClearFor(state, g_wantZoom);
+                g_shownZoom = EaseZoom(g_shownZoom, ClearFor(state, g_wantZoom), RE::GetSecondsSinceLastFrame());
+                state->zoom = g_shownZoom;
             }
         }
         original(state, next);

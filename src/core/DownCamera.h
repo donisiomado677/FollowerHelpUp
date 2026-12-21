@@ -27,9 +27,12 @@ inline constexpr float kDownCameraPitchMax = 1.40f;  // 80 degrees down
 inline constexpr float kDownCameraZoomMin = 100.0f;
 inline constexpr float kDownCameraZoomMax = 600.0f;
 inline constexpr float kDownCameraZoomStep = 25.0f;
-// By a wall: brought in by this share at a time, to no nearer than the least.
-inline constexpr float kDownCameraPullInStep = 0.85f;
+// By a wall: brought in to no nearer than the least, the clear distance
+// found to within a few units by halving (this many asks of the game).
 inline constexpr float kDownCameraPullInMin = 40.0f;
+inline constexpr int kDownCameraPullInSteps = 8;
+// Back out from a wall: this share of the way left, a second (smoothly).
+inline constexpr float kDownCameraEaseOutRate = 6.0f;
 
 // The game's angles: heading round the player, pitch down from level.
 struct ViewAngles
@@ -68,19 +71,27 @@ struct ViewDirection
 [[nodiscard]] ViewDirection DownViewDirection(ViewAngles view) noexcept;
 
 // The distance to stand at: the one wanted if nothing is in the way, or the
-// first going in that is clear; the least if none is (the game then turns the
-// camera its own way). `blocked(zoom)` asks the game.
+// furthest clear one short of it, found by halving; the least if even that is
+// not clear (the game then turns the camera its own way). `blocked(zoom)`
+// asks the game.
 template <class Blocked>
 [[nodiscard]] float ClearZoom(float wanted, Blocked &&blocked)
 {
-    float zoom = wanted;
-    while (zoom > kDownCameraPullInMin)
+    if (wanted <= kDownCameraPullInMin || !blocked(wanted))
+        return wanted;
+    if (blocked(kDownCameraPullInMin))
+        return kDownCameraPullInMin;
+    float clear = kDownCameraPullInMin, inWall = wanted;
+    for (int i = 0; i < kDownCameraPullInSteps; ++i)
     {
-        if (!blocked(zoom))
-            return zoom;
-        zoom *= kDownCameraPullInStep;
+        const float mid = 0.5f * (clear + inWall);
+        (blocked(mid) ? inWall : clear) = mid;
     }
-    return kDownCameraPullInMin;
+    return clear;
 }
+
+// The distance shown after `seconds`, from the one shown towards the one to
+// stand at: nearer at once (else it stands in the wall), further smoothly.
+[[nodiscard]] float EaseZoom(float shown, float target, float seconds) noexcept;
 
 } // namespace fhu
