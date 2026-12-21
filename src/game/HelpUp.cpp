@@ -91,7 +91,8 @@ struct Attempt
     HoldGlow helperGlow;
     HoldGlow targetGlow;
     // The fallen follower is kept from standing up by themself while this
-    // helper is by them (KeepDown): the flag is ours, set by this attempt.
+    // helper is on the way to them or by them (KeepDown): the flag is ours,
+    // and of all the attempts for one fallen at most one answers for it.
     bool keepsDown = false;
     bool flagLost = false; // taken off by something else once, for the log
     // The ring full, the animation of the raise (game/HelpUpPair.h), from the
@@ -354,13 +355,30 @@ bool RaisedThisFight(std::uint32_t targetId)
 // A fallen follower stands up by themself once the engine has healed them
 // over its mark, with next to no health -- and with a longer hold set in the
 // menu that came before the ring was whole, so the helper's time and the
-// raise's health were lost (seen in play 2026-12-13: three of six). While a
-// helper is by them the engine's recovery is off (the actor's own flag, what
-// a quest's SetNoBleedoutRecovery sets), and on again the moment the attempt
-// ends, however it ends, and before every save: nothing of it is kept. Not
-// the player (game/OwnFall.h has theirs, a defeat mod its own), and not one
-// who carries the flag already: that is someone else's, left as it is.
+// raise's health were lost (seen in play 2026-12-13: three of six). From the
+// moment a helper sets out to them (the user, 2026-12-22: one put down by a
+// light blow was up in a second, and the run was for nothing) the engine's
+// recovery is off (the actor's own flag, what a quest's SetNoBleedoutRecovery
+// sets), and on again the moment the attempt ends, however it ends, and
+// before every save: nothing of it is kept. Not the player (game/OwnFall.h
+// has theirs, a defeat mod its own), and not one who carries the flag
+// already: that is someone else's, left as it is.
 std::string NameOrId(RE::Actor *actor, std::uint32_t id);
+
+// Ours off, whichever attempt for them answers for it: before a raise, which
+// would take it for another mod's (HeldDownByOther), and before a save.
+void LetUp(std::uint32_t targetId, RE::Actor *target)
+{
+    for (Attempt &attempt : g_attempts)
+    {
+        if (attempt.targetId != targetId || !attempt.keepsDown)
+            continue;
+        attempt.keepsDown = false;
+        if (target)
+            target->GetActorRuntimeData().boolFlags.reset(RE::Actor::BOOL_FLAGS::kNoBleedoutRecovery);
+    }
+}
+
 void KeepDown(Attempt &attempt, RE::Actor *target, bool keep)
 {
     if (keep == attempt.keepsDown)
@@ -378,11 +396,23 @@ void KeepDown(Attempt &attempt, RE::Actor *target, bool keep)
             return;
         flags.set(RE::Actor::BOOL_FLAGS::kNoBleedoutRecovery);
         attempt.keepsDown = true;
-        log::info("help: {} is kept down while {} is by them", NameAndId(target),
-                  NameOrId(attempt.helper.get().get(), attempt.helperId));
+        log::info("help: {} is kept down while {} is {}", NameAndId(target),
+                  NameOrId(attempt.helper.get().get(), attempt.helperId),
+                  attempt.state.walking ? "on the way" : "by them");
     }
     else
     {
+        // Somebody else is still helping them: theirs to answer for from here,
+        // with no moment in between for the engine to stand them up.
+        const auto other = std::ranges::find_if(g_attempts, [&](const Attempt &a) {
+            return &a != &attempt && a.targetId == attempt.targetId && !a.over && !a.raised;
+        });
+        if (other != g_attempts.end() && BleedingOut(target))
+        {
+            attempt.keepsDown = false;
+            other->keepsDown = true;
+            return;
+        }
         flags.reset(RE::Actor::BOOL_FLAGS::kNoBleedoutRecovery);
         attempt.keepsDown = false;
     }
@@ -468,7 +498,7 @@ struct Paid
 // no-recovery flag: NFF's "Disable Bleedout Recovery", Last Man Standing. With
 // it the engine stands nobody up, whatever health is restored (38633, read
 // 2026-12-20). Off for the raise and back on after it, as NFF's own revive
-// does: the flag stays theirs. Our own is off by now (KeepDown). Not the
+// does: the flag stays theirs. Our own is off by now (LetUp). Not the
 // player, whose fall belongs to the defeat mod, and not Acheron's defeated,
 // whom its rescue stands up.
 bool HeldDownByOther(RE::Actor *target)
@@ -810,7 +840,7 @@ void RaiseNow(Attempt &attempt, double now)
 {
     const auto helper = attempt.helper.get();
     const auto target = attempt.target.get();
-    KeepDown(attempt, target.get(), false);
+    LetUp(attempt.targetId, target.get());
     KeepHoldGlow(attempt.helperGlow, helper.get(), false, now);
     KeepHoldGlow(attempt.targetGlow, target.get(), false, now);
     if (helper)
@@ -975,9 +1005,12 @@ bool Step(Attempt &attempt, double now)
     });
     KeepHoldGlow(attempt.helperGlow, helper, glowing, now);
     KeepHoldGlow(attempt.targetGlow, target, glowing || othersHold, now);
-    // By them: they stay down until the ring is whole. Let go before the
-    // raise, which is the engine's to act on, and at any other end.
-    KeepDown(attempt, target, end == HelpUpEnd::None && !attempt.state.walking && seen.targetDown);
+    // On the way or by them: they stay down until the ring is whole. Let go
+    // before the raise, which is the engine's to act on, and at any other end.
+    if (end == HelpUpEnd::Raised)
+        LetUp(attempt.targetId, target);
+    else
+        KeepDown(attempt, target, end == HelpUpEnd::None && seen.targetDown);
     if (end == HelpUpEnd::None)
     {
         // Kept aimed: put back if anything turned it off. Close on the way,
@@ -1163,6 +1196,8 @@ bool Begin(RE::Actor *helper, RE::Actor *target, float distance, double now, boo
     else
         log::info("help: {} helps {} up from {:.0f} away{}", NameAndId(helper), NameAndId(target), distance,
                   held || helper->IsPlayerRef() ? "" : " (no area to hold them there)");
+    // From this moment, not from the next look: up by themself in between.
+    KeepDown(attempt, target, true);
     PresentHelpUpBegin(target);
     // The ring as far as the fallen's time has come already.
     PresentHelpUpProgress(attempt, now);
@@ -1903,8 +1938,8 @@ void NoteFallFrame()
 
 void LetFallenStandBeforeSave()
 {
-    for (Attempt &attempt : g_attempts)
-        KeepDown(attempt, attempt.target.get().get(), false);
+    for (const Attempt &attempt : g_attempts)
+        LetUp(attempt.targetId, attempt.target.get().get());
 }
 
 void ResetHelpUps()

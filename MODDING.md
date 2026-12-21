@@ -23,7 +23,7 @@ All of it is in memory. Whatever a save could hold is taken off before every sav
 | Helper | a combat area of priority 4, centred on the fallen (radius 100 on the way, 180 by them) | while helping |
 | Helper | a copy of their combat style with attack, block, dodge and circling at 0 (`ExtraCombatStyle` and the combat controller's pointer) | on the way |
 | Helper | animation events dropped: `staggerStart`, `recoilStart`, `recoilLargeStart`, `blockStart`, `bashStart`, `TKDodge*` | on the way |
-| Fallen follower | the no-bleedout-recovery flag, so that they do not stand up alone | while somebody is by them |
+| Fallen follower | the no-bleedout-recovery flag, so that they do not stand up alone | while somebody is on the way to them or by them |
 | Fallen | the record flag No AI Acquire: the engine takes the downed for a body, and enemies come to loot a weapon | while down |
 | Enemies of the fall | a target that is down, or none, is changed to the nearest of your side on their feet | while the player is down |
 | Player | essential | as long as *Fall instead of dying* is on |

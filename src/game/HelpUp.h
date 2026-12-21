@@ -54,8 +54,9 @@ void NoteFallFrame();
 // the state lock when there is either.
 void TickHelpUpFrame(float seconds);
 
-// Before a save: a fallen follower kept down while a helper is by them is
-// let go, so that no save holds the flag; the next step keeps them again.
+// Before a save: a fallen follower kept down for a helper (on the way or by
+// them) is let go, so that no save holds the flag; the next step keeps them
+// again.
 void LetFallenStandBeforeSave();
 
 // Forget everything: a game loaded or begun. The handles mean nothing in it.
