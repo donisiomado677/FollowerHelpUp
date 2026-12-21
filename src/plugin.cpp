@@ -1,11 +1,13 @@
-// SKSE entry point. No trampoline and no plugin file. Two vtable slots are
-// taken: the player's update (game/PlayerPulse.cpp) and the animation events
-// of characters (game/RunMode.cpp). What is changed in the game, and when it
+// SKSE entry point. No trampoline and no plugin file. Three vtable slots are
+// taken: the player's update (game/PlayerPulse.cpp), the animation events
+// of characters (game/RunMode.cpp) and the update of the game's bleedout
+// camera (game/DownCamera.cpp). What is changed in the game, and when it
 // is taken off again, is listed in MODDING.md. What the mod decides is tested under Catch2 (tests/); the
 // plugin links the same fhu_core the tests do.
 
 #include "core/Version.h"
 #include "game/CombatArea.h"
+#include "game/DownCamera.h"
 #include "game/FoeTurn.h"
 #include "game/Glow.h"
 #include "game/HelpKey.h"
@@ -46,6 +48,7 @@ void OnMessage(SKSE::MessagingInterface::Message *message)
         fhu::game::InstallPlayerDown();
         fhu::game::InstallPartners(); // before the own fall, which makes way for them
         fhu::game::InstallOwnFall();
+        fhu::game::InstallDownCamera();
         break;
 
     // Before the game writes a save: no area of ours may be in it switched

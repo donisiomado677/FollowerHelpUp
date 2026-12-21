@@ -33,6 +33,10 @@ void InstallOwnFall();
 // The player's fall is lost: being let die, or handed over. Any thread.
 [[nodiscard]] bool PlayerFallLost() noexcept;
 
+// The player lies down by the own fall: held there, or lost and handed over
+// and still lying (game/DownCamera.h turns the camera then). Any thread.
+[[nodiscard]] bool OwnFallLying() noexcept;
+
 // A mod said FHU_Take of the player (the API's case B). Taken only while a
 // taker is waited for after FHU_Defeat, and once; the wait reads it on the
 // next frame. Any thread.

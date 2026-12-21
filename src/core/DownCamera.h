@@ -1,0 +1,47 @@
+#pragma once
+// The camera while the player lies down by the own fall: the game's own
+// bleedout camera (it circles the player at a fixed distance and height, on a
+// heading it picks at random, and reads no look input), turned by the mouse or
+// the right stick. Here only the angles; game/DownCamera.h puts them into the
+// game's camera. No Skyrim, no lock.
+
+#include <cstdint>
+
+namespace fhu
+{
+
+inline constexpr float kTwoPi = 6.28318531f;
+
+// Radians a mouse count turns the view.
+inline constexpr float kDownCameraMouseRadians = 0.0025f;
+// Radians a second the stick turns it, pushed all the way.
+inline constexpr float kDownCameraStickRadiansPerSecond = 2.5f;
+// Less off centre than this, the stick is taken as resting.
+inline constexpr float kDownCameraStickDead = 0.15f;
+// How far it looks up and down: the game's own is 30 degrees down (0.52).
+inline constexpr float kDownCameraPitchMin = -0.17f; // 10 degrees up
+inline constexpr float kDownCameraPitchMax = 1.40f;  // 80 degrees down
+
+// The game's angles: heading round the player, pitch down from level.
+struct ViewAngles
+{
+    float heading{0.0f};
+    float pitch{0.0f};
+};
+
+// What moved since the last frame. Mouse counts as the game gives them
+// (y grows towards the player: down); the stick as it stands now (y up).
+struct LookInput
+{
+    std::int32_t mouseX{0};
+    std::int32_t mouseY{0};
+    float stickX{0.0f};
+    float stickY{0.0f};
+    [[nodiscard]] bool Any() const noexcept;
+};
+
+// The view after one frame of `seconds` with that input. Mouse and stick to
+// the right turn the heading up, up looks up (the pitch down).
+[[nodiscard]] ViewAngles TurnDownView(ViewAngles view, const LookInput &in, float seconds) noexcept;
+
+} // namespace fhu

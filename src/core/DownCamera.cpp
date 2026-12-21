@@ -1,0 +1,35 @@
+#include "core/DownCamera.h"
+
+#include <algorithm>
+#include <cmath>
+
+namespace fhu
+{
+namespace
+{
+
+float Stick(float value) noexcept
+{
+    return std::fabs(value) < kDownCameraStickDead ? 0.0f : value;
+}
+
+} // namespace
+
+bool LookInput::Any() const noexcept
+{
+    return mouseX != 0 || mouseY != 0 || Stick(stickX) != 0.0f || Stick(stickY) != 0.0f;
+}
+
+ViewAngles TurnDownView(ViewAngles view, const LookInput &in, float seconds) noexcept
+{
+    const float stickTurn = kDownCameraStickRadiansPerSecond * (std::max)(seconds, 0.0f);
+    view.heading += static_cast<float>(in.mouseX) * kDownCameraMouseRadians + Stick(in.stickX) * stickTurn;
+    view.pitch += static_cast<float>(in.mouseY) * kDownCameraMouseRadians - Stick(in.stickY) * stickTurn;
+    view.heading = std::fmod(view.heading, kTwoPi);
+    if (view.heading < 0.0f)
+        view.heading += kTwoPi;
+    view.pitch = std::clamp(view.pitch, kDownCameraPitchMin, kDownCameraPitchMax);
+    return view;
+}
+
+} // namespace fhu

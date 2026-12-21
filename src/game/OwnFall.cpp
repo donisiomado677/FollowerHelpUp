@@ -677,6 +677,11 @@ bool PlayerFallLost() noexcept
     return g_dying.load();
 }
 
+bool OwnFallLying() noexcept
+{
+    return g_holding.load() || (g_handedOff.load() && g_dying.load());
+}
+
 bool HearDefeatTaken(std::string_view mod)
 {
     const std::scoped_lock lock(g_takerLock);
