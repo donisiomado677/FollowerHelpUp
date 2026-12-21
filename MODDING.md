@@ -171,7 +171,8 @@ Event OnFHURaise(String eventName, String strArg, Float numArg, Form sender)
 EndEvent
 ```
 
-Not compiled by us: there was no Papyrus compiler at hand. A DLL that speaks the API, ours for testing, is in
+Compiled without errors or warnings, against the game's scripts and SKSE's (not run in a game). A DLL that speaks
+the API, ours for testing, is in
 [testmod/TestDefeat.cpp](testmod/TestDefeat.cpp).
 
 ### A DLL
