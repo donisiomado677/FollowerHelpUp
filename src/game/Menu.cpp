@@ -43,7 +43,7 @@ void Note(const std::string &text)
 // In place of every page while the ini has the mod off.
 void ModOff()
 {
-    Im::TextWrapped("%s", "Follower Help Up is disabled. Set Enabled = true in FollowerHelpUp.ini, then load a save.");
+    Im::TextUnformatted("Disabled in FollowerHelpUp.ini.");
 }
 
 // A list of keys by name; true when another is picked.
@@ -76,10 +76,6 @@ void KeyChoices()
     Settings changed = CurrentSettings();
     const bool key = KeyChoice("Key", Keys(), changed.helpKey);
     const bool button = KeyChoice("Gamepad button", Buttons(), changed.helpButton);
-    if (changed.helpKey == 0 && changed.helpButton == 0)
-        Note("No key set: stand still next to them for a second once the ring fills.");
-    else
-        Note("Press it once the ring fills. Animations don't play in first person.");
     if (!key && !button)
         return;
     const bool wrote = SaveBalance(changed);
@@ -126,23 +122,18 @@ void __stdcall Render()
     else if (!AnyDeathModPresent())
     {
         // After a load that failed the switch stays off until a game is
-        // loaded: said instead of a box that would show the save's choice.
+        // loaded: no box that would show the save's choice.
         bool ownFall = CurrentDistances().ownFall;
-        if (OwnFallLoadUnfinished())
-            Note("Fall instead of dying: available once you load a save.");
-        else if (Im::Checkbox("Fall instead of dying", &ownFall))
+        if (!OwnFallLoadUnfinished() && Im::Checkbox("Fall instead of dying", &ownFall))
         {
             CurrentDistances().ownFall = ownFall;
             SetOwnFallSwitch(ownFall);
             log::info("menu: the player's own fall: {}", ownFall ? "on" : "off");
         }
-        const bool taken = RevengeRespawnPaired() || !TakerMods().empty();
         Note(fmt::format("A killing blow in combat knocks you down instead. You get back up if a follower helps or "
-                         "heals you, or once the fight is won. If no one helps within {:.0f} s, {}. You can't save "
-                         "while down.{}",
-                         CurrentSettings().fallWaitSeconds,
-                         taken ? "your respawn mod takes over (see Compatibility)" : "you die",
-                         DownCameraOn() ? " Look around with the mouse or right stick, zoom with the mouse wheel." : ""));
+                         "heals you, or once the fight is won. If no one helps within {:.0f} s, you die. You can't "
+                         "save while down.",
+                         CurrentSettings().fallWaitSeconds));
     }
     // A death-alternative mod this mod does not help with (Compatibility names it).
     else
@@ -225,119 +216,69 @@ void __stdcall RenderAnimations()
         log::info("menu: the help-up animations: {}{}", changed.animations ? "on" : "off",
                   wrote ? "" : " (NOT written to FollowerHelpUp_Balance.ini)");
     }
-    Note("Plays once the ring fills. Off: they just get up.");
+    Note("Adds help-up animations.");
     const PairsFound found = WhatPairsFound();
     if (changed.animations && found.injector && found.gameFits && !found.givenUp)
         KeyChoices();
     Im::Separator();
 
-    if (!found.injector)
-    {
-        Im::TextUnformatted("Animation Injector: not found");
-        Note("Only needed for the animations.");
-        return;
-    }
-    Im::TextUnformatted(
-        fmt::format("Animation Injector: {}", found.version.empty() ? "found" : found.version).c_str());
-    if (found.tooOld)
-        Note("Too old: version 1.1.0 or later is required.");
-    if (!found.gameFits)
-        Note("Animations aren't available on this game version.");
-    if (found.filesMissing == 0)
-        Im::TextUnformatted("Animation files: OK");
-    else
-    {
-        Im::TextUnformatted(fmt::format("Animation files: {} of {} missing", found.filesMissing, found.files).c_str());
-        Note("Reinstall Follower Help Up.");
-    }
-    if (found.givenUp)
-        Note("The animations failed and are off until you restart the game. Details in AnimationInjector.log.");
+    // One line: what plays them, and whether it can (the log has the why).
+    const char *status = !found.injector                           ? "not found"
+                         : found.tooOld                            ? "needs an update"
+                         : !found.gameFits || found.givenUp || found.filesMissing != 0 ? "not working"
+                                                                   : "OK";
+    Im::TextUnformatted(fmt::format("Animation Injector - Status: {}", status).c_str());
 }
 
-// One mod found: its name and what it is to this mod, then a grey line.
-void FoundMod(std::size_t &shown, const std::string &name, const char *status, const std::string &note)
+// One mod found: its name and its status, and what to set in it if anything.
+void FoundMod(std::size_t &shown, const std::string &name, const char *status, const char *note = nullptr)
 {
     if (shown++ != 0)
         Im::Separator();
-    Im::TextWrapped("%s", fmt::format("{} - {}", name, status).c_str());
-    Note(note);
+    Im::TextWrapped("%s", fmt::format("{} - Status: {}", name, status).c_str());
+    if (note)
+        Note(note);
 }
 
 // The mods found in this load order that put the player down or take their
-// fall, each with its status and what to set in it. Only those found: a list
-// of every supported one would read as if they worked together.
+// fall, each with its status. Only those found.
 void __stdcall RenderCompatibility()
 {
-    const bool ownFallOn = [] {
-        const auto lock = LockState();
-        return CurrentDistances().ownFall;
-    }();
     std::size_t shown = 0;
-    std::size_t defeat = 0; // mods that put the player down: one at a time
+    std::size_t defeat = 0; // mods that put the player down
     for (const DefeatMod &mod : SupportedDefeatMods())
-    {
-        if (!mod.loaded)
-            continue;
-        ++defeat;
-        FoundMod(shown, mod.name, "detected, supported",
-                 fmt::format("Followers can help you up when it knocks you down. {}", mod.advice));
-    }
+        if (mod.loaded)
+        {
+            ++defeat;
+            FoundMod(shown, mod.name, "OK", mod.advice);
+        }
     // Those that speak the API (game/Partners.h).
     for (const std::string &mod : PartnerMods())
     {
         ++defeat;
-        FoundMod(shown, mod, "detected, supported",
-                 "Supported by its author: followers can help you up when it knocks you down.");
+        FoundMod(shown, mod, "OK");
     }
     for (const std::string &mod : UnsupportedDeathMods())
     {
         ++defeat;
-        FoundMod(shown, mod, "detected, not supported",
-                 "Followers help each other up, but not you. Fall instead of dying is disabled.");
+        FoundMod(shown, mod, "not supported");
     }
     if (RevengeRespawnTooOld())
     {
         ++defeat;
-        FoundMod(shown, "Revenge and Respawn", "detected, needs an update",
-                 "Update to 1.4 or later so it can take over when no one can help you up. Until then, Fall instead "
-                 "of dying is disabled.");
+        FoundMod(shown, "Revenge and Respawn", "needs 1.4 or later");
     }
     // Mods that take a lost fall of Fall instead of dying instead of death
-    // (Revenge and Respawn by its own handshake, the rest by the API's case B).
+    // (Revenge and Respawn by its own handshake, the rest by the API's case B):
+    // of no use beside a defeat mod, where Fall instead of dying is off.
     std::vector<std::string> takers;
     if (RevengeRespawnPaired())
         takers.emplace_back("Revenge and Respawn");
     else
         takers = TakerMods();
     for (const std::string &mod : takers)
-    {
-        if (defeat != 0)
-            FoundMod(shown, mod, "detected, not used",
-                     "It works with Fall instead of dying, which is disabled while a defeat mod is installed.");
-        else if (ownFallOn)
-            FoundMod(shown, mod, "detected, supported", "If no one can help you up, it takes over instead of you dying.");
-        else
-            FoundMod(shown, mod, "detected, supported",
-                     "Turn on Fall instead of dying in Settings, and it takes over when no one can help you up.");
-    }
-    if (shown == 0)
-    {
-        Im::TextWrapped("%s", "No defeat mod installed.");
-        Note("Followers can still help you up: turn on Fall instead of dying in Settings.");
-    }
-    else if (defeat > 1)
-    {
-        Im::Separator();
-        Note("Use only one defeat mod at a time.");
-    }
-    // Said only in the log until rc3 (review of rc1).
-    if (const std::string trouble = RunOrderSourceTrouble(); !trouble.empty())
-    {
-        Im::Separator();
-        Note(trouble);
-    }
+        FoundMod(shown, mod, defeat != 0 ? "not used with a defeat mod" : "OK");
 }
-
 // The numbers of a raise, as the ini's [Balance] has them: moved here, they
 // are written to the menu's balance file, FollowerHelpUp_Balance.ini, and
 // taken by the mod (game/Settings.h, SaveBalance).
@@ -405,9 +346,6 @@ void __stdcall RenderBalance()
         g_balanceEdit = CurrentSettings();
     Settings &b = g_balanceEdit;
 
-    Note("These apply to every save and are kept when you update the mod.");
-    Im::Separator();
-
     bool done = false;
     done |= SecondsSlider("Time to help up", "How long the helper must stay next to them.",
                           b.holdSeconds, 0.5, 10.0);
@@ -431,10 +369,7 @@ void __stdcall RenderBalance()
     // Only where the own fall can be had at all, as its switch on Settings.
     if (!AnyDefeatModLoaded() && !AnyDeathModPresent())
     {
-        const bool taken = RevengeRespawnPaired() || !TakerMods().empty();
-        done |= SecondsSlider("Time to wait for help",
-                              taken ? "Fall instead of dying: how long you stay down before your respawn mod takes over."
-                                    : "Fall instead of dying: how long you stay down before you die.",
+        done |= SecondsSlider("Time to wait for help", "Fall instead of dying: how long you stay down before you die.",
                               b.fallWaitSeconds, 5.0, 60.0, /*whole*/ true);
         Im::Separator();
     }

@@ -38,7 +38,7 @@ double SteadySeconds()
 
 std::vector<DefeatMod> g_supported{
     {"Death Alternative - Your Money or Your Life", "daymoyl.esm",
-     "Default settings work."},
+     "Default settings."},
     {"Acheron / Acheron NG", "Acheron.esm",
      "In its settings, turn off \"Defeat Followers alongside Player\" and set \"Mid Combat Event Chance\" to 0%."},
     {"Shadow of Skyrim", "Shadow of Skyrim.esp",
