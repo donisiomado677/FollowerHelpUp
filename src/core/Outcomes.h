@@ -69,6 +69,11 @@ class FallOutcomes
     // the look meanwhile (left the high process, a cell change) is still
     // taken: back in it, still lying, they are not ours again.
     [[nodiscard]] bool Taken(ActorId id) const noexcept;
+    // The engine says they went into bleedout again: a taken fall of theirs
+    // is over, though no look saw them up (they stood and fell between two
+    // looks, or the tick slept). True when one was. The new fall is a look's
+    // to find, ours as any other.
+    bool FellAgain(ActorId id) noexcept;
     // Down by a fall of ours, not taken.
     [[nodiscard]] bool Ours(ActorId id) const noexcept;
     [[nodiscard]] bool Empty() const noexcept

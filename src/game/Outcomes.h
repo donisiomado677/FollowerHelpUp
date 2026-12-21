@@ -27,7 +27,12 @@ namespace fhu::game
 // A mod said FHU_Take of a follower. Any thread: noted, done at the next look.
 void HearFollowerTake(std::uint32_t id, std::string_view mod);
 
-// Each look, before anyone is chosen to help: the takes heard since are done.
+// The engine says they went into bleedout. Any thread: noted, and at the next
+// look a taken fall of theirs is over (core/Outcomes.h, FellAgain).
+void HearBleedout(std::uint32_t id);
+
+// Each look, before anyone is chosen to help: the bleedouts heard since, then
+// the takes heard since, are done.
 // A fall of ours is the mod's from now on; one that is not is refused, in the
 // log. Returned: those taken, for the caller to let its help-ups go.
 struct TakenFall

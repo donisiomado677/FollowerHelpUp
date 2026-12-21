@@ -222,7 +222,8 @@ death, a capture, its own way of standing them up. Not for an injury.
 
 **A follower:** any time they lie in the engine's bleedout by a fall of ours, even before `FHU_Fell` reaches you
 (as they fall, from your own `OnEnterBleedout`); no file needed. Within half a second our help
-lets go of them, no animation, and nobody runs to them until they are up or dead. Then they are yours. If you do
+lets go of them, no animation, and nobody runs to them until they are up or dead. Then they are yours. Their next fall is ours again, with its own
+`FHU_Fell`, even when they stood and fell again within the same half second. If you do
 nothing, the engine stands them up as in the plain game. We never make followers essential: if their own record
 does, see to it before you kill them.
 

@@ -78,6 +78,11 @@ bool FallOutcomes::Taken(ActorId id) const noexcept
     return std::ranges::any_of(falls_, [id](const Fall &f) { return f.id == id && f.taken; });
 }
 
+bool FallOutcomes::FellAgain(ActorId id) noexcept
+{
+    return std::erase_if(falls_, [id](const Fall &f) { return f.id == id && f.taken; }) > 0;
+}
+
 bool FallOutcomes::Ours(ActorId id) const noexcept
 {
     return std::ranges::any_of(falls_, [id](const Fall &f) { return f.id == id && !f.taken; });

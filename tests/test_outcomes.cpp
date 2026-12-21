@@ -180,6 +180,33 @@ TEST_CASE("a taken one out of the look is still taken when back", "[outcomes]")
     REQUIRE(outcomes.Taken(kLydia));
 }
 
+TEST_CASE("a new bleedout ends a taken fall no look saw end", "[outcomes]")
+{
+    FallOutcomes outcomes;
+    Look(outcomes, {DownOurs(kLydia)}, 0.0);
+    REQUIRE(outcomes.Take(kLydia, false, 0.0));
+    // Stood up and fell again between two looks (or with the tick asleep):
+    // every look saw her lying. The engine's word that she went down again
+    // ends the taken fall.
+    REQUIRE(Look(outcomes, {DownOurs(kLydia)}, 5.0).empty());
+    REQUIRE(outcomes.FellAgain(kLydia));
+    REQUIRE_FALSE(outcomes.Taken(kLydia));
+    // The new fall is ours: told, and helped.
+    const auto news = Look(outcomes, {DownOurs(kLydia)}, 5.5);
+    REQUIRE(news.size() == 1);
+    REQUIRE(news[0].kind == FallNews::Kind::Fell);
+    REQUIRE(outcomes.Ours(kLydia));
+}
+
+TEST_CASE("a new bleedout leaves alone a fall not taken, and one never seen", "[outcomes]")
+{
+    FallOutcomes outcomes;
+    REQUIRE_FALSE(outcomes.FellAgain(kLydia));
+    Look(outcomes, {DownOurs(kLydia)}, 0.0);
+    REQUIRE_FALSE(outcomes.FellAgain(kLydia));
+    REQUIRE(outcomes.Ours(kLydia));
+}
+
 TEST_CASE("pending is a fall of ours not taken", "[outcomes]")
 {
     FallOutcomes outcomes;
