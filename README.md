@@ -51,7 +51,8 @@ they do with the animations off.
   killing blow in a fight puts you down. You get up when a follower helps or heals you, or when the
   fight is won. If nobody comes within 20 seconds, you die, or, with
   [Revenge and Respawn](https://www.nexusmods.com/skyrimspecialedition/mods/193087) 1.4 or later installed,
-  it takes your fall instead. You cannot save while you are down.
+  it takes your fall instead (its older versions count as a defeat mod: *Fall instead of dying* stays
+  off). You cannot save while you are down.
   While you lie there, the mouse or the right stick turns the camera round you and the wheel brings it
   nearer or further, so you can watch the fight and who comes for you.
 
