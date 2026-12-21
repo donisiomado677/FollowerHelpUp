@@ -130,14 +130,8 @@ void __stdcall Render()
             SetOwnFallSwitch(ownFall);
             log::info("menu: the player's own fall: {}", ownFall ? "on" : "off");
         }
-        Note(fmt::format("A killing blow in combat knocks you down instead. You get back up if a follower helps or "
-                         "heals you, or once the fight is won. If no one helps within {:.0f} s, you die. You can't "
-                         "save while down.",
-                         CurrentSettings().fallWaitSeconds));
+        Note("A killing blow in combat knocks you down instead.");
     }
-    // A death-alternative mod this mod does not help with (Compatibility names it).
-    else
-        Note("Your defeat mod isn't supported: followers help each other up, but not you. See Compatibility.");
     bool playerHelps = CurrentDistances().playerHelps;
     if (Im::Checkbox("You help followers up", &playerHelps))
     {
@@ -240,44 +234,24 @@ void FoundMod(std::size_t &shown, const std::string &name, const char *status, c
         Note(note);
 }
 
-// The mods found in this load order that put the player down or take their
-// fall, each with its status. Only those found.
+// The mods found in this load order that work with this one, each with its
+// status: the supported defeat mods and Revenge and Respawn first, then those
+// that connect through the API. Mods it does not work with are not named.
 void __stdcall RenderCompatibility()
 {
     std::size_t shown = 0;
-    std::size_t defeat = 0; // mods that put the player down
     for (const DefeatMod &mod : SupportedDefeatMods())
         if (mod.loaded)
-        {
-            ++defeat;
             FoundMod(shown, mod.name, "OK", mod.advice);
-        }
-    // Those that speak the API (game/Partners.h).
-    for (const std::string &mod : PartnerMods())
-    {
-        ++defeat;
-        FoundMod(shown, mod, "OK");
-    }
-    for (const std::string &mod : UnsupportedDeathMods())
-    {
-        ++defeat;
-        FoundMod(shown, mod, "not supported");
-    }
-    if (RevengeRespawnTooOld())
-    {
-        ++defeat;
-        FoundMod(shown, "Revenge and Respawn", "needs 1.4 or later");
-    }
-    // Mods that take a lost fall of Fall instead of dying instead of death
-    // (Revenge and Respawn by its own handshake, the rest by the API's case B):
-    // of no use beside a defeat mod, where Fall instead of dying is off.
-    std::vector<std::string> takers;
     if (RevengeRespawnPaired())
-        takers.emplace_back("Revenge and Respawn");
-    else
-        takers = TakerMods();
-    for (const std::string &mod : takers)
-        FoundMod(shown, mod, defeat != 0 ? "not used with a defeat mod" : "OK");
+        FoundMod(shown, "Revenge and Respawn", "OK");
+    // Those that speak the API (game/Partners.h): their falls, or the player's
+    // fall taken.
+    for (const std::string &mod : PartnerMods())
+        FoundMod(shown, mod, "OK");
+    if (!RevengeRespawnPaired())
+        for (const std::string &mod : TakerMods())
+            FoundMod(shown, mod, "OK");
 }
 // The numbers of a raise, as the ini's [Balance] has them: moved here, they
 // are written to the menu's balance file, FollowerHelpUp_Balance.ini, and
