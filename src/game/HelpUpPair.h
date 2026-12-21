@@ -82,6 +82,8 @@ struct PairRun
     int tries = 0;           // events sent
     bool raised = false;     // the fallen's health is back (the caller's doing)
     float heading = 0.0f;    // the fallen's, held until the pair has them
+    const char *event = nullptr; // what began it
+    bool letGo = false;      // the exit was sent by us
     int side = 0;
     bool there = false;      // on the mark since the last frame
     RE::NiPoint3 from;

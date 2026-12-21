@@ -17,6 +17,7 @@
 #include "game/Log.h"
 #include "game/Menu.h"
 #include "game/OwnFall.h"
+#include "game/PairCamera.h"
 #include "game/Partners.h"
 #include "game/PlayerDown.h"
 #include "game/PlayerPulse.h"
@@ -49,6 +50,7 @@ void OnMessage(SKSE::MessagingInterface::Message *message)
         fhu::game::InstallPartners(); // before the own fall, which makes way for them
         fhu::game::InstallOwnFall();
         fhu::game::InstallDownCamera();
+        fhu::game::InstallPairCamera();
         break;
 
     // Before the game writes a save: no area of ours may be in it switched

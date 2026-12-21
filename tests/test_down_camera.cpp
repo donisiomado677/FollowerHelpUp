@@ -158,3 +158,43 @@ TEST_CASE("down camera: any input at all is told", "[down-camera]")
     dead.stickX = 0.1f;
     REQUIRE_FALSE(dead.Any());
 }
+
+TEST_CASE("a look alone, for a camera with limits of its own: right and down, no wrap", "[down-camera]")
+{
+    LookInput in;
+    in.mouseX = -4000;
+    in.mouseY = 100;
+    in.stickX = 0.5f;
+    const ViewAngles turn = LookTurn(in, 0.1f);
+    REQUIRE_THAT(turn.heading,
+                 WithinAbs(-4000 * kDownCameraMouseRadians + 0.5 * kDownCameraStickRadiansPerSecond * 0.1, 1e-4));
+    REQUIRE_THAT(turn.pitch, WithinAbs(100 * kDownCameraMouseRadians, 1e-5));
+    REQUIRE_THAT(LookTurn(in, 0.1f, {1.0f, 1.0f, true}).pitch, WithinAbs(-100 * kDownCameraMouseRadians, 1e-5));
+}
+
+TEST_CASE("the game's own look: what its mouse and stick settings turn the free camera by", "[down-camera]")
+{
+    // The defaults: 0.0125 * 0.02 * 3 to the side, 0.0125 * 0.85 * 0.1 up and down.
+    LookInput in;
+    in.mouseX = 1000;
+    in.mouseY = -100;
+    const ViewAngles turn = GameLookTurn(in, 0.016f, {});
+    REQUIRE_THAT(turn.heading, WithinAbs(0.75, 1e-4));
+    REQUIRE_THAT(turn.pitch, WithinAbs(-0.10625, 1e-4));
+    // The mouse goes by its counts, however long the frame.
+    REQUIRE_THAT(GameLookTurn(in, 0.1f, {}).heading, WithinAbs(turn.heading, 1e-6));
+    // Twice the sensitivity, twice as far; inverted, the other way up.
+    GameLook fast;
+    fast.mouse *= 2.0f;
+    fast.invertY = true;
+    REQUIRE_THAT(GameLookTurn(in, 0.016f, fast).heading, WithinAbs(1.5, 1e-4));
+    REQUIRE_THAT(GameLookTurn(in, 0.016f, fast).pitch, WithinAbs(0.2125, 1e-4));
+
+    LookInput stick;
+    stick.stickX = 1.0f;
+    stick.stickY = 1.0f; // up
+    REQUIRE_THAT(GameLookTurn(stick, 0.5f, {}).heading, WithinAbs(0.6667 * 3.0 * 0.5, 1e-4));
+    REQUIRE_THAT(GameLookTurn(stick, 0.5f, {}).pitch, WithinAbs(-0.6667 * 0.5625 * 3.0 * 0.5, 1e-4));
+    stick.stickX = 0.1f; // at rest
+    REQUIRE_THAT(GameLookTurn(stick, 0.5f, {}).heading, WithinAbs(0.0, 1e-6));
+}

@@ -1,6 +1,7 @@
 #include "game/DownCamera.h"
 
 #include "core/DownCamera.h"
+#include "game/Addresses.h"
 #include "game/Log.h"
 #include "game/OwnFall.h"
 #include "game/RunMode.h"
@@ -16,12 +17,13 @@ namespace fhu::game
 namespace
 {
 
-// The game's bleedout camera, read in its Update (AE 50716, 2026-12-21): it
+// The game's bleedout camera, read in its Update (AE 50716, and the same on
+// SE in 49788, 49790 and 49791; 2026-12-21): it
 // builds its view only while the rotation it keeps is still the identity --
 // on its first frame, or when the camera hits something -- from the heading
 // at +0x118 and the pitch at +0x110. Every frame it stands at the pelvis less
 // the distance (+0x10C) along the rotation's second column, and asks
-// PlayerCamera::CheckCameraCollision (AE 50832) whether that spot is clear;
+// PlayerCamera::CheckCameraCollision whether that spot is clear;
 // if not, it builds the view anew on the heading a step round, up to three
 // times -- the jump by a wall. So a new heading or pitch takes once that
 // rotation is the identity again, and a distance clear before the game asks
@@ -263,11 +265,11 @@ void InstallDownCamera()
     static std::atomic_flag installed;
     if (installed.test_and_set())
         return;
-    // Read on 1.6.1170 alone (the byte at +0xDE, slot 3, the wall check), as
-    // the runner is (game/RunMode.h). And no use where our fall never comes.
+    // Read on 1.6.1170 and 1.5.97 (the byte at +0xDE, slot 3, the wall check),
+    // as the runner is (game/RunMode.h). And no use where our fall never comes.
     if (!ReadHere())
     {
-        log::info("camera: left as the game has it: read on Skyrim 1.6.1170 only");
+        log::info("camera: left as the game has it: read on Skyrim 1.6.1170 and 1.5.97 only");
         return;
     }
     if (AnyDeathModPresent())
@@ -281,7 +283,7 @@ void InstallDownCamera()
             g_gamePitch = static_cast<RE::BleedoutCameraState *>(state)->pitch;
             g_gameZoom = static_cast<RE::BleedoutCameraState *>(state)->zoom;
         }
-    g_collision = reinterpret_cast<CollisionFn>(REL::ID(50832).address());
+    g_collision = reinterpret_cast<CollisionFn>(addr::kCheckCameraCollision.address());
     REL::Relocation<std::uintptr_t> table{RE::VTABLE_BleedoutCameraState[0]};
     CameraUpdate::original = table.write_vfunc(0x3, CameraUpdate::Thunk);
     g_installed = true;

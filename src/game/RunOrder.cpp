@@ -393,15 +393,16 @@ void PutBackIfGone(RE::Actor *helper, Standing &standing)
 }
 
 // The package's layout and the engine's calls behind the order were read on
-// 1.6.1170 alone, as the combat areas were (game/CombatArea.cpp): on SE and
-// VR no order is given, and a follower helps only someone they already
-// stand by, as in 0.3.0. Said once.
+// 1.6.1170; on 1.5.97 the call that makes it is the same (Follower Tactics'
+// notes), and PackageFor checks each part of what it made before it is used.
+// On an older SE and on VR no order is given, and a follower helps only
+// someone they already stand by, as in 0.3.0. Said once.
 bool OrdersHere()
 {
     static const bool here = [] {
-        if (!REL::Module::IsAE() || REL::Module::IsVR())
+        if (REL::Module::IsVR() || (!REL::Module::IsAE() && !ReadHere()))
         {
-            log::info("order: not on this version of the game (read on 1.6.1170 only) -- no order to run to the "
+            log::info("order: not on this version of the game (not read on it) -- no order to run to the "
                       "fallen player; a follower helps only someone they already stand by");
             return false;
         }
@@ -423,7 +424,7 @@ bool OrdersHere()
 
 } // namespace
 
-// Why no order now; null when it may be given. On 1.6.1170 (ReadHere) it is
+// Why no order now; null when it may be given. Where ReadHere() it is
 // given whenever it is asked for, but to one who runs by the runner style.
 // Elsewhere it takes its helper out of the fight, and with every helper out
 // of it the enemies had nobody to fight (seen in play 2026-12-18): so one

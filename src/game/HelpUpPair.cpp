@@ -2,11 +2,13 @@
 
 #include "core/FacePoint.h"
 #include "core/HelpSide.h"
+#include "core/PairEnd.h"
 #include "core/PairRefusals.h"
 #include "core/PlayClock.h"
 #include "game/FallenHold.h"
 #include "game/Log.h"
 #include "game/OwnFall.h"
+#include "game/PairCamera.h"
 #include "game/Party.h"
 #include "game/PlayerPulse.h"
 #include "game/State.h"
@@ -20,6 +22,7 @@
 #include <numbers>
 #include <random>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <vector>
 
@@ -88,6 +91,15 @@ constexpr float kMaxDrop = 50.0f;
 constexpr float kPairRange = 150.0f;       // the XML's
 constexpr float kOffMark = 8.0f;           // so far off the mark, put back on it (KeepOnMark)
 constexpr float kOffHeading = 8.0f;        // degrees
+
+// When FollowerHelpUp.xml has each pair let go: its clip's length less the
+// XML's Exit (none for the short front one: 0.05 s before the end).
+float ExitAt(std::string_view event)
+{
+    if (event == "FHUP_HelpUpFront")
+        return 1.967f - 0.05f;
+    return event.find("Combat") != std::string_view::npos ? 2.367f - 0.25f : 3.167f - 0.55f;
+}
 
 float Radians(float degrees) { return degrees * std::numbers::pi_v<float> / 180.0f; }
 
@@ -441,6 +453,8 @@ void Ask(PairRun &run, RE::Actor *fallen, RE::Actor *helper, const std::function
     const bool fight = helper->IsInCombat() || fallen->IsInCombat();
     const char *event = clips.events[PickClip(static_cast<int>(clips.events.size()), clips.longs, fight,
                                               std::uniform_real_distribution<float>{0.0f, 1.0f}(random))];
+    run.event = event;
+    run.letGo = false;
     const bool answered = helper->NotifyAnimationGraph(event);
     const SideMiss miss = MissOf(FlatOf(fallen), fallen->GetAngleZ(), FlatOf(helper), kHelpSides[run.side]);
     log::info("pair: try {}, {} ({}) sent to {}: the graph answered {}; off the mark {:+.0f} deg and {:+.0f} out; {} {}{}",
@@ -628,6 +642,18 @@ PairStep StepPair(PairRun &run, float seconds, bool helperDown, bool helperKnock
     {
         if (!Synced(fallen) && !Synced(helper))
             return Ended(run, PairStep::Over, "played to its end");
+        if (fallen->IsPlayerRef() || helper->IsPlayerRef())
+            TurnPairCamera(seconds);
+        // Not one of a version alone: a late one is let go anywhere.
+        if (!run.letGo && run.event && LetPairGo(inStage, ExitAt(run.event), !REL::Module::IsSE()))
+        {
+            run.letGo = true;
+            const std::string exit = PairExitEvent(run.event);
+            const bool one = helper->NotifyAnimationGraph(exit);
+            const bool other = fallen->NotifyAnimationGraph(exit);
+            log::info("pair: {:.2f} s in and not let go by Animation Injector -- {} sent to both (answered {}, {})",
+                      inStage, exit, one, other);
+        }
         return inStage > kPlaysAtMost ? Ended(run, PairStep::Over, "still on after 8 s, left to itself")
                                       : PairStep::Going;
     }
@@ -776,6 +802,8 @@ PairStep StepPair(PairRun &run, float seconds, bool helperDown, bool helperKnock
 
 void DropPair(PairRun &run)
 {
+    if (run.stage == PairRun::Stage::Playing)
+        EndPairCamera();
     if (const auto fallen = run.fallen.get())
         fallen->SetGraphVariableBool(kTargetVariable, false);
 }

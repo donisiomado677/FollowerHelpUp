@@ -9,7 +9,7 @@
 // OwnFallLying). The
 // game still begins and ends that camera itself -- going down, standing up,
 // first person before and after -- and every other bleedout is left alone.
-// On 1.6.1170 only, and not beside a defeat mod (where our fall never comes).
+// On 1.6.1170 and 1.5.97 only, and not beside a defeat mod (where our fall never comes).
 
 namespace fhu::game
 {

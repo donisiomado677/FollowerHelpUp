@@ -93,6 +93,7 @@ if(FHU_TESTS)
             tests/test_keys.cpp
             tests/test_outcomes.cpp
             tests/test_own_fall.cpp
+            tests/test_pair_end.cpp
             tests/test_pair_refusals.cpp
             tests/test_partners.cpp
             tests/test_playclock.cpp
@@ -156,6 +157,7 @@ if(FHU_PLUGIN)
             src/game/Outcomes.cpp
             src/game/OwnFall.cpp
             src/game/OwnIds.cpp
+            src/game/PairCamera.cpp
             src/game/Partners.cpp
             src/game/Party.cpp
             src/game/PlayerPulse.cpp

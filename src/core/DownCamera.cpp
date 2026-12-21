@@ -29,14 +29,29 @@ LookFeel FeelFromGame(float mouseSensitivity, float stickSensitivity, bool inver
     return {share(mouseSensitivity, kGameMouseSensitivity), share(stickSensitivity, kGameStickSensitivity), invertY};
 }
 
-ViewAngles TurnDownView(ViewAngles view, const LookInput &in, float seconds, const LookFeel &feel) noexcept
+ViewAngles LookTurn(const LookInput &in, float seconds, const LookFeel &feel) noexcept
 {
     const float mouseTurn = kDownCameraMouseRadians * feel.mouse;
     const float stickTurn = kDownCameraStickRadiansPerSecond * feel.stick * (std::max)(seconds, 0.0f);
     const float up = feel.invertY ? -1.0f : 1.0f;
-    view.heading += static_cast<float>(in.mouseX) * mouseTurn + Stick(in.stickX) * stickTurn;
-    view.pitch += up * (static_cast<float>(in.mouseY) * mouseTurn - Stick(in.stickY) * stickTurn);
-    view.heading = std::fmod(view.heading, kTwoPi);
+    return {static_cast<float>(in.mouseX) * mouseTurn + Stick(in.stickX) * stickTurn,
+            up * (static_cast<float>(in.mouseY) * mouseTurn - Stick(in.stickY) * stickTurn)};
+}
+
+ViewAngles GameLookTurn(const LookInput &in, float seconds, const GameLook &look) noexcept
+{
+    const float held = look.stick * look.free * (std::max)(seconds, 0.0f);
+    const float up = look.invertY ? -1.0f : 1.0f;
+    return {static_cast<float>(in.mouseX) * look.mouse * look.mouseX * look.free + Stick(in.stickX) * look.stickX * held,
+            up * (static_cast<float>(in.mouseY) * look.mouse * look.mouseY * look.looking -
+                  Stick(in.stickY) * look.stickY * held)};
+}
+
+ViewAngles TurnDownView(ViewAngles view, const LookInput &in, float seconds, const LookFeel &feel) noexcept
+{
+    const ViewAngles turn = LookTurn(in, seconds, feel);
+    view.pitch += turn.pitch;
+    view.heading = std::fmod(view.heading + turn.heading, kTwoPi);
     if (view.heading < 0.0f)
         view.heading += kTwoPi;
     view.pitch = std::clamp(view.pitch, kDownCameraPitchMin, kDownCameraPitchMax);

@@ -65,6 +65,30 @@ struct LookFeel
 // Values that make no sense count as the defaults.
 [[nodiscard]] LookFeel FeelFromGame(float mouseSensitivity, float stickSensitivity, bool invertY) noexcept;
 
+// How far that input turns a view in one frame of `seconds`, no limits: the
+// heading to the right, the pitch down.
+[[nodiscard]] ViewAngles LookTurn(const LookInput &in, float seconds, const LookFeel &feel = {}) noexcept;
+
+// The game's own look, for a camera that turns as in play (the pair's): its
+// settings by their ini names, the defaults here. Read in its input scaling
+// (42354 on AE) and in ThirdPersonState::HandleLookInput (50914), 2026-12-22:
+// the free camera turns by counts * sensitivity * XScale * free turn speed,
+// the frame time cancelled out; the body turns as fast, within 5 %. Up and
+// down it is by the looking speed, as with a weapon drawn.
+struct GameLook
+{
+    float mouse{kGameMouseSensitivity};
+    float mouseX{0.02f};  // fMouseHeadingXScale
+    float mouseY{0.85f};  // fMouseHeadingYScale
+    float stick{kGameStickSensitivity};
+    float stickX{1.0f};   // fGamepadHeadingXScale
+    float stickY{0.5625f}; // fGamepadHeadingYScale
+    float free{3.0f};     // fFreeRotationSpeed:Camera
+    float looking{0.1f};  // fLookingSpeed:Camera
+    bool invertY{false};
+};
+[[nodiscard]] ViewAngles GameLookTurn(const LookInput &in, float seconds, const GameLook &look) noexcept;
+
 // The view after one frame of `seconds` with that input. Mouse and stick to
 // the right turn the heading up, up looks up (the pitch down); inverted, the
 // other way up.
