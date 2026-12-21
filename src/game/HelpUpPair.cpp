@@ -567,7 +567,7 @@ const char *WhyNoPair(RE::Actor *fallen, RE::Actor *helper, bool cameraToo)
     const Hold hold = HoldOf(fallen);
     if (!PairSuits(hold, player, player && PlayerDownByOwnFall()))
         return "not a fall it suits";
-    if (hold == Hold::Partner && PartnerSlow(fallen))
+    if (PartnerSlow(fallen))
         return "the mod that has them down answered too late the last time";
     if (AnswersRaise(hold) && Sprawled(fallen))
         return "the fallen is knocked over, not in the bleedout pose";

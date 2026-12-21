@@ -73,7 +73,6 @@ struct Held
     float wordIn{-1.0f};
 };
 std::vector<Held> g_held;
-float g_lookAgain{-1.0f};              // the player stands: how they move, looked at once more
 std::vector<std::uint32_t> g_fromSave; // down as the loaded save was made
 
 bool g_catches{false};  // the player's essential flag is ours
@@ -181,12 +180,6 @@ void PutDown(RE::Actor *actor)
     Say("FHU_Down", actor, clocked ? 10.0f : 0.0f);
 }
 
-bool MovedByAnimation(RE::Actor *actor)
-{
-    bool moved = false;
-    return actor->GetGraphVariableBool("bAnimationDriven", moved) && moved;
-}
-
 // After a load the player's graph refuses the pose. Asked once, they ran on the
 // spot when up (played 2026-12-20, api-1); asked each frame it was not seen to
 // take it, but they stood up well (api-2). So: asked each frame, for 5 s.
@@ -241,7 +234,6 @@ void Stand(Held &held, RE::Actor *actor)
     {
         const bool taken = actor->NotifyAnimationGraph("BleedoutStop");
         log::info("pose: the player's graph took BleedoutStop: {}", taken);
-        g_lookAgain = 2.0f;
     }
     log::info("stands: {:08X}, health to {:.0f}%", held.id, held.share * 100.0f);
 }
@@ -459,8 +451,6 @@ void Frame(RE::PlayerCharacter *player, float seconds)
             }
         Tell("everybody up");
     }
-    if (g_lookAgain > 0.0f && (g_lookAgain -= seconds) <= 0.0f)
-        log::info("2 s after the player stood: moved by animation {}", MovedByAnimation(player));
     std::erase_if(g_held, [seconds](Held &held) { return !Step(held, seconds); });
 }
 
