@@ -38,11 +38,12 @@ double SteadySeconds()
 
 std::vector<DefeatMod> g_supported{
     {"Death Alternative - Your Money or Your Life", "daymoyl.esm",
-     "Works with its default settings."},
-    {"Acheron (and Acheron NG)", "Acheron.esm",
-     "Turn off Defeat Followers alongside Player. Set Mid Combat Event Chance to 0%."},
+     "Default settings work."},
+    {"Acheron / Acheron NG", "Acheron.esm",
+     "In its settings, turn off \"Defeat Followers alongside Player\" and set \"Mid Combat Event Chance\" to 0%."},
     {"Shadow of Skyrim", "Shadow of Skyrim.esp",
-     "Set Bleedout Style to Animation and Bleedout Timer to 20 s or more. Keep Allow Revive on."},
+     "In its settings, set \"Bleedout Style\" to Animation and \"Bleedout Timer\" to 20 s or more, and leave "
+     "\"Allow Revive\" on."},
 };
 
 // Death Alternative's events: da_BeginBleedout is always the first of a

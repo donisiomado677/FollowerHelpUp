@@ -532,11 +532,11 @@ std::string RunOrderSourceTrouble()
     auto *source = RE::TESForm::LookupByID<RE::TESPackage>(kSourcePackage);
     auto *sourceData = source ? skyrim_cast<RE::TESCustomPackageData *>(source->data) : nullptr;
     if (!sourceData || !sourceData->templateParent || sourceData->templateParent->GetFormID() != kFollowTemplate)
-        return "Another mod changed the package DefaultFollowPlayerRun. Followers still come to help you, but a crowd "
-               "can hold them up.";
+        return "Another mod has changed the DefaultFollowPlayerRun package. Followers still come to help you, but "
+               "may get stuck in crowds.";
     if (g_cannotMake.load())
-        return "Followers cannot be ordered to run to you (see FollowerHelpUp.log). They still come to help you, but a "
-               "crowd can hold them up.";
+        return "Followers can't be sent running to you (details in FollowerHelpUp.log). They still come to help you, "
+               "but may get stuck in crowds.";
     return {};
 }
 
