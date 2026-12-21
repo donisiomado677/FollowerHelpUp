@@ -44,7 +44,8 @@ they do with the animations off.
   | Acheron, Acheron NG | *Defeat Followers alongside Player* off, *Mid Combat Event Chance* 0% |
   | Shadow of Skyrim | *Bleedout Style*: Animation, *Bleedout Timer*: 20 s or more |
 
-  With any other defeat mod followers help each other, but not you.
+  Any other defeat mod can connect itself (its author follows [MODDING.md](MODDING.md)). Until then,
+  with it followers help each other, but not you.
 
 - **The mod's own *Fall instead of dying*.** Off by default, and only there without a defeat mod. A
   killing blow in a fight puts you down. You get up when a follower helps or heals you, or when the
@@ -74,6 +75,13 @@ An update keeps your settings.
 - In a thick crowd a follower may be held up for a few seconds before they get through.
 - A follower who was not in the fight does not come.
 - Works with Fight With Me: its combat styles are left alone.
+
+## New in the next version (not released yet)
+
+- The help-up animation now plays when Death Alternative or Acheron put you down.
+- Defeat mods can connect to Follower Help Up by themselves: their author adds a few lines, and
+  followers come to raise you or each other in that mod's falls, with the animation. How:
+  [MODDING.md](MODDING.md), "The API".
 
 ## New in 0.4.1
 
