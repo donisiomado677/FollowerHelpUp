@@ -130,10 +130,10 @@ void __stdcall Render()
             SetOwnFallSwitch(ownFall);
             log::info("menu: the player's own fall: {}", ownFall ? "on" : "off");
         }
-        Note("A killing blow in combat knocks you down instead.");
+        Note("A killing blow in combat knocks you down instead. Followers will try to help you up.");
     }
     bool playerHelps = CurrentDistances().playerHelps;
-    if (Im::Checkbox("You help followers up", &playerHelps))
+    if (Im::Checkbox("Helping hand", &playerHelps))
     {
         CurrentDistances().playerHelps = playerHelps;
         log::info("menu: the player helps followers up: {}", playerHelps ? "on" : "off");
@@ -150,9 +150,7 @@ void __stdcall Render()
     Im::Separator();
 
     Im::TextUnformatted("Run distance");
-    Note("How far each follower will run to help.");
-    if (roster.empty())
-        Im::TextUnformatted("No followers nearby.");
+    Note("How far each follower will run to help. Off: they don't help.");
 
     for (std::size_t i = 0; i < roster.size(); ++i)
     {
@@ -187,9 +185,6 @@ void __stdcall Render()
         }
         Im::PopID();
     }
-
-    Im::Separator();
-    Note(fmt::format("Default: {}.", RunDistanceLabel(iniDistance)));
 }
 
 // The help-up animation: on or off, the player's key for it, and whether what
@@ -325,7 +320,7 @@ void __stdcall RenderBalance()
                           b.holdSeconds, 0.5, 10.0);
     done |= PercentSlider("Health after getting up", "Percent of their max health.",
                           b.raiseHealthPercent, 5, 90);
-    done |= PercentSlider("Stamina cost", "Percent of the helper's max stamina. Followers short on stamina only help you.",
+    done |= PercentSlider("Stamina cost", "Percent of the helper's max stamina.",
                           b.staminaCostPercent, 0, 100);
     done |= PercentSlider("Damage healed while helping", "Percent of the damage the helper takes that is healed back.",
                           b.coverPercent, 0, 100);
@@ -338,7 +333,7 @@ void __stdcall RenderBalance()
         g_balanceDirty = true;
         done = true;
     }
-    Note("Each follower can be helped up once per fight. Off: every time they go down.");
+    Note("Each follower, and you, can be helped up once per fight. Off: every time they go down.");
     Im::Separator();
     // Only where the own fall can be had at all, as its switch on Settings.
     if (!AnyDefeatModLoaded() && !AnyDeathModPresent())
