@@ -32,4 +32,16 @@ ViewAngles TurnDownView(ViewAngles view, const LookInput &in, float seconds) noe
     return view;
 }
 
+float ZoomByWheel(float zoom, int notches) noexcept
+{
+    return std::clamp(zoom - static_cast<float>(notches) * kDownCameraZoomStep, kDownCameraZoomMin,
+                      kDownCameraZoomMax);
+}
+
+ViewDirection DownViewDirection(ViewAngles view) noexcept
+{
+    const float level = std::cos(view.pitch);
+    return {std::sin(view.heading) * level, std::cos(view.heading) * level, -std::sin(view.pitch)};
+}
+
 } // namespace fhu
