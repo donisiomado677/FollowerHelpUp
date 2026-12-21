@@ -4,6 +4,7 @@
 #include "core/OwnFall.h"
 #include "game/HelpUp.h"
 #include "game/Log.h"
+#include "game/Outcomes.h"
 #include "game/Partners.h"
 #include "game/PlayerDown.h"
 #include "game/PlayerHeal.h"
@@ -14,6 +15,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <mutex>
 #include <string>
 #include <string_view>
 
@@ -67,7 +69,20 @@ std::atomic<double> g_killedAt{0.0}; // steady clock
 // to LetDie and the fall dies as before.
 std::atomic<bool> g_handedRecovery{false};
 std::atomic<bool> g_handedSaving{false};
-std::atomic<bool> g_handedOff{false}; // the defeat is handed to Revenge and Respawn
+std::atomic<bool> g_handedOff{false}; // the defeat is handed to Revenge and Respawn, or to a taker
+// A taker of the API's case B (game/Partners.h, TakerMods; Revenge and Respawn
+// not paired): FHU_Defeat said, its FHU_Take waited for; taken; and our
+// essential flag left on the player through the wait, given back or taken off
+// as the wait ends. After its take the player is the taker's, and switching
+// the own fall off ends the fall (MODDING.md).
+std::atomic<bool> g_takerWaiting{false};
+std::atomic<bool> g_defeatTaken{false};
+std::atomic<bool> g_handedEssential{false};
+std::atomic<bool> g_takerOwns{false};
+// Our flag taken off for a save while a taker had the player: put back once.
+std::atomic<bool> g_essentialSaved{false};
+std::mutex g_takerLock; // over g_takerName
+std::string g_takerName;
 // The switch was turned off: a player lying down by it dies (the way out of
 // a fall gone wrong, as Last Man Standing's give-up key).
 std::atomic<bool> g_giveUp{false};
@@ -124,11 +139,23 @@ bool RevengeRespawnHolds()
 }
 
 // Paired, a lost fall is no longer ours from the handoff on. Without Revenge
-// and Respawn never true: there a fall being let die stays ours until it is
-// over, and a heal in that second still stands the player up (harness S5).
+// and Respawn or a taker never true: there a fall being let die stays ours
+// until it is over, and a heal in that second still stands the player up
+// (harness S5).
 bool OverForUs()
 {
-    return g_revengeRespawn.load() && g_dying.load();
+    return g_rr.Paired() && g_dying.load();
+}
+
+// Who takes a lost fall, for the log.
+std::string TakerNames()
+{
+    if (g_revengeRespawn.load())
+        return "Revenge and Respawn";
+    std::string names;
+    for (const std::string &mod : TakerMods())
+        names += fmt::format("{}\"{}\"", names.empty() ? "" : " or ", mod);
+    return names.empty() ? std::string{"nobody"} : names;
 }
 
 // A new fall began: its wait starts clean at the next look. Asked for from
@@ -367,6 +394,12 @@ void NoteUpAgain(RE::PlayerCharacter *player)
     g_dying = false;
     g_handedOff = false;
     g_handedRecovery = false;
+    g_takerWaiting = false;
+    g_takerOwns = false;
+    g_essentialSaved = false;
+    // Up with our flag still left on for a taker: ours again.
+    if (g_handedEssential.exchange(false))
+        g_owned = true;
     if (g_handedSaving.exchange(false))
     {
         CharGenFlags(player).reset(RE::PlayerCharacter::ByCharGenFlag::kDisableSaving);
@@ -407,6 +440,7 @@ void KeepHold(RE::PlayerCharacter *player, bool down)
         g_healed = true;
         g_keepTo = Health(player);
         g_keepUntil = SteadySeconds() + kKeepSeconds;
+        NoteRose(player->GetFormID(), RoseHow::Healed);
         LetGo(player, "healed");
         return;
     }
@@ -419,7 +453,7 @@ void KeepHold(RE::PlayerCharacter *player, bool down)
             // reads the claim (State 1): when FHU's frame set the flag first,
             // that clear is the hand-over arriving, not the flag lost. Put it
             // back quietly. Any other clear still counts and warns.
-            if (g_rr.Claimed())
+            if (g_rr.Claimed() && g_revengeRespawn.load())
                 log::debug("own fall: no-recovery cleared by Revenge and Respawn's claim; put back");
             else
             {
@@ -459,8 +493,10 @@ void LetDie(RE::PlayerCharacter *player, const char *why)
     player->KillImpl(nullptr, 0.0f, true, false);
 }
 
-// The fall is lost and Revenge and Respawn is paired: hand it the defeat
-// (State 2, Taken 0; it answers Taken 1) instead of killing the player. Its
+// The fall is lost and Revenge and Respawn or a taker is paired: hand it the
+// defeat instead of killing the player -- Revenge and Respawn by its globals
+// (State 2, Taken 0; it answers Taken 1), a taker by FHU_Defeat (it answers
+// FHU_Take). Revenge and Respawn's
 // respawn follows, so the hold goes over with the defeat: the no-recovery flag
 // is left on the player for Revenge and Respawn (set here if nothing holds it
 // any more -- its own pin is released on the claim), to clear when it restores
@@ -470,15 +506,28 @@ void LetDie(RE::PlayerCharacter *player, const char *why)
 // fallback clears it if no answer comes). Whatever of FHU's is still treating
 // the player as its own -- attempts with their pairs, the ring, a run order to
 // them, a heal waiting to be taken -- is let go at once (EndHelpUpsFor).
-void HandOffToRevengeRespawn(const char *why, double downFor)
+void HandOffDefeat(const char *why, double downFor)
 {
-    log::info("own fall: {} -- handing the defeat to Revenge and Respawn (down {:.1f} s)", why, downFor);
+    const bool rr = g_revengeRespawn.load();
+    log::info("own fall: {} -- handing the defeat to {} (down {:.1f} s)", why, TakerNames(), downFor);
     auto *player = Player();
     g_dying = true;
     g_handedOff = true;
     g_handedRecovery = g_holding.exchange(false);
     g_handedSaving = g_blockingSaves.exchange(false);
+    // Our essential flag stays on the record: Revenge and Respawn keeps the
+    // player essential itself. For a taker it is ours still, on through the
+    // wait whatever the last frame left (a save strips it), so that no blow
+    // kills them meanwhile; left on at its take, for the taker to take off
+    // before a kill (MODDING.md).
     g_owned = false;
+    g_essentialSaved = false;
+    if (!rr)
+    {
+        g_handedEssential = true;
+        if (player && !FlagSet(player))
+            SetFlag(player, true);
+    }
     g_healed = false;
     g_standsAt = 1.0e9f;
     g_keepTo = -1.0f;
@@ -503,7 +552,56 @@ void HandOffToRevengeRespawn(const char *why, double downFor)
             g_rrState->value = 2.0f;
         if (g_rrTaken)
             g_rrTaken->value = 0.0f;
+        if (!rr)
+        {
+            {
+                const std::scoped_lock lock(g_takerLock);
+                g_takerName.clear();
+            }
+            g_defeatTaken = false;
+            g_takerOwns = false;
+            g_takerWaiting = true;
+        }
     }
+    // Told to every mod: a taker may answer within the seconds; with Revenge
+    // and Respawn paired it is its own, and nobody else's to take.
+    if (player)
+    {
+        SayDefeat(player->GetFormID(), rr ? 0.0f : static_cast<float>(RrHandshake::kTakenWaitSeconds));
+        EndPlayerFall();
+    }
+}
+
+// The taker's wait is over: closed under its lock, so that no take is heard
+// after this. True when one came all the same.
+bool CloseTakerWait()
+{
+    const std::scoped_lock lock(g_takerLock);
+    g_takerWaiting = false;
+    return g_defeatTaken.load();
+}
+
+// A taker took the player's lost fall: it is theirs. The essential flag (ours,
+// left on), the no-recovery flag and the saving lock stay until they stand or
+// die (MODDING.md).
+void TakerTook()
+{
+    (void)CloseTakerWait();
+    g_takerOwns = true;
+    std::string name;
+    {
+        const std::scoped_lock lock(g_takerLock);
+        name = g_takerName;
+    }
+    log::info("own fall: \"{}\" took the defeat -- the player is theirs (still essential: theirs to take off)", name);
+}
+
+// The fall is lost and nobody may take it: told, then the player dies.
+void LoseFall(RE::PlayerCharacter *player, const char *why)
+{
+    SayDefeat(player->GetFormID(), 0.0f);
+    EndPlayerFall();
+    LetDie(player, why);
 }
 
 } // namespace
@@ -557,10 +655,36 @@ void InstallOwnFall()
                   "werewolf race {}, werebear race {}, vampire lord race {}",
                   g_brawl ? "found" : "NOT found", g_werewolf ? "found" : "NOT found",
                   g_werebear ? "found" : "NOT found", g_vampireLord ? "found" : "NOT found");
-    g_rr.Paired(g_revengeRespawn.load());
+    // A taker (case B) stands where Revenge and Respawn does; Revenge and
+    // Respawn first, when both are there.
+    g_rr.Paired(g_revengeRespawn.load() || !TakerMods().empty());
+    if (!g_revengeRespawn.load() && !TakerMods().empty() && !AnyDeathModPresent())
+        log::info("own fall: a lost fall is handed to {} (FHU_Defeat, answered by FHU_Take within {:.0f} s) instead "
+                  "of killing the player",
+                  TakerNames(), RrHandshake::kTakenWaitSeconds);
     if (g_revengeRespawn.load() && !AnyDeathModPresent())
         log::info("own fall: Revenge and Respawn (RevengeRespawn.esp) is paired: a lost fall is handed to its "
                   "respawn (State 2, Taken 1) instead of killing the player");
+}
+
+bool RevengeRespawnPaired() noexcept
+{
+    return g_revengeRespawn.load();
+}
+
+bool PlayerFallLost() noexcept
+{
+    return g_dying.load();
+}
+
+bool HearDefeatTaken(std::string_view mod)
+{
+    const std::scoped_lock lock(g_takerLock);
+    if (!g_takerWaiting.load() || g_defeatTaken.load())
+        return false;
+    g_takerName = std::string(mod);
+    g_defeatTaken = true;
+    return true;
 }
 
 bool AnyDeathModPresent() noexcept
@@ -606,13 +730,21 @@ void KeepOwnFallFlag()
         // State 3 (Revenge and Respawn holding the down itself) answers the handoff
         // as Taken does: it has the player, so the kill fallback must not run while
         // it holds them.
-        const bool answered = (g_rrTaken && g_rrTaken->value > 0.5f) || RevengeRespawnHolds();
+        const bool answered =
+            (g_rrTaken && g_rrTaken->value > 0.5f) || RevengeRespawnHolds() || g_defeatTaken.load();
         const RrStep step = g_rr.Poll(answered, ReadPlayTime().seconds);
-        if (step == RrStep::Taken)
+        if (step == RrStep::Taken && g_revengeRespawn.load())
             log::info("own fall: Revenge and Respawn took the defeat");
+        else if (step == RrStep::Taken)
+            TakerTook();
+        // The wait closed under the taker's lock first: a take that came in the
+        // same moment wins over the kill.
+        else if (step == RrStep::KillFallback && !g_revengeRespawn.load() && CloseTakerWait())
+            TakerTook();
         else if (step == RrStep::KillFallback)
         {
-            log::warn("own fall: Revenge and Respawn did not take the defeat -- killing as before");
+            g_handedEssential = false;
+            log::warn("own fall: {} did not take the defeat -- killing as before", TakerNames());
             // Give the locks FHU left back to itself, so LetDie takes them off
             // the player as it always did. The essential flag is on the base
             // record (Revenge and Respawn sets it in its Setup): with it on
@@ -625,7 +757,7 @@ void KeepOwnFallFlag()
                 g_rrState->value = 0.0f;
             if (FlagSet(player))
                 SetFlag(player, false);
-            LetDie(player, "Revenge and Respawn did not take the defeat");
+            LetDie(player, "the defeat was not taken");
         }
     }
     // A save that came all the same during the handoff took FHU's saving lock off
@@ -637,6 +769,11 @@ void KeepOwnFallFlag()
         if (!chargen.all(RE::PlayerCharacter::ByCharGenFlag::kDisableSaving))
             chargen.set(RE::PlayerCharacter::ByCharGenFlag::kDisableSaving);
     }
+    // The same with our flag through a taker's wait; once taken, only what a
+    // save took off: the taker may take it off itself, to kill.
+    if (g_dying.load() && g_handedOff.load() && g_handedEssential.load() && !FlagSet(player))
+        if (const bool saved = g_essentialSaved.exchange(false); saved || !g_takerOwns.load())
+            SetFlag(player, true);
     // Unticked while lying there by it: the fall ends the way a lost one does.
     if (g_giveUp.exchange(false))
     {
@@ -652,10 +789,29 @@ void KeepOwnFallFlag()
                 // pulse runs without it (PlayerPulse); the look that hands off has
                 // it already.
                 const auto lock = LockState();
-                HandOffToRevengeRespawn("the own fall was switched off while down", 0.0);
+                HandOffDefeat("the own fall was switched off while down", 0.0);
             }
             else if (owned)
-                LetDie(player, "the own fall was switched off while down");
+                LoseFall(player, "the own fall was switched off while down");
+        }
+        // Handed to a taker (not Revenge and Respawn, whose every way out stands
+        // the player up): switched off, the fall ends -- the way out should the
+        // taker never stand them up.
+        else if (g_dying.load() && g_handedOff.load() && !g_revengeRespawn.load())
+        {
+            (void)CloseTakerWait();
+            log::warn("own fall: switched off while {} has the player's fall -- the player dies",
+                      g_takerOwns.load() ? "a taker" : "a taker is waited for and");
+            g_holding = g_handedRecovery.exchange(false);
+            g_blockingSaves = g_handedSaving.exchange(false);
+            g_handedOff = false;
+            g_takerWaiting = false;
+            g_takerOwns = false;
+            g_handedEssential = false;
+            (void)g_rr.Up();
+            if (FlagSet(player))
+                SetFlag(player, false);
+            LetDie(player, "switched off while a taker had the fall");
         }
     }
     // Asked to die a second ago and still alive: the hard way, once (not when
@@ -677,7 +833,8 @@ void KeepOwnFallFlag()
             g_rrState->value = 1.0f;
         if (g_rrTaken)
             g_rrTaken->value = 0.0f;
-        log::info("own fall: claiming the down to Revenge and Respawn (State 1)");
+        if (g_revengeRespawn.load())
+            log::info("own fall: claiming the down to Revenge and Respawn (State 1)");
         break;
     case RrStep::Clear:
         // State 0 is ours to write; not a 3, which is Revenge and Respawn holding
@@ -794,9 +951,9 @@ OwnFallEnd StepOwnFall(double now, const OwnFallLook &look)
                               ? "no follower near or in the fight, nobody on the way"
                               : "nobody stood by them in time";
         if (g_rr.Paired())
-            HandOffToRevengeRespawn(why, g_wait.Since(now));
+            HandOffDefeat(why, g_wait.Since(now));
         else
-            LetDie(player, why);
+            LoseFall(player, why);
     }
     else if (end == OwnFallEnd::StandUp)
         log::info("own fall: the fight is won and over -- the player stands up ({} of the foes of the fall left, a "
@@ -815,6 +972,12 @@ void OwnFallBeforeSave()
     // next frame (KeepOwnFallFlag) while the handoff is still under way.
     if (auto *player = Player(); player && g_handedSaving.load())
         CharGenFlags(player).reset(RE::PlayerCharacter::ByCharGenFlag::kDisableSaving);
+    // Nor our flag left on through a taker's wait: put back on the next frame.
+    if (auto *player = Player(); player && g_handedEssential.load() && FlagSet(player))
+    {
+        SetFlag(player, false);
+        g_essentialSaved = true;
+    }
     if (g_owned.load())
     {
         TakeFlagOff("a save");
@@ -838,6 +1001,10 @@ static std::atomic<bool> g_loadUnfinished{false};
 
 void OwnFallBeforeLoad()
 {
+    // Our flag left on for a taker is ours to take off, as g_owned's is below.
+    if (auto *player = Player(); player && g_handedEssential.exchange(false) && FlagSet(player))
+        SetFlag(player, false);
+    g_essentialSaved = false;
     g_loadUnfinished = true;
     g_switch = false;
     g_giveUp = false;
@@ -847,6 +1014,10 @@ void OwnFallBeforeLoad()
     g_handedRecovery = false;
     g_handedSaving = false;
     g_handedOff = false;
+    g_takerWaiting = false;
+    g_defeatTaken = false;
+    g_handedEssential = false;
+    g_takerOwns = false;
     (void)g_rr.Up();
     g_standsAt = 1.0e9f;
     g_healed = false;

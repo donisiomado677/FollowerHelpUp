@@ -14,6 +14,8 @@
 
 #include "core/OwnFall.h"
 
+#include <string_view>
+
 namespace fhu::game
 {
 
@@ -24,6 +26,17 @@ void InstallOwnFall();
 // A death-alternative mod is in the load order, supported by this mod or not
 // (the own fall then stays off: another mod decides what a fall is).
 [[nodiscard]] bool AnyDeathModPresent() noexcept;
+
+// Revenge and Respawn's two globals were found: it takes a lost fall.
+[[nodiscard]] bool RevengeRespawnPaired() noexcept;
+
+// The player's fall is lost: being let die, or handed over. Any thread.
+[[nodiscard]] bool PlayerFallLost() noexcept;
+
+// A mod said FHU_Take of the player (the API's case B). Taken only while a
+// taker is waited for after FHU_Defeat, and once; the wait reads it on the
+// next frame. Any thread.
+[[nodiscard]] bool HearDefeatTaken(std::string_view mod);
 
 // Whether the own fall is on now: the menu's switch, no death-alternative
 // mod, no brawl. Game thread.

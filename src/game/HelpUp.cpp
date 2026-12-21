@@ -13,6 +13,7 @@
 #include "game/HelpUpPair.h"
 #include "game/HelpUpRing.h"
 #include "game/Log.h"
+#include "game/Outcomes.h"
 #include "game/OwnFall.h"
 #include "game/Partners.h"
 #include "game/Party.h"
@@ -776,6 +777,7 @@ void Conclude(Attempt &attempt, RE::Actor *helper, RE::Actor *target, HelpUpEnd 
             if (g_oncePerFight)
                 g_raised.push_back({attempt.targetId, -1.0});
             NoteStoodUp(attempt.targetId, now);
+            NoteRose(attempt.targetId, RoseHow::Helper);
             if (helper)
                 RE::SendHUDMessage::ShowHUDMessage(
                     fmt::format("{} helps {} up", NameOf(helper), NameOf(target)).c_str());
@@ -1268,6 +1270,9 @@ bool ChooseAndBegin(double now, const std::vector<RE::Actor *> &followers)
         if (!BleedingOut(actor) || actor->IsDead() || !actor->Is3DLoaded())
             continue;
         const std::uint32_t id = actor->GetFormID();
+        // A mod took this fall (the API's case B): nobody of ours goes.
+        if (FallTaken(id))
+            continue;
         down.push_back(actor);
         auto seen = std::ranges::find(g_downSince, id, &DownSince::id);
         if (seen == g_downSince.end())
@@ -1480,6 +1485,14 @@ int FallFoesLeft()
 bool TickHelpUps(double now, const std::vector<RE::Actor *> &followers)
 {
     g_now = now;
+    // Falls a mod took since the last look (the API's case B): our help lets
+    // go of them at once, and nobody goes to them until they are up or dead.
+    for (const TakenFall &taken : TakeFollowers())
+    {
+        const std::string why = fmt::format("taken by \"{}\"", taken.mod);
+        EndHelpUpsFor(taken.id, why.c_str());
+        LetFallenGo(taken.id, why.c_str());
+    }
     // A raise that its mod never answered is not their one of this fight.
     for (const std::uint32_t id : StepPartners(now, BeingHelped))
         std::erase_if(g_raised, [id](const Raised &r) { return r.targetId == id; });
@@ -1520,7 +1533,7 @@ bool TickHelpUps(double now, const std::vector<RE::Actor *> &followers)
     if (isOurFall)
         fallenNow.push_back(player);
     for (RE::Actor *a : followers)
-        if (a && !a->IsDead() && BleedingOut(a))
+        if (a && !a->IsDead() && BleedingOut(a) && !FallTaken(a->GetFormID()))
             fallenNow.push_back(a);
     for (RE::Actor *a : fallenNow)
         KeepFallen(a);
@@ -1572,6 +1585,7 @@ bool TickHelpUps(double now, const std::vector<RE::Actor *> &followers)
             {
                 FinishHelpUpRing(player->GetFormID());
                 NoteStoodUp(player->GetFormID(), now);
+                NoteRose(player->GetFormID(), RoseHow::Healed);
                 if (healer)
                     RE::SendHUDMessage::ShowHUDMessage(fmt::format("{} heals you up", NameOf(healer)).c_str());
             }
@@ -1611,6 +1625,8 @@ bool TickHelpUps(double now, const std::vector<RE::Actor *> &followers)
         {
             const Paid paid = RaiseUp(nullptr, player);
             if (paid.stood)
+                NoteRose(player->GetFormID(), RoseHow::Won);
+            if (paid.stood)
                 log::info("own fall: stood up -- health {:.0f} -> {:.0f} (stands at {:.0f})", paid.healthBefore,
                           paid.healthBefore + paid.health, paid.threshold);
             else
@@ -1620,12 +1636,14 @@ bool TickHelpUps(double now, const std::vector<RE::Actor *> &followers)
         }
     }
     SweepRunOrders(player, now);
+    // Who fell and who rose, told to the mods of consequences (case B).
+    LookOutcomes(player, followers, now);
     // What a mod that speaks the API hears of the help: it may stop its clock.
     TellPartners([](std::uint32_t id) {
         return HelperBy(id) ? HelpState::By : BeingHelped(id) ? HelpState::OnTheWay : HelpState::Nobody;
     });
     return anyoneDown || AnyPartnerFall() || !g_attempts.empty() || !g_rests.empty() || !g_raised.empty() || RunOrderCount() > 0 ||
-           KeepingFallen();
+           KeepingFallen() || OutcomesPending();
 }
 
 void EndAllHelpUps(const char *why)
@@ -1908,6 +1926,7 @@ void ResetHelpUps()
     EndAllRunClear();
     LetFallenGo("a load");
     ForgetRunOrderRefusals();
+    ForgetOutcomes();
 }
 
 } // namespace fhu::game

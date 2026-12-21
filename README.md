@@ -82,6 +82,9 @@ An update keeps your settings.
 - Defeat mods can connect to Follower Help Up by themselves: their author adds a few lines, and
   followers come to raise you or each other in that mod's falls, with the animation. How:
   [MODDING.md](MODDING.md), "The API".
+- Mods of consequences (injuries, a price, a respawn) can hear how a fall ended: raised by a follower,
+  healed, or up alone after so many seconds. A mod can also take a lost fall instead of death.
+  How: [MODDING.md](MODDING.md), "The API: our fall, your consequence".
 
 ## New in 0.4.1
 

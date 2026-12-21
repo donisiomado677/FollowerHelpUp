@@ -10,6 +10,8 @@ What the mod touches in the game, how to get along with it, and how to build it.
 - It sleeps until a follower enters bleedout or the player goes down.
 - Nothing of it is in the `.ess`. Run distances and switches are in the SKSE co-save.
 - Your mod puts the player or followers down? Followers can help in it: [the API](#the-api-your-fall-our-help).
+- Your mod gives falls a price, an injury, a death or a respawn? Hear how ours end, or take them:
+  [the API, case B](#the-api-our-fall-your-consequence).
   Something missing in it, open an [issue](https://github.com/donisiomado677/FollowerHelpUp/issues).
 
 ## What it changes in the game
@@ -67,7 +69,8 @@ can take them instead. Two globals in `RevengeRespawn.esp` say who does what:
 | `DefeatRevenge_FhuTaken` (`81D`) | 1, written by that mod: taken |
 
 Not taken in 45 seconds of play, the player dies. A `RevengeRespawn.esp` without the globals counts as
-a defeat mod that is not supported, and *Fall instead of dying* stays off.
+a defeat mod that is not supported, and *Fall instead of dying* stays off. Any other mod can take a lost
+fall by events: [the API, case B](#the-api-our-fall-your-consequence).
 
 ## The API: your fall, our help
 
@@ -184,6 +187,103 @@ SKSE::GetModCallbackEventSource()->SendEvent(&down);
 
 Add a `BSTEventSink<SKSE::ModCallbackEvent>` to the same source to hear us. `FHU_Help` and `FHU_Raise` come on the
 game thread, and you may answer inside the call.
+
+## The API: our fall, your consequence
+
+The falls are ours: the player's under *Fall instead of dying*, and a follower's in the engine's own bleedout.
+We tell you when one begins and how it ended; what it costs is yours. An injury for a follower who lay too long,
+a price for the player, a death, a respawn. The same SKSE mod events as above, the fallen as the sender.
+
+| You hear | String | Number | When |
+|---|---|---|---|
+| `FHU_Fell` | empty | 0 | the player or a follower is down, and the fall is ours |
+| `FHU_Rose` | how, below | seconds they lay, play time | they are on their feet again |
+| `FHU_Defeat` | empty | seconds you have to take it; 0: not yours to take | the player's fall is lost: nobody could help them up |
+
+| How (`FHU_Rose`) | |
+|---|---|
+| `helper` | a follower, or the player, held by them and raised them |
+| `healed` | the player only: a follower's healing spell, or health from anything else past the mark |
+| `won` | the player only: the fight was won while they lay there |
+| `self` | anything else: the engine stood them up. A follower healed by a spell is `self` too |
+
+- **One ending.** After `FHU_Fell` comes at most one `FHU_Rose`. None if they died, left the party or the loaded
+  area, a mod of the API above took their fall over, a save was loaded, or the fall was taken (below). After
+  `FHU_Defeat` there is no `FHU_Rose`.
+- Followers are not killed by us: with nobody to help them, the engine stands them up, as in the plain game.
+- **An injury or a price needs nothing more.** Put it on at `FHU_Rose`, or whenever you like. How they stood and
+  how long they lay are yours to weigh: an injury after a helper raised them is as much your call as one after
+  they stood up alone.
+
+### Taking a fall: `FHU_Take`
+
+Send `FHU_Take` (the string your mod's name, the number 0) when your mod changes **the end** of the fall: a
+death, a capture, its own way of standing them up. Not for an injury.
+
+**A follower:** any time they lie in the engine's bleedout by a fall of ours, even before `FHU_Fell` reaches you
+(as they fall, from your own `OnEnterBleedout`); no file needed. Within half a second our help
+lets go of them, no animation, and nobody runs to them until they are up or dead. Then they are yours. If you do
+nothing, the engine stands them up as in the plain game. We never make followers essential: if their own record
+does, see to it before you kill them.
+
+**The player:** only after `FHU_Defeat`, and only if your mod ships a file:
+
+```
+Data\SKSE\Plugins\FollowerHelpUp\Takers\My Respawn Mod.txt
+```
+
+Not in `Partners`: a file there turns *Fall instead of dying* off, and then there is no fall of ours to take.
+With a file in `Takers`, `FHU_Defeat` says 45, and the player lies on, not killed, until your `FHU_Take` or the
+end of those seconds (play time). The first answer wins; none, and the player dies. Without a file it says 0 and
+the player dies at once. With Revenge and Respawn paired, it takes the fall itself and `FHU_Defeat` says 0.
+
+After your `FHU_Take` the player is yours. What we leave on them:
+
+| | |
+|---|---|
+| Essential | ours stays on, and is yours now: take it off before you kill them (`GetActorBase().SetEssential(false)`, then `Kill()`) |
+| No recovery from bleedout | stays on. Take it off (`SetNoBleedoutRecovery(false)`) and give health to stand them up, or kill them |
+| Saving | stays off until we see them on their feet or dead |
+
+If your mod never stands them up, switching *Fall instead of dying* off in our menu ends the fall: the player
+dies.
+
+### Papyrus
+
+On a quest that starts with the game. As above: registrations do not outlive a load.
+
+```papyrus
+Scriptname MyInjuryQuest extends Quest
+
+String Property ModName = "My Injury Mod" AutoReadOnly
+
+Event OnInit()
+    Listen()
+EndEvent
+
+; Call this from a player alias's OnPlayerLoadGame.
+Function Listen()
+    RegisterForModEvent("FHU_Fell", "OnFHUFell")
+    RegisterForModEvent("FHU_Rose", "OnFHURose")
+EndFunction
+
+Event OnFHUFell(String eventName, String strArg, Float numArg, Form sender)
+    Actor fallen = sender as Actor
+    ; ...a follower who lies too long may die by your rules:
+    ; fallen.SendModEvent("FHU_Take", ModName), then your death...
+EndEvent
+
+Event OnFHURose(String eventName, String strArg, Float numArg, Form sender)
+    Actor fallen = sender as Actor
+    If fallen && strArg == "self" && numArg > 30.0
+        ; ...nobody came for half a minute: a serious injury...
+    ElseIf fallen
+        ; ...a light one, or none...
+    EndIf
+EndEvent
+```
+
+A DLL that plays this side, ours for testing, is in [testmod/TestTaker.cpp](testmod/TestTaker.cpp).
 
 ## Game versions
 

@@ -52,6 +52,7 @@ target_sources(
         src/core/Glow.cpp
         src/core/HelpSide.cpp
         src/core/HelpUp.cpp
+        src/core/Outcomes.cpp
         src/core/OwnFall.cpp
         src/core/Partners.cpp
         src/core/PlayClock.cpp
@@ -88,6 +89,7 @@ if(FHU_TESTS)
             tests/test_help_side.cpp
             tests/test_helpup.cpp
             tests/test_keys.cpp
+            tests/test_outcomes.cpp
             tests/test_own_fall.cpp
             tests/test_pair_refusals.cpp
             tests/test_partners.cpp
@@ -148,6 +150,7 @@ if(FHU_PLUGIN)
             src/game/HelpUpRing.cpp
             src/game/Log.cpp
             src/game/Menu.cpp
+            src/game/Outcomes.cpp
             src/game/OwnFall.cpp
             src/game/OwnIds.cpp
             src/game/Partners.cpp
@@ -205,6 +208,29 @@ if(FHU_PLUGIN)
         target_compile_options(FHUTestDefeat PRIVATE "$<$<CONFIG:Release>:/Zi>")
         target_link_options(
             FHUTestDefeat
+            PRIVATE "$<$<CONFIG:Release>:/DEBUG;/OPT:REF;/OPT:ICF>"
+        )
+
+        # The other side of the API's case B: a mod of consequences.
+        add_commonlibsse_plugin(
+            FHUTestTaker
+            SOURCES testmod/TestTaker.cpp src/game/Log.cpp
+        )
+        fhu_own_target(FHUTestTaker)
+        target_precompile_headers(FHUTestTaker PRIVATE src/PCH.h)
+        target_include_directories(FHUTestTaker PRIVATE src)
+        target_compile_definitions(
+            FHUTestTaker
+            PRIVATE
+                NOMINMAX
+                WIN32_LEAN_AND_MEAN
+                UNICODE
+                _UNICODE
+                FHU_LOG_FILE="FHUTestTaker.log"
+        )
+        target_compile_options(FHUTestTaker PRIVATE "$<$<CONFIG:Release>:/Zi>")
+        target_link_options(
+            FHUTestTaker
             PRIVATE "$<$<CONFIG:Release>:/DEBUG;/OPT:REF;/OPT:ICF>"
         )
     endif()

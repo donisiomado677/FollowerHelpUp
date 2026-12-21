@@ -1,6 +1,8 @@
 #include "game/Partners.h"
 
 #include "game/Log.h"
+#include "game/Outcomes.h"
+#include "game/OwnFall.h"
 #include "game/Party.h"
 #include "game/Tick.h"
 
@@ -23,11 +25,20 @@ constexpr const char *kUp = "FHU_Up";
 constexpr const char *kLost = "FHU_Lost";
 constexpr const char *kHelp = "FHU_Help";
 constexpr const char *kRaise = "FHU_Raise";
+// Case B: our fall, their consequence (game/Outcomes.h).
+constexpr const char *kFell = "FHU_Fell";
+constexpr const char *kRose = "FHU_Rose";
+constexpr const char *kDefeat = "FHU_Defeat";
+constexpr const char *kTake = "FHU_Take";
 
 // From the game's folder, as the animation's files are looked for.
 constexpr const char *kFolder = "Data/SKSE/Plugins/FollowerHelpUp/Partners";
+// A mod that takes the player's lost fall (FHU_Take after FHU_Defeat): not a
+// partner, whose file turns the own fall off.
+constexpr const char *kTakerFolder = "Data/SKSE/Plugins/FollowerHelpUp/Takers";
 
-std::vector<std::string> g_mods; // settled in InstallPartners
+std::vector<std::string> g_mods;   // settled in InstallPartners
+std::vector<std::string> g_takers; // the same
 
 struct Word
 {
@@ -55,7 +66,8 @@ class PartnerEvents final : public RE::BSTEventSink<SKSE::ModCallbackEvent>
         const std::string_view name = raw ? raw : "";
         const bool down = SameName(name, kDown);
         const bool up = SameName(name, kUp);
-        if (!down && !up && !SameName(name, kLost))
+        const bool take = SameName(name, kTake);
+        if (!down && !up && !take && !SameName(name, kLost))
             return RE::BSEventNotifyControl::kContinue;
 
         const char *said = event->strArg.c_str();
@@ -70,7 +82,9 @@ class PartnerEvents final : public RE::BSTEventSink<SKSE::ModCallbackEvent>
             return RE::BSEventNotifyControl::kContinue;
         }
         const std::uint32_t id = actor->GetFormID();
-        if (down)
+        if (take)
+            HearTake(actor, id, mod);
+        else if (down)
             HearDown(actor, id, mod, event->numArg);
         else
             HearEnd(actor, id, mod, up);
@@ -78,6 +92,23 @@ class PartnerEvents final : public RE::BSTEventSink<SKSE::ModCallbackEvent>
     }
 
   private:
+    // Only noted here: the player's by the own fall's wait, a follower's at the
+    // next look.
+    static void HearTake(RE::Actor *actor, std::uint32_t id, std::string_view mod)
+    {
+        if (!actor->IsPlayerRef())
+        {
+            HearFollowerTake(id, mod);
+            return;
+        }
+        if (HearDefeatTaken(mod))
+            log::info("consequence: \"{}\" takes the player's lost fall", mod);
+        else
+            log::info("consequence: \"{}\" would take the player's fall, but it is not waiting for a taker "
+                      "(not lost, already taken, or the wait is over) -- not taken",
+                      mod);
+    }
+
     static void HearDown(RE::Actor *actor, std::uint32_t id, std::string_view mod, float seconds)
     {
         PartnerFalls::Heard heard;
@@ -124,16 +155,28 @@ PartnerEvents g_events;
 
 } // namespace
 
-void InstallPartners()
+namespace
 {
+// The names of the files in one folder, without their .txt.
+std::vector<std::string> NamesIn(const char *folder)
+{
+    std::vector<std::string> names;
     std::error_code error;
-    for (std::filesystem::directory_iterator at{kFolder, error}, end; !error && at != end; at.increment(error))
+    for (std::filesystem::directory_iterator at{folder, error}, end; !error && at != end; at.increment(error))
         if (_wcsicmp(at->path().extension().c_str(), L".txt") == 0)
         {
             const std::u8string stem = at->path().stem().u8string();
-            g_mods.emplace_back(stem.begin(), stem.end());
+            names.emplace_back(stem.begin(), stem.end());
         }
-    std::ranges::sort(g_mods);
+    std::ranges::sort(names);
+    return names;
+}
+} // namespace
+
+void InstallPartners()
+{
+    g_mods = NamesIn(kFolder);
+    g_takers = NamesIn(kTakerFolder);
     auto *source = SKSE::GetModCallbackEventSource();
     if (source)
         source->AddEventSink(&g_events);
@@ -142,6 +185,34 @@ void InstallPartners()
         names += fmt::format("{}\"{}\"", names.empty() ? "" : ", ", mod);
     log::info("partner: {} other mods' falls; by their files: {}",
               source ? "listening for" : "NO mod events from SKSE, deaf to", names.empty() ? "none" : names);
+    std::string takers;
+    for (const std::string &mod : g_takers)
+        takers += fmt::format("{}\"{}\"", takers.empty() ? "" : ", ", mod);
+    log::info("consequence: mods that take the player's lost fall, by their files: {}",
+              takers.empty() ? "none" : takers);
+}
+
+const std::vector<std::string> &TakerMods() noexcept
+{
+    return g_takers;
+}
+
+void SayFell(std::uint32_t id)
+{
+    const std::scoped_lock lock(g_lock);
+    g_words.push_back({kFell, id, "", 0.0f});
+}
+
+void SayRose(std::uint32_t id, std::string_view how, float seconds)
+{
+    const std::scoped_lock lock(g_lock);
+    g_words.push_back({kRose, id, std::string(how), seconds});
+}
+
+void SayDefeat(std::uint32_t id, float seconds)
+{
+    const std::scoped_lock lock(g_lock);
+    g_words.push_back({kDefeat, id, "", seconds});
 }
 
 const std::vector<std::string> &PartnerMods() noexcept

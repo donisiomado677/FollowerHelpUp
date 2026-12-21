@@ -15,6 +15,7 @@
 
 #include <functional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace RE
@@ -49,6 +50,15 @@ void InstallPartners();
 void RefusePartner(std::uint32_t id);
 // Its name, for the log; empty when none has them.
 [[nodiscard]] std::string PartnerOf(std::uint32_t id);
+
+// Case B (game/Outcomes.h): the mods that take the player's lost fall, by a
+// file of theirs (Data\SKSE\Plugins\FollowerHelpUp\Takers\<name>.txt).
+[[nodiscard]] const std::vector<std::string> &TakerMods() noexcept;
+// Told to every mod that listens; the fallen is the sender. Go out at the
+// next flush. Any thread.
+void SayFell(std::uint32_t id);
+void SayRose(std::uint32_t id, std::string_view how, float seconds);
+void SayDefeat(std::uint32_t id, float seconds);
 
 // Please raise. False when none has them down. Goes out at the next flush.
 bool AskPartner(RE::Actor *actor, float healthShare);

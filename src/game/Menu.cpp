@@ -284,6 +284,19 @@ void __stdcall RenderCompatibility()
         Im::Separator();
         Note("Use only one defeat mod at a time.");
     }
+    // Mods that take a lost fall of Fall instead of dying instead of death
+    // (Revenge and Respawn by its own handshake, the rest by the API's case B).
+    std::vector<std::string> takers;
+    if (RevengeRespawnPaired())
+        takers.emplace_back("Revenge and Respawn");
+    else
+        takers = TakerMods();
+    for (const std::string &mod : takers)
+    {
+        Im::Separator();
+        Im::Text("%s detected", mod.c_str());
+        Note("With \"Fall instead of dying\" on, it takes your fall when nobody can help you up, instead of death.");
+    }
     // Said only in the log until rc3 (review of rc1).
     if (const std::string trouble = RunOrderSourceTrouble(); !trouble.empty())
     {
