@@ -5,6 +5,7 @@
 #include "game/OwnFall.h"
 
 #include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <numbers>
 
@@ -30,6 +31,12 @@ std::atomic<float> g_stickY{0.0f};
 
 bool g_turned = false; // this fall's camera was turned: said once
 bool g_said = false;   // this fall's camera was said to turn
+// The game's own pitch, as the camera was made with it: its Begin (AE 50714)
+// does not set it again, so a pitch the player turned to is put back at the
+// next camera's first frame -- a death, a knockdown, another's bleedout keep
+// the game's view.
+float g_gamePitch = 0.5235988f;
+std::chrono::steady_clock::time_point g_lastSaid{};
 
 bool BleedoutCameraUp()
 {
@@ -79,6 +86,7 @@ struct CameraUpdate
             const bool lying = OwnFallLying();
             if (*firstFrame != 0)
             {
+                state->pitch = g_gamePitch;
                 g_turned = false;
                 g_said = false;
                 g_mouseX = 0;
@@ -96,8 +104,9 @@ struct CameraUpdate
             LookInput in;
             in.mouseX = g_mouseX.exchange(0);
             in.mouseY = g_mouseY.exchange(0);
-            in.stickX = g_stickX.load();
-            in.stickY = g_stickY.load();
+            // Taken once: a stick back at the centre may send nothing more.
+            in.stickX = g_stickX.exchange(0.0f);
+            in.stickY = g_stickY.exchange(0.0f);
             if (lying && in.Any())
             {
                 const ViewAngles view =
@@ -105,11 +114,13 @@ struct CameraUpdate
                 state->randHeading = view.heading;
                 state->pitch = view.pitch;
                 state->rotationMtx = RE::NiMatrix3{}; // the identity: built anew this frame
-                if (!g_turned)
+                const auto now = std::chrono::steady_clock::now();
+                if (!g_turned || now - g_lastSaid >= std::chrono::seconds(2))
                 {
+                    log::info("camera: {} by the player (heading {:.0f}, pitch {:.0f})",
+                              g_turned ? "turning" : "turned", Degrees(view.heading), Degrees(view.pitch));
                     g_turned = true;
-                    log::info("camera: turned by the player (heading {:.0f}, pitch {:.0f})", Degrees(view.heading),
-                              Degrees(view.pitch));
+                    g_lastSaid = now;
                 }
             }
         }
@@ -130,6 +141,9 @@ void InstallDownCamera()
         log::info("camera: left as the game has it on VR");
         return;
     }
+    if (auto *camera = RE::PlayerCamera::GetSingleton())
+        if (auto *state = camera->cameraStates[RE::CameraState::kBleedout].get())
+            g_gamePitch = static_cast<RE::BleedoutCameraState *>(state)->pitch;
     REL::Relocation<std::uintptr_t> table{RE::VTABLE_BleedoutCameraState[0]};
     CameraUpdate::original = table.write_vfunc(0x3, CameraUpdate::Thunk);
     if (auto *input = RE::BSInputDeviceManager::GetSingleton())

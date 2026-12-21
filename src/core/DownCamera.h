@@ -19,7 +19,7 @@ inline constexpr float kDownCameraStickRadiansPerSecond = 2.5f;
 // Less off centre than this, the stick is taken as resting.
 inline constexpr float kDownCameraStickDead = 0.15f;
 // How far it looks up and down: the game's own is 30 degrees down (0.52).
-inline constexpr float kDownCameraPitchMin = -0.17f; // 10 degrees up
+inline constexpr float kDownCameraPitchMin = 0.0f;   // level: lower, it is under the ground by one lying
 inline constexpr float kDownCameraPitchMax = 1.40f;  // 80 degrees down
 
 // The game's angles: heading round the player, pitch down from level.
