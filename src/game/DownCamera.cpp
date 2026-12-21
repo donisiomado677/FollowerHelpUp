@@ -66,6 +66,21 @@ std::chrono::steady_clock::time_point g_lastSaid{};
 using CollisionFn = bool (*)(RE::TESCamera *, RE::NiPoint3 *, bool);
 CollisionFn g_collision = nullptr;
 
+// The game's look settings, read as each camera begins: the menu may have
+// changed them since.
+LookFeel g_feel;
+
+LookFeel ReadFeel()
+{
+    auto *prefs = RE::INIPrefSettingCollection::GetSingleton();
+    const auto read = [prefs](const char *name) { return prefs ? prefs->GetSetting(name) : nullptr; };
+    const auto *mouse = read("fMouseHeadingSensitivity:Controls");
+    const auto *stick = read("fGamepadHeadingSensitivity:Controls");
+    const auto *invert = read("bInvertYValues:Controls");
+    return FeelFromGame(mouse ? mouse->GetFloat() : kGameMouseSensitivity,
+                        stick ? stick->GetFloat() : kGameStickSensitivity, invert && invert->GetBool());
+}
+
 bool BleedoutCameraUp()
 {
     const auto *camera = RE::PlayerCamera::GetSingleton();
@@ -146,6 +161,7 @@ struct CameraUpdate
             if (lying && !g_applied)
             {
                 g_applied = true;
+                g_feel = ReadFeel();
                 if (g_chosen)
                 {
                     state->pitch = g_chosenPitch;
@@ -160,8 +176,10 @@ struct CameraUpdate
             {
                 g_said = true;
                 log::info("camera: the player is down -- the mouse and the right stick turn the camera, the wheel "
-                          "brings it nearer or further (heading {:.0f}, pitch {:.0f}, distance {:.0f}){}",
+                          "brings it nearer or further (heading {:.0f}, pitch {:.0f}, distance {:.0f}; the game's "
+                          "look: mouse x{:.2f}, stick x{:.2f}, Y {}){}",
                           Degrees(std::fmod(state->randHeading, kTwoPi)), Degrees(state->pitch), g_wantZoom,
+                          g_feel.mouse, g_feel.stick, g_feel.invertY ? "inverted" : "as is",
                           g_collision ? "" : "; by a wall the game turns it as before");
             }
             LookInput in;
@@ -176,7 +194,7 @@ struct CameraUpdate
                 if (in.Any())
                 {
                     const ViewAngles view =
-                        TurnDownView({state->randHeading, state->pitch}, in, RE::GetSecondsSinceLastFrame());
+                        TurnDownView({state->randHeading, state->pitch}, in, RE::GetSecondsSinceLastFrame(), g_feel);
                     state->randHeading = view.heading;
                     state->pitch = view.pitch;
                     state->rotationMtx = RE::NiMatrix3{};

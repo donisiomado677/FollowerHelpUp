@@ -52,9 +52,24 @@ struct LookInput
     [[nodiscard]] bool Any() const noexcept;
 };
 
+// The game's own look settings (SkyrimPrefs.ini, [Controls]): the turns above
+// are tuned at their defaults, and go with them.
+inline constexpr float kGameMouseSensitivity = 0.0125f; // fMouseHeadingSensitivity
+inline constexpr float kGameStickSensitivity = 0.6667f; // fGamepadHeadingSensitivity
+struct LookFeel
+{
+    float mouse{1.0f}; // times the tuned turn
+    float stick{1.0f};
+    bool invertY{false}; // bInvertYValues
+};
+// Values that make no sense count as the defaults.
+[[nodiscard]] LookFeel FeelFromGame(float mouseSensitivity, float stickSensitivity, bool invertY) noexcept;
+
 // The view after one frame of `seconds` with that input. Mouse and stick to
-// the right turn the heading up, up looks up (the pitch down).
-[[nodiscard]] ViewAngles TurnDownView(ViewAngles view, const LookInput &in, float seconds) noexcept;
+// the right turn the heading up, up looks up (the pitch down); inverted, the
+// other way up.
+[[nodiscard]] ViewAngles TurnDownView(ViewAngles view, const LookInput &in, float seconds,
+                                      const LookFeel &feel = {}) noexcept;
 
 // The distance after `notches` of the wheel (up positive), within the limits.
 [[nodiscard]] float ZoomByWheel(float zoom, int notches) noexcept;

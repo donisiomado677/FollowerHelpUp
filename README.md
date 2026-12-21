@@ -50,6 +50,8 @@ they do with the animations off.
 - **The mod's own *Fall instead of dying*.** Off by default, and only there without a defeat mod. A
   killing blow in a fight puts you down. You get up when a follower helps or heals you, or when the
   fight is won. If nobody comes within 20 seconds, you die. You cannot save while you are down.
+  While you lie there, the mouse or the right stick turns the camera round you and the wheel brings it
+  nearer or further, so you can watch the fight and who comes for you.
 
 ## Settings
 
@@ -79,6 +81,8 @@ An update keeps your settings.
 ## New in 0.5.0 (not released yet)
 
 - The help-up animation now plays when Death Alternative or Acheron put you down.
+- Down by *Fall instead of dying*, you can turn the camera with the mouse or the right stick and move
+  it nearer or further with the wheel. By a wall it comes in instead of jumping round.
 - Defeat mods can connect to Follower Help Up by themselves: their author adds a few lines, and
   followers come to raise you or each other in that mod's falls, with the animation. How:
   [MODDING.md](MODDING.md), "The API".

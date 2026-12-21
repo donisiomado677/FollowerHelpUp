@@ -120,6 +120,31 @@ TEST_CASE("down camera: it comes in at once and goes back out smoothly", "[down-
     REQUIRE_THAT(EaseZoom(150.0f, 400.0f, 0.0f), WithinAbs(150.0, 1e-5));
 }
 
+TEST_CASE("down camera: the game's look sensitivity and invert-Y are followed", "[down-camera]")
+{
+    // The game's defaults: as tuned.
+    const LookFeel plain = FeelFromGame(kGameMouseSensitivity, kGameStickSensitivity, false);
+    REQUIRE_THAT(plain.mouse, WithinAbs(1.0, 1e-5));
+    REQUIRE_THAT(plain.stick, WithinAbs(1.0, 1e-5));
+    // Twice the game's sensitivity turns twice as far.
+    LookInput in;
+    in.mouseX = 100;
+    in.mouseY = 40;
+    in.stickX = 1.0f;
+    const LookFeel fast = FeelFromGame(2.0f * kGameMouseSensitivity, 2.0f * kGameStickSensitivity, false);
+    const ViewAngles twice = TurnDownView({1.0f, 0.5f}, in, 0.1f, fast);
+    REQUIRE_THAT(twice.heading,
+                 WithinAbs(1.0 + 2 * (100 * kDownCameraMouseRadians + kDownCameraStickRadiansPerSecond * 0.1), 1e-4));
+    REQUIRE_THAT(twice.pitch, WithinAbs(0.5 + 2 * 40 * kDownCameraMouseRadians, 1e-4));
+    // Inverted: the mouse towards the player looks up.
+    const ViewAngles inverted = TurnDownView({1.0f, 0.5f}, in, 0.1f, FeelFromGame(kGameMouseSensitivity, kGameStickSensitivity, true));
+    REQUIRE_THAT(inverted.pitch, WithinAbs(0.5 - 40 * kDownCameraMouseRadians, 1e-4));
+    // Nonsense in the ini: as tuned.
+    const LookFeel odd = FeelFromGame(0.0f, -1.0f, false);
+    REQUIRE_THAT(odd.mouse, WithinAbs(1.0, 1e-5));
+    REQUIRE_THAT(odd.stick, WithinAbs(1.0, 1e-5));
+}
+
 TEST_CASE("down camera: any input at all is told", "[down-camera]")
 {
     REQUIRE_FALSE(LookInput{}.Any());

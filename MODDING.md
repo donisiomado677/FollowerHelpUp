@@ -28,6 +28,7 @@ All of it is in memory. Whatever a save could hold is taken off before every sav
 | Enemies of the fall | a target that is down, or none, is changed to the nearest of your side on their feet | while the player is down |
 | Player | essential | as long as *Fall instead of dying* is on |
 | Player | no-bleedout-recovery, saving switched off | while down by *Fall instead of dying* |
+| The game's bleedout camera | its heading, pitch and distance, from the mouse, the right stick and the wheel; brought in by a wall (`BleedoutCameraState::Update`, vtable slot 3, runs first); the game's pitch and distance put back as each such camera begins | while down by *Fall instead of dying* |
 
 Forms made at run time (a package, a shader) use the ids `FF3E0800` to `FF3E10FF`.
 
