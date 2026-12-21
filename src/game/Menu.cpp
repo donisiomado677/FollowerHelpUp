@@ -3,6 +3,7 @@
 #include "core/Distances.h"
 #include "core/Keys.h"
 #include "core/OwnFall.h"
+#include "game/DownCamera.h"
 #include "game/Glow.h"
 #include "game/HelpUp.h"
 #include "game/HelpUpPair.h"
@@ -137,10 +138,15 @@ void __stdcall Render()
         }
         const bool taken = RevengeRespawnPaired() || !TakerMods().empty();
         Note(fmt::format("A killing blow in a fight puts you down. You get up when a follower helps or heals you, or "
-                         "the fight is won. No help for {:.0f} s: {}.",
+                         "the fight is won. No help for {:.0f} s: {}. No saving while down.{}",
                          CurrentSettings().fallWaitSeconds,
-                         taken ? "a mod takes your fall (see Compatibility)" : "you die"));
+                         taken ? "a mod takes your fall (see Compatibility)" : "you die",
+                         DownCameraOn() ? " The mouse or the right stick turns the camera, the wheel moves it nearer."
+                                        : ""));
     }
+    // A death-alternative mod this mod does not help with (Compatibility names it).
+    else
+        Note("Your defeat mod is not supported: followers help each other up, but not you. See Compatibility.");
     bool playerHelps = CurrentDistances().playerHelps;
     if (Im::Checkbox("You help followers up", &playerHelps))
     {
@@ -248,60 +254,81 @@ void __stdcall RenderAnimations()
         Note("The animations failed and are off until you restart the game. See AnimationInjector.log.");
 }
 
-// The defeat mods found in this load order, and what to set in each. Only
-// those found: a list of every supported one would read as if they worked
-// together.
+// One mod found: its name and what it is to this mod, then a grey line.
+void FoundMod(std::size_t &shown, const std::string &name, const char *status, const std::string &note)
+{
+    if (shown++ != 0)
+        Im::Separator();
+    Im::TextWrapped("%s", fmt::format("{}: {}", name, status).c_str());
+    Note(note);
+}
+
+// The mods found in this load order that put the player down or take their
+// fall, each with its status and what to set in it. Only those found: a list
+// of every supported one would read as if they worked together.
 void __stdcall RenderCompatibility()
 {
-    std::size_t found = 0;
+    const bool ownFallOn = [] {
+        const auto lock = LockState();
+        return CurrentDistances().ownFall;
+    }();
+    std::size_t shown = 0;
+    std::size_t defeat = 0; // mods that put the player down: one at a time
     for (const DefeatMod &mod : SupportedDefeatMods())
     {
         if (!mod.loaded)
             continue;
-        if (found++ != 0)
-            Im::Separator();
-        Im::Text("%s detected", mod.name);
-        Note(mod.advice);
+        ++defeat;
+        FoundMod(shown, mod.name, "detected, supported",
+                 fmt::format("Followers help you up when it puts you down. {}", mod.advice));
     }
-    // Those that speak the API (game/Partners.h), the unsupported ones' names too.
+    // Those that speak the API (game/Partners.h).
     for (const std::string &mod : PartnerMods())
     {
-        if (found++ != 0)
-            Im::Separator();
-        Im::Text("%s detected", mod.c_str());
-        Note("Connected to Follower Help Up by its author.");
+        ++defeat;
+        FoundMod(shown, mod, "detected, connected", "Connected by its author: followers help you up when it puts you down.");
     }
-    if (found == 0 && AnyDeathModPresent())
+    for (const std::string &mod : UnsupportedDeathMods())
     {
-        Im::TextWrapped("%s", "Your defeat mod is not supported.");
-        Note("Followers help each other up, but not you.");
+        ++defeat;
+        FoundMod(shown, mod, "detected, not supported",
+                 "Followers help each other up, but not you. \"Fall instead of dying\" is off.");
     }
-    else if (found == 0)
+    if (RevengeRespawnTooOld())
+    {
+        ++defeat;
+        FoundMod(shown, "Revenge and Respawn", "detected, too old",
+                 "Version 1.4 or later takes your fall when nobody can help you up. Until you update it, \"Fall "
+                 "instead of dying\" is off.");
+    }
+    // Mods that take a lost fall of Fall instead of dying instead of death
+    // (Revenge and Respawn by its own handshake, the rest by the API's case B).
+    std::vector<std::string> takers;
+    if (RevengeRespawnPaired())
+        takers.emplace_back("Revenge and Respawn");
+    else
+        takers = TakerMods();
+    for (const std::string &mod : takers)
+    {
+        if (defeat != 0)
+            FoundMod(shown, mod, "detected, not used",
+                     "It takes the fall of \"Fall instead of dying\", which is off beside a defeat mod.");
+        else if (ownFallOn)
+            FoundMod(shown, mod, "detected, connected", "Takes your fall when nobody can help you up, instead of death.");
+        else
+            FoundMod(shown, mod, "detected, connected",
+                     "Switch on \"Fall instead of dying\" in Settings: then it takes your fall when nobody can help you "
+                     "up, instead of death.");
+    }
+    if (shown == 0)
     {
         Im::TextWrapped("%s", "No defeat mod installed.");
         Note("Followers can help you up too: switch on \"Fall instead of dying\" in Settings.");
     }
-    else if (found > 1)
+    else if (defeat > 1)
     {
         Im::Separator();
         Note("Use only one defeat mod at a time.");
-    }
-    // Mods that take a lost fall of Fall instead of dying instead of death
-    // (Revenge and Respawn by its own handshake, the rest by the API's case B).
-    // Not beside a defeat mod: there Fall instead of dying cannot be on.
-    std::vector<std::string> takers;
-    if (!AnyDeathModPresent())
-    {
-        if (RevengeRespawnPaired())
-            takers.emplace_back("Revenge and Respawn");
-        else
-            takers = TakerMods();
-    }
-    for (const std::string &mod : takers)
-    {
-        Im::Separator();
-        Im::Text("%s detected", mod.c_str());
-        Note("With \"Fall instead of dying\" on, it takes your fall when nobody can help you up, instead of death.");
     }
     // Said only in the log until rc3 (review of rc1).
     if (const std::string trouble = RunOrderSourceTrouble(); !trouble.empty())
@@ -404,8 +431,10 @@ void __stdcall RenderBalance()
     // Only where the own fall can be had at all, as its switch on Settings.
     if (!AnyDefeatModLoaded() && !AnyDeathModPresent())
     {
+        const bool taken = RevengeRespawnPaired() || !TakerMods().empty();
         done |= SecondsSlider("Fallen: wait for a helper",
-                              "\"Fall instead of dying\": how long before you die without help.",
+                              taken ? "\"Fall instead of dying\": how long before a mod takes your fall."
+                                    : "\"Fall instead of dying\": how long before you die without help.",
                               b.fallWaitSeconds, 5.0, 60.0, /*whole*/ true);
         Im::Separator();
     }

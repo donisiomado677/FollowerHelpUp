@@ -65,7 +65,7 @@ Open SKSE Menu Framework, **Follower Help Up**:
 | Settings | who helps whom, the glow, how far each follower runs |
 | Balance | health, stamina, times and the other numbers |
 | Animations | on or off, and the key |
-| Compatibility | the defeat mod found and what to set in it |
+| Compatibility | the defeat and respawn mods found, whether each is supported, and what to set in it |
 
 An update keeps your settings.
 

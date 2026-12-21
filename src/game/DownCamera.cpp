@@ -249,7 +249,14 @@ struct CameraUpdate
     static inline REL::Relocation<decltype(Thunk)> original;
 };
 
+std::atomic<bool> g_installed{false};
+
 } // namespace
+
+bool DownCameraOn() noexcept
+{
+    return g_installed.load();
+}
 
 void InstallDownCamera()
 {
@@ -277,6 +284,7 @@ void InstallDownCamera()
     g_collision = reinterpret_cast<CollisionFn>(REL::ID(50832).address());
     REL::Relocation<std::uintptr_t> table{RE::VTABLE_BleedoutCameraState[0]};
     CameraUpdate::original = table.write_vfunc(0x3, CameraUpdate::Thunk);
+    g_installed = true;
     if (auto *input = RE::BSInputDeviceManager::GetSingleton())
         input->AddEventSink(&g_sink);
     log::info("camera: while the own fall holds the player down, the mouse and the right stick turn the game's camera "

@@ -9,12 +9,15 @@
 // OwnFallLying). The
 // game still begins and ends that camera itself -- going down, standing up,
 // first person before and after -- and every other bleedout is left alone.
-// SE and AE; nothing on VR.
+// On 1.6.1170 only, and not beside a defeat mod (where our fall never comes).
 
 namespace fhu::game
 {
 
-// Once, after the game's data is loaded.
+// Once, after the game's data is loaded (after InstallOwnFall).
 void InstallDownCamera();
+
+// It was installed: the menu says what the camera does while down.
+[[nodiscard]] bool DownCameraOn() noexcept;
 
 } // namespace fhu::game

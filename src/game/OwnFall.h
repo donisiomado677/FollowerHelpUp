@@ -14,7 +14,9 @@
 
 #include "core/OwnFall.h"
 
+#include <string>
 #include <string_view>
+#include <vector>
 
 namespace fhu::game
 {
@@ -29,6 +31,11 @@ void InstallOwnFall();
 
 // Revenge and Respawn's two globals were found: it takes a lost fall.
 [[nodiscard]] bool RevengeRespawnPaired() noexcept;
+// Revenge and Respawn without them: a version before 1.4 (the own fall is off).
+[[nodiscard]] bool RevengeRespawnTooOld() noexcept;
+// The death-alternative mods found that this mod does not support, by name
+// (not Revenge and Respawn, not the API's partners). Any thread.
+[[nodiscard]] std::vector<std::string> UnsupportedDeathMods();
 
 // The player's fall is lost: being let die, or handed over. Any thread.
 [[nodiscard]] bool PlayerFallLost() noexcept;

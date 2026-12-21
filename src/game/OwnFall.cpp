@@ -18,6 +18,7 @@
 #include <mutex>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace fhu::game
 {
@@ -28,16 +29,28 @@ namespace
 // (studied 2026-12-12/13).
 // With any of them the own fall stays off: they decide what a fall is, and
 // some write the same essential flag.
-constexpr const char *kOtherDeathPlugins[] = {"DeathDefianceSystem.esl", "LastManStanding.esp", "StayInTheFight.esp"};
+struct Plugin
+{
+    const char *file;
+    const char *name; // for the menu
+};
+constexpr Plugin kOtherDeathPlugins[] = {{"DeathDefianceSystem.esl", "Death Defiance System"},
+                                         {"LastManStanding.esp", "Last Man Standing"},
+                                         {"StayInTheFight.esp", "Stay in the Fight"}};
 struct Dll
 {
     const wchar_t *file;
     const char *name;
 };
-constexpr Dll kOtherDeathDlls[] = {{L"PriceOfDefeat.dll", "PriceOfDefeat.dll"},
-                                   {L"PlayerSelfRevive.dll", "PlayerSelfRevive.dll"}};
+constexpr Dll kOtherDeathDlls[] = {{L"PriceOfDefeat.dll", "Price of Defeat"},
+                                   {L"PlayerSelfRevive.dll", "Player Self Revive"}};
 
 std::atomic<bool> g_otherDeathMod{false};
+// The unsupported ones found, by name, for the menu (written once at data load).
+std::mutex g_otherNamesLock;
+std::vector<std::string> g_otherNames;
+// RevengeRespawn.esp without the handshake: a version before 1.4.
+std::atomic<bool> g_oldRevengeRespawn{false};
 // Revenge and Respawn (RevengeRespawn.esp, the respawn mod whose player script
 // waits to be told): its two handshake globals, found at data load, and whether
 // it is paired. RevengeRespawn.esp in the load order without them is an older
@@ -621,11 +634,15 @@ void LoseFall(RE::PlayerCharacter *player, const char *why)
 void InstallOwnFall()
 {
     std::string found;
+    std::vector<std::string> names;
     if (auto *data = RE::TESDataHandler::GetSingleton())
     {
-        for (const char *plugin : kOtherDeathPlugins)
-            if (data->LookupModByName(plugin))
-                found += fmt::format("{}{}", found.empty() ? "" : ", ", plugin);
+        for (const Plugin &plugin : kOtherDeathPlugins)
+            if (data->LookupModByName(plugin.file))
+            {
+                found += fmt::format("{}{}", found.empty() ? "" : ", ", plugin.file);
+                names.emplace_back(plugin.name);
+            }
         // Revenge and Respawn (RevengeRespawn.esp): paired when its two
         // handshake globals are there; without them it is an older Revenge and
         // Respawn that cannot be handed a defeat, so it counts as any other
@@ -645,6 +662,7 @@ void InstallOwnFall()
                 g_rrState = nullptr;
                 g_rrTaken = nullptr;
                 found += fmt::format("{}{}", found.empty() ? "" : ", ", "RevengeRespawn.esp (old, no handshake)");
+                g_oldRevengeRespawn = true;
             }
         }
         g_brawl = data->LookupForm<RE::TESQuest>(0x47AE6, "Skyrim.esm");
@@ -654,7 +672,14 @@ void InstallOwnFall()
     }
     for (const Dll &dll : kOtherDeathDlls)
         if (REX::W32::GetModuleHandleW(dll.file))
+        {
             found += fmt::format("{}{}", found.empty() ? "" : ", ", dll.name);
+            names.emplace_back(dll.name);
+        }
+    {
+        const std::scoped_lock lock(g_otherNamesLock);
+        g_otherNames = std::move(names);
+    }
     // One that speaks the API says by a file that it is there (game/Partners.h).
     for (const std::string &mod : PartnerMods())
         found += fmt::format("{}{}", found.empty() ? "" : ", ", mod);
@@ -702,6 +727,17 @@ bool HearDefeatTaken(std::string_view mod)
     g_takerName = std::string(mod);
     g_defeatTaken = true;
     return true;
+}
+
+std::vector<std::string> UnsupportedDeathMods()
+{
+    const std::scoped_lock lock(g_otherNamesLock);
+    return g_otherNames;
+}
+
+bool RevengeRespawnTooOld() noexcept
+{
+    return g_oldRevengeRespawn.load();
 }
 
 bool AnyDeathModPresent() noexcept
