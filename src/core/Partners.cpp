@@ -151,3 +151,20 @@ bool PartnerFalls::End(ActorId id, std::string_view mod)
 }
 
 } // namespace fhu
+
+namespace fhu
+{
+
+void SlowMods::Note(std::string_view mod, bool slow)
+{
+    std::erase_if(slow_, [mod](const std::string &name) { return SameName(name, mod); });
+    if (slow)
+        slow_.emplace_back(mod);
+}
+
+bool SlowMods::Slow(std::string_view mod) const noexcept
+{
+    return std::ranges::any_of(slow_, [mod](const std::string &name) { return SameName(name, mod); });
+}
+
+} // namespace fhu

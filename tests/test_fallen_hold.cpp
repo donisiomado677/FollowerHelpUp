@@ -197,3 +197,32 @@ TEST_CASE("the first answer stands", "[hold]")
     REQUIRE(answer.upAt == 0.25f);
     REQUIRE(ReadAnswer(answer) == Answer::Up);
 }
+
+TEST_CASE("how fast a mod answered", "[hold]")
+{
+    RaiseAnswer fast{.hold = Hold::Partner};
+    StepAnswer(fast, {.holds = true}, 0.1f);
+    REQUIRE(PaceOf(fast) == Pace::NotYet);
+    StepAnswer(fast, {.holds = false, .saidUp = true}, 0.02f);
+    REQUIRE(PaceOf(fast) == Pace::InTime);
+
+    // Up, but 4 s on (way 3 of the test mod).
+    RaiseAnswer upLate{.hold = Hold::Partner};
+    StepAnswer(upLate, {.holds = true}, 4.0f);
+    StepAnswer(upLate, {.holds = false, .saidUp = true}, 0.02f);
+    REQUIRE(PaceOf(upLate) == Pace::TooLate);
+
+    // Nothing in 2 s: too late, whatever comes after.
+    RaiseAnswer silent{.hold = Hold::Partner};
+    StepAnswer(silent, {.holds = true}, 1.9f);
+    REQUIRE(PaceOf(silent) == Pace::NotYet);
+    StepAnswer(silent, {.holds = true}, 0.2f);
+    REQUIRE(PaceOf(silent) == Pace::TooLate);
+
+    // "Lost": an answer of its own, not a slow one.
+    RaiseAnswer lost{.hold = Hold::Partner};
+    StepAnswer(lost, {.holds = false}, 0.02f);
+    REQUIRE(PaceOf(lost) == Pace::NotYet);
+    StepAnswer(lost, {.holds = false}, 3.0f);
+    REQUIRE(PaceOf(lost) == Pace::NotYet);
+}

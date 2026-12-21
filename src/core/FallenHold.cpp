@@ -75,6 +75,15 @@ Answer ReadAnswer(const RaiseAnswer &answer) noexcept
     return answer.upAt >= 0.0f ? Answer::Up : Answer::Waiting;
 }
 
+Pace PaceOf(const RaiseAnswer &answer) noexcept
+{
+    if (answer.lost)
+        return Pace::NotYet;
+    if (answer.upAt >= 0.0f)
+        return ReadAnswer(answer) == Answer::Up ? Pace::InTime : Pace::TooLate;
+    return ReadAnswer(answer) == Answer::Late ? Pace::TooLate : Pace::NotYet;
+}
+
 bool KeepsOnMark(const RaiseAnswer &answer) noexcept
 {
     return answer.clock <= kKeptOnMark;

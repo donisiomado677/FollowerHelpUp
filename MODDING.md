@@ -109,7 +109,8 @@ The sender is always the fallen actor, and the string always your mod's name.
   with a standing actor until the question is left unanswered.
 - **After a load say it again** if they are still down. Nothing of it is kept in the save.
 - **On `FHU_Raise` stand them up as you always do, and say `FHU_Up` as you begin.** The animation starts that
-  moment, over your own. Over 2 seconds after the question, or with them on their feet already, there is none.
+  moment, over your own. Over 2 seconds after the question, or with them on their feet already, there is none,
+  and none for your falls after it either, until you answer in time once more.
   No answer in 10 seconds: the fall is forgotten until you say `FHU_Down` again.
 - Switch saving off while the player lies in a pose (`Game.SetInChargen(true, false, false)` in Papyrus, and all
   three false again as they stand). Once such a save is loaded, their graph refuses the pose for some seconds, and

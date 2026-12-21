@@ -38,7 +38,13 @@ void NoteAnimation(std::uint32_t id, bool played, const char *why);
 // the log once it is there.
 void WatchRaiseAnswers();
 
-// A load or a new game.
+// Down by a mod that answered too late the last time: no animation for them,
+// and the helper is not put by them (core/Partners.h, SlowMods).
+[[nodiscard]] bool PartnerSlow(RE::Actor *fallen);
+// The mod said "up" only once they stood: as slow as one that answered late.
+void StoodBeforeAnswer(std::uint32_t id);
+
+// A load or a new game. What is known of slow mods stays.
 void ForgetRaiseAnswers();
 
 } // namespace fhu::game

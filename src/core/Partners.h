@@ -89,4 +89,18 @@ class PartnerFalls
     std::vector<ActorId> over_;
 };
 
+// The mods that answered a raise too late for its animation the last time
+// (core/FallenHold.h, PaceOf): raised without one, and the helper not put on
+// the mark, until one of them answers in time again. Kept until the game is
+// closed.
+class SlowMods
+{
+  public:
+    void Note(std::string_view mod, bool slow);
+    [[nodiscard]] bool Slow(std::string_view mod) const noexcept;
+
+  private:
+    std::vector<std::string> slow_;
+};
+
 } // namespace fhu

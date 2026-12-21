@@ -204,3 +204,15 @@ TEST_CASE("a load forgets it all", "[partners]")
     REQUIRE_FALSE(falls.Over(0x14));
     REQUIRE_FALSE(falls.SaidUp(0x14));
 }
+
+TEST_CASE("a mod that answered too late is remembered until it answers in time", "[partners]")
+{
+    SlowMods slow;
+    REQUIRE_FALSE(slow.Slow("One"));
+    slow.Note("One", true);
+    REQUIRE(slow.Slow("one"));
+    REQUIRE_FALSE(slow.Slow("Two"));
+    slow.Note("ONE", true);
+    slow.Note("one", false);
+    REQUIRE_FALSE(slow.Slow("One"));
+}

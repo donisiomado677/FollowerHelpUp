@@ -567,6 +567,8 @@ const char *WhyNoPair(RE::Actor *fallen, RE::Actor *helper, bool cameraToo)
     const Hold hold = HoldOf(fallen);
     if (!PairSuits(hold, player, player && PlayerDownByOwnFall()))
         return "not a fall it suits";
+    if (hold == Hold::Partner && PartnerSlow(fallen))
+        return "the mod that has them down answered too late the last time";
     if (AnswersRaise(hold) && Sprawled(fallen))
         return "the fallen is knocked over, not in the bleedout pose";
     // The animation is stepped from the player's update. Should the mod have
@@ -704,7 +706,10 @@ PairStep StepPair(PairRun &run, float seconds, bool helperDown, bool helperKnock
                 const float head = HeadHeight(fallen);
                 log::info("pair: {} is said to be up; the head {:.0f} over the feet", NameAndId(fallen), head);
                 if (head >= kUprightHead)
+                {
+                    StoodBeforeAnswer(fallen->GetFormID());
                     return Ended(run, PairStep::NoPlay, "the mod said \"up\" only once they stood");
+                }
             }
             // Not kept on the mark any more, the helper may have walked off.
             if (!KeepsOnMark(*answer) && !FitsFromHere(fallen, helper))

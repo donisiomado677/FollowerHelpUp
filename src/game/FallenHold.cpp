@@ -24,11 +24,14 @@ struct Asked
     std::uint32_t id{0};
     RE::ActorHandle actor;
     RaiseAnswer answer;
-    std::string by; // who was asked, for the log
+    std::string by;  // who was asked, for the log
+    std::string mod; // a partner's name
+    bool judged{false};        // how fast it answered
     bool told{false};          // that they are up
     bool animationTold{false}; // whether it played
 };
 std::vector<Asked> g_asked;
+SlowMods g_slow;
 constexpr float kWatchedFor = 10.0f;
 
 double SteadySeconds()
@@ -40,6 +43,19 @@ double SteadySeconds()
 // slow motion.
 double g_watchedAt = 0.0;
 constexpr double kLongestFrame = 0.25;
+
+void NoteSlow(const std::string &mod, bool slow)
+{
+    if (g_slow.Slow(mod) == slow)
+        return;
+    g_slow.Note(mod, slow);
+    if (slow)
+        log::info("raise: \"{}\" answered too late for the animation -- from now on it is raised without one, and the "
+                  "helper is not put by them, until it answers in time again",
+                  mod);
+    else
+        log::info("raise: \"{}\" answered in time again -- the animation is back", mod);
+}
 
 void Forget(std::uint32_t id)
 {
@@ -77,9 +93,11 @@ bool AskToRaise(Hold hold, RE::Actor *actor, float healthShare)
     if (!actor || !AnswersRaise(hold))
         return false;
     std::string by = ToString(hold);
+    std::string mod;
     if (hold == Hold::Partner)
     {
-        by = fmt::format("\"{}\"", PartnerOf(actor->GetFormID()));
+        mod = PartnerOf(actor->GetFormID());
+        by = fmt::format("\"{}\"", mod);
         if (!AskPartner(actor, healthShare))
             return false;
     }
@@ -94,7 +112,7 @@ bool AskToRaise(Hold hold, RE::Actor *actor, float healthShare)
     Forget(actor->GetFormID());
     if (g_asked.empty())
         g_watchedAt = now;
-    g_asked.push_back({actor->GetFormID(), actor->GetHandle(), {.hold = hold}, by});
+    g_asked.push_back({actor->GetFormID(), actor->GetHandle(), {.hold = hold}, by, mod});
     // Whether the player is updated while the mod holds them (Death
     // Alternative switches their AI off): the animation is stepped from it.
     log::info("raise: {} asked to stand {} up; the player's last frame {:.2f} s ago", by, NameAndId(actor),
@@ -141,6 +159,11 @@ void WatchRaiseAnswers()
         seen.awake = actor->IsAIEnabled();
         StepAnswer(asked.answer, seen, seconds);
         const RaiseAnswer &answer = asked.answer;
+        if (const Pace pace = PaceOf(answer); !asked.mod.empty() && !asked.judged && pace != Pace::NotYet)
+        {
+            asked.judged = true;
+            NoteSlow(asked.mod, pace == Pace::TooLate);
+        }
         if (!asked.told && answer.upAt >= 0.0f)
         {
             asked.told = true;
@@ -157,6 +180,21 @@ void WatchRaiseAnswers()
         if (asked.answer.clock >= kWatchedFor)
             NoteAnimation(asked.id, false, "nothing was heard of it");
     std::erase_if(g_asked, [](const Asked &a) { return a.answer.clock >= kWatchedFor; });
+}
+
+bool PartnerSlow(RE::Actor *fallen)
+{
+    return fallen && HoldOf(fallen) == Hold::Partner && g_slow.Slow(PartnerOf(fallen->GetFormID()));
+}
+
+void StoodBeforeAnswer(std::uint32_t id)
+{
+    const auto found = std::ranges::find(g_asked, id, &Asked::id);
+    if (found != g_asked.end() && !found->mod.empty())
+    {
+        found->judged = true;
+        NoteSlow(found->mod, true);
+    }
 }
 
 void ForgetRaiseAnswers()

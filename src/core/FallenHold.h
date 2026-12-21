@@ -88,4 +88,14 @@ inline constexpr float kUpWithin = 0.5f;
 inline constexpr float kKeptOnMark = 0.5f;
 [[nodiscard]] bool KeepsOnMark(const RaiseAnswer &answer) noexcept;
 
+// Whether the mod answered in time for an animation, once that can be said.
+// "Lost" says nothing of it: there is no answer to come.
+enum class Pace
+{
+    NotYet,
+    InTime,
+    TooLate,
+};
+[[nodiscard]] Pace PaceOf(const RaiseAnswer &answer) noexcept;
+
 } // namespace fhu
