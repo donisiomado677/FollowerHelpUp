@@ -1,124 +1,111 @@
 # Follower Help Up
 
-An SKSE plugin for Skyrim Special Edition. When a follower goes down in a fight, another follower
-runs over, takes them by the hand and pulls them back up. Followers help you up too, and you can
-help them.
+An SKSE plugin for Skyrim Special Edition. When a follower goes down in a fight, another one runs
+over, takes their hand and pulls them back to their feet. They'll do the same for you, and you can
+help them up too.
 
 No ESP, no scripts. Works with any follower framework. Safe to add or remove mid-playthrough.
 
 - **Download:** [Nexus Mods](https://www.nexusmods.com/skyrimspecialedition/mods/202862)
-- **Mod authors:** compatibility, how it works and building are in [MODDING.md](MODDING.md)
+- **Mod authors:** how to hook into it, what it changes in the game, and how to build it are in
+  [MODDING.md](MODDING.md)
 
-## What you need
+## Requirements
 
 - Skyrim SE **1.6.1170** and [SKSE64](https://skse.silverlock.org/)
 - [Address Library for SKSE Plugins](https://www.nexusmods.com/skyrimspecialedition/mods/32444)
-- [SKSE Menu Framework](https://www.nexusmods.com/skyrimspecialedition/mods/120352): the settings
-  and the ring over the fallen
-- Optional: [Animation Injector](https://www.nexusmods.com/skyrimspecialedition/mods/197945) for the
-  help-up animations (tested with 1.1.7 and 1.2.0). No Nemesis or Pandora run
+- [SKSE Menu Framework](https://www.nexusmods.com/skyrimspecialedition/mods/120352)
+- Optional, for the animations: [Animation Injector](https://www.nexusmods.com/skyrimspecialedition/mods/197945)
+  (tested with 1.1.7 and 1.2.0). No Nemesis or Pandora run needed.
 
-On 1.5.97 and VR a follower only helps someone they already stand next to.
+Made and tested on 1.6.1170. Other versions aren't supported yet: on 1.5.97 and VR, followers only
+help someone they're already standing next to.
 
-## How it works
+## How it plays
 
-1. A follower goes down. The nearest one who can help runs over.
-2. They stay by the fallen for 3 seconds while a ring fills.
-3. The ring is full: they pull the fallen up.
+- **Followers look out for each other.** When one goes down, the nearest follower who can help breaks
+  off, runs over and pulls them up. A ring over the downed follower shows how long it takes.
+- **They come for you too.** With *Fall instead of dying* (on by default), a killing blow in combat
+  knocks you down instead of killing you, and your followers rush over to get you back up. If no one
+  reaches you in time, you die for real. You can't save while you're down.
+- **Look around while you're down.** Turn the camera with the mouse or right stick and zoom with the
+  mouse wheel.
+- **You can return the favor.** Stand next to a downed follower until the ring fills to pull them up.
+- **Hand-made animations.** Seven of them, from the front and from either side, for followers and for
+  you. Neither of you can be hurt while one plays.
+- **Getting back up has a price.** You come back on low health, the helper spends stamina, and by
+  default everyone can be helped up once per fight. All of it can be tuned in the menu.
 
-It has a cost: the one raised stands with 30% health, the helper pays 30% stamina, and everyone can
-be raised once per fight. On the way and by the fallen, the helper gets back half of the damage
-taken. A follower under 25% health does not help. All of this can be changed in the menu.
+## Defeat mods
 
-**You help a follower.** Stand by them until the ring is full, then press the key in it (X, or A on
-a gamepad). If the key is dim, try another side. Not pressed for 10 seconds, they stand up anyway, as
-they do with the animations off.
+Follower Help Up works on its own. If you already use a defeat mod, it works with these:
 
-**Followers help you.** This needs one of the two:
+| Mod | What to set in it |
+|---|---|
+| Death Alternative - Your Money or Your Life | nothing |
+| Acheron / Acheron NG | turn off *Defeat Followers alongside Player*, set *Mid Combat Event Chance* to 0% |
+| Shadow of Skyrim | set *Bleedout Style* to Animation and *Bleedout Timer* to 20 s or more, leave *Allow Revive* on. You get back up without the animation with this one |
+| [Revenge and Respawn](https://www.nexusmods.com/skyrimspecialedition/mods/193087) 1.4 or later | nothing. If no one can help you up, it takes over instead of you dying |
 
-- **A defeat mod that puts you down.**
-
-  | Mod | Set in it |
-  |---|---|
-  | Death Alternative - Your Money or Your Life | nothing |
-  | Acheron, Acheron NG | *Defeat Followers alongside Player* off, *Mid Combat Event Chance* 0% |
-  | Shadow of Skyrim | *Bleedout Style*: Animation, *Bleedout Timer*: 20 s or more |
-
-  Any other defeat mod can connect itself (its author follows [MODDING.md](MODDING.md)). Until then,
-  with it followers help each other, but not you.
-
-- **The mod's own *Fall instead of dying*.** On by default; greyed out in the menu when a defeat mod it knows is installed. A
-  killing blow in a fight puts you down. You get up when a follower helps or heals you, or when the
-  fight is won. If nobody comes within 20 seconds, you die, or, with
-  [Revenge and Respawn](https://www.nexusmods.com/skyrimspecialedition/mods/193087) 1.4 or later installed,
-  it takes your fall instead (its older versions count as a defeat mod: *Fall instead of dying* stays
-  off). You cannot save while you are down.
-  While you lie there, the mouse or the right stick turns the camera round you and the wheel brings it
-  nearer or further, so you can watch the fight and who comes for you.
+With Death Alternative, Acheron or Shadow of Skyrim, *Fall instead of dying* is turned off for you.
+Using another defeat mod? Turn off *Fall instead of dying* in the menu. Followers will still help each
+other up, just not you, unless its author has hooked it into Follower Help Up ([MODDING.md](MODDING.md)).
 
 ## Settings
 
-Open SKSE Menu Framework, **Follower Help Up**:
+Everything is under **Follower Help Up** in the SKSE Menu Framework window:
 
-| Page | What is there |
+| Page | What's there |
 |---|---|
-| Settings | who helps whom, the glow, how far each follower runs |
-| Balance | health, stamina, times and the other numbers |
+| Settings | *Fall instead of dying*, *Helping hand*, the glow, and how far each follower will run to help |
+| Balance | health, stamina, timings |
 | Animations | on or off, and the key |
-| Compatibility | the defeat and respawn mods found, whether each is supported, and what to set in it |
+| Compatibility | the defeat mods you have, and what to set in them |
 
-An update keeps your settings.
+Updating the mod keeps your settings.
 
 ## Good to know
 
-- The animations are third person only, and not for creatures. If there is no room (a wall, a steep
-  slope, someone in the way), the fallen simply stands up.
-- The animation also plays when Death Alternative or Acheron put you down. With Shadow of Skyrim you
-  are raised without it.
-- You tremble while down by Death Alternative, and you have Precision? Turn *Apply Hit Impulse* off in
-  Precision's menu. It is between those two mods.
-- In a thick crowd a follower may be held up for a few seconds before they get through.
-- A follower who was not in the fight does not come.
+- Followers who weren't in the fight won't come running.
+- In a big crowd, a follower can get held up for a few seconds.
+- No room for the animation (steep ground, a wall, someone in the way)? They just stand up instead.
+- The animations are third person only, and not for creature followers.
 - Works with Fight With Me: its combat styles are left alone.
+- Death Alternative and Precision: if you shake while you're down, turn off *Apply Hit Impulse* in
+  Precision.
 
-## New in 0.5.0
+## What's new in 0.5.0
 
-- The help-up animation now plays when Death Alternative or Acheron put you down.
-- *Fall instead of dying* is now on by default, in saves from before too. Switch it off in the menu if you
-  don't want it.
-- With *Fall instead of dying* and Revenge and Respawn 1.4 or later, a fall nobody could help you up
-  from goes to Revenge and Respawn instead of death.
-- Down by *Fall instead of dying*, you can turn the camera with the mouse or the right stick and move
-  it nearer or further with the wheel. By a wall it comes in instead of jumping round.
-- Defeat mods can connect to Follower Help Up by themselves: their author adds a few lines, and
-  followers come to raise you or each other in that mod's falls, with the animation. How:
-  [MODDING.md](MODDING.md), "The API".
-- Mods of consequences (injuries, a price, a respawn) can hear how a fall ended: raised by a follower,
-  healed, or up alone after so many seconds. A mod can also take a lost fall instead of death.
-  How: [MODDING.md](MODDING.md), "The API: our fall, your consequence".
+- *Fall instead of dying* is now on by default, in older saves too. You can switch it off in the menu.
+- While you're down, you can look around with the mouse or right stick and zoom with the mouse wheel.
+- The help-up animation now plays when Death Alternative or Acheron knocks you down.
+- Works with Revenge and Respawn 1.4 or later: if no one can help you up, it takes over instead of you
+  dying.
+- A simpler in-game menu.
+- With a long help-up time, the gold glow no longer fades before the ring fills.
+- For mod authors: defeat mods and injury or respawn mods can now connect to Follower Help Up. See
+  [MODDING.md](MODDING.md).
 
-## New in 0.4.1
+Older versions: [releases](https://github.com/donisiomado677/FollowerHelpUp/releases).
 
-- Followers run to the fallen instead of fighting their way over, and get there much more often.
-- Enemies no longer put their weapons away next to you while you are down.
-- A follower just raised gets to their feet before helping the next one.
-- The green and red glow is gone, the gold one stays.
+## Found a bug?
 
-## Something is wrong?
-
-Open an [issue](https://github.com/donisiomado677/FollowerHelpUp/issues) or write on Nexus, and attach
+Open an [issue](https://github.com/donisiomado677/FollowerHelpUp/issues) or post on Nexus, and attach
 `Documents\My Games\Skyrim Special Edition\SKSE\FollowerHelpUp.log`.
 
 ## Credits
 
 - [Animation Injector](https://www.nexusmods.com/skyrimspecialedition/mods/197945) by lSmoothl plays
   the animations. I made them with Animation Tool - HKX Edit, also by lSmoothl.
-- [Follower Tactics](https://github.com/Whocares66-Dev/SkyrimFollowerTactics): the idea was first
-  tried in a fork of it.
-- [Fight With Me](https://github.com/fatalCMD/fight-with-me) was first to walk a follower through a
+- JykeJ, author of [Revenge and Respawn](https://www.nexusmods.com/skyrimspecialedition/mods/193087),
+  built the integration with it.
+- [Follower Tactics](https://github.com/Whocares66-Dev/SkyrimFollowerTactics): the idea was first tried
+  in a fork of it.
+- [Fight With Me](https://github.com/fatalCMD/fight-with-me) was the first to walk a follower through a
   fight with a combat area.
 - [CommonLibSSE-NG](https://github.com/alandtse/CommonLibSSE-NG), [SKSE](https://skse.silverlock.org/)
   and SKSE Menu Framework.
 
-None of the other mods' code is in this one. Licence: GPL-3.0 (`LICENSE`); the notices of the libraries
-inside the DLL are in `THIRD-PARTY-NOTICES.txt`.
+None of the other mods' code is in this one. The code and these texts were written with the help of AI
+(Claude). License: GPL-3.0 (`LICENSE`); the notices for the libraries built into the DLL are in
+`THIRD-PARTY-NOTICES.txt`.
