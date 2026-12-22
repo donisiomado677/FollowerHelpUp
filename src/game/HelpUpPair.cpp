@@ -6,6 +6,7 @@
 #include "core/PairRefusals.h"
 #include "core/PlayClock.h"
 #include "game/FallenHold.h"
+#include "game/HandLoad.h"
 #include "game/Log.h"
 #include "game/OwnFall.h"
 #include "game/PairCamera.h"
@@ -775,6 +776,8 @@ PairStep StepPair(PairRun &run, float seconds, bool helperDown, bool helperKnock
                              : std::string{});
             NoteAnimation(fallen->GetFormID(), true, "");
             g_refusals.Played();
+            EmptyHands(helper);
+            EmptyHands(fallen);
             ToStage(run, PairRun::Stage::Playing);
         }
         // Asked once more only with the fallen still down. Raised for the
@@ -810,7 +813,11 @@ void DropPair(PairRun &run)
     if (run.stage == PairRun::Stage::Playing)
         EndPairCamera();
     if (const auto fallen = run.fallen.get())
+    {
         fallen->SetGraphVariableBool(kTargetVariable, false);
+        FillHands(fallen.get());
+    }
+    FillHands(run.helper.get().get());
 }
 
 } // namespace fhu::game

@@ -51,6 +51,7 @@ target_sources(
         src/core/FallenHold.cpp
         src/core/FollowerKey.cpp
         src/core/Glow.cpp
+        src/core/HandFade.cpp
         src/core/HelpSide.cpp
         src/core/HelpUp.cpp
         src/core/Outcomes.cpp
@@ -89,6 +90,7 @@ if(FHU_TESTS)
             tests/test_fallen_hold.cpp
             tests/test_followerkey.cpp
             tests/test_glow.cpp
+            tests/test_hand_fade.cpp
             tests/test_help_side.cpp
             tests/test_helpup.cpp
             tests/test_keys.cpp
@@ -150,6 +152,7 @@ if(FHU_PLUGIN)
             src/game/DownCamera.cpp
             src/game/FallenHold.cpp
             src/game/Glow.cpp
+            src/game/HandLoad.cpp
             src/game/HelpKey.cpp
             src/game/HelpUp.cpp
             src/game/HelpUpPair.cpp

@@ -91,6 +91,7 @@ Updating the mod keeps your settings.
 - **You go first.** Stand next to a downed follower for a second and a follower still running to them
   leaves it to you.
 - When the ring is full, the key to press takes its place.
+- **Hands are free during the animation.** Drawn weapons and shields are hidden while it plays, then come back.
 - The gold glow is now off by default, in older saves too. You can turn it back on in the menu.
 - Fixed: followers sometimes got up by themselves while a helper was still running to them.
 

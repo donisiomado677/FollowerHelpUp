@@ -9,6 +9,7 @@
 #include "game/FallenHold.h"
 #include "game/FoeTurn.h"
 #include "game/Glow.h"
+#include "game/HandLoad.h"
 #include "game/HelpKey.h"
 #include "game/HelpUpPair.h"
 #include "game/HelpUpRing.h"
@@ -1933,6 +1934,7 @@ void EndAllHelpUps(const char *why)
     }
     if (!g_attempts.empty())
         log::info("help: {} attempt(s) let go: {}", g_attempts.size(), why);
+    FillAllHands();
     EndAllRunClear();
     LetFallenGo(why);
     LetAllUp();
@@ -2216,6 +2218,7 @@ void LetKeptGo(std::uint32_t targetId, bool taken)
 void ResetHelpUps()
 {
     HideAllHelpUpRings();
+    FillAllHands();
     WantHelpKey(false);
     ForgetRaiseAnswers();
     g_attempts.clear();
