@@ -94,11 +94,14 @@ constexpr float kOffHeading = 8.0f;        // degrees
 
 // When FollowerHelpUp.xml has each pair let go: its clip's length less the
 // XML's Exit (none for the short front one: 0.05 s before the end).
-float ExitAt(std::string_view event)
+float ExitAt(std::string_view event, const REL::Version &game)
 {
+    const auto at = [&game](float length, float before) {
+        return PairExitAt(length, before, game.major(), game.minor());
+    };
     if (event == "FHUP_HelpUpFront")
-        return 1.967f - 0.05f;
-    return event.find("Combat") != std::string_view::npos ? 2.367f - 0.25f : 3.167f - 0.55f;
+        return at(1.967f, 0.05f);
+    return event.find("Combat") != std::string_view::npos ? at(2.367f, 0.25f) : at(3.167f, 0.55f);
 }
 
 float Radians(float degrees) { return degrees * std::numbers::pi_v<float> / 180.0f; }
@@ -645,7 +648,9 @@ PairStep StepPair(PairRun &run, float seconds, bool helperDown, bool helperKnock
         if (fallen->IsPlayerRef() || helper->IsPlayerRef())
             TurnPairCamera(seconds);
         // Not one of a version alone: a late one is let go anywhere.
-        if (!run.letGo && run.event && LetPairGo(inStage, ExitAt(run.event), !REL::Module::IsSE()))
+        const auto game = REL::Module::get().version();
+        if (!run.letGo && run.event &&
+            LetPairGo(inStage, ExitAt(run.event, game), InjectorEndsPairs(game.major(), game.minor())))
         {
             run.letGo = true;
             const std::string exit = PairExitEvent(run.event);
