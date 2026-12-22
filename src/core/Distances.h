@@ -72,9 +72,11 @@ inline constexpr int kRunDistanceSteps = 48;
 // which reads as off.
 [[nodiscard]] int RunDistanceStep(float units);
 [[nodiscard]] float RunDistanceAtStep(int step);
-// How a distance reads on the page: "Off" at nothing, else "1536 (22 m)" --
+// How a distance reads in the log: "Off" at nothing, else "1536 (22 m)" --
 // game units, and metres at 0.0143 m to the unit.
 [[nodiscard]] std::string RunDistanceLabel(float units);
+// How it reads on the page: "Off", else "22 m".
+[[nodiscard]] std::string RunDistanceMetres(float units);
 
 // {"followers":[{"key":"Skyrim.esm-A2C94","name":"Lydia","runDistance":600}]}
 [[nodiscard]] std::string DistancesToJson(const Distances &distances);

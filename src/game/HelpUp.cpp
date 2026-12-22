@@ -38,7 +38,7 @@ namespace
 {
 
 // The numbers of a help up: the ini's [Balance], taken when a save is loaded
-// or a new game begun (ResetHelpUps), and when the menu's Balance page
+// or a new game begun (ResetHelpUps), and when the menu's Settings page
 // changes them (ApplyBalance) -- then only once no help up is under way, so
 // that one help up runs on one set of numbers.
 HelpUpStyle g_style = HelpUpStyle{}.Clamped();

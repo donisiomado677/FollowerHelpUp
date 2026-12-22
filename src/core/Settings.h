@@ -84,7 +84,7 @@ struct Settings
                                         std::vector<std::string> &notes);
 
 // The file's text with every [Balance] value set to `settings`' -- what the
-// menu's Balance page saves. Nothing else moves: comments, the other
+// menu's Settings page saves. Nothing else moves: comments, the other
 // sections, the order, the line ends and a byte-order mark stay as they are.
 // A key the text lacks is added at the end of [Balance]; a text without the
 // section gains it at its end.

@@ -88,7 +88,7 @@ Ship an empty file named as your mod:
 Data\SKSE\Plugins\FollowerHelpUp\Partners\My Defeat Mod.txt
 ```
 
-*Fall instead of dying* then stays off, and the menu's Compatibility page names your mod.
+*Fall instead of dying* then stays off, and the menu's Status page names your mod.
 
 ### 2. The events
 

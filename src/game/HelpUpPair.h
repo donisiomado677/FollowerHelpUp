@@ -22,7 +22,7 @@ void InstallPairs();
 // The menu's switch. Taken with the balance, once no help up is under way.
 void SetPairsWanted(bool wanted);
 
-// What the menu's Animations page says of it: looked for once, as the game
+// What the menu's Status page says of it: looked for once, as the game
 // starts, the two last as they are now. With the state lock held.
 struct PairsFound
 {

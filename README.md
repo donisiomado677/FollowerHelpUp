@@ -57,10 +57,11 @@ Everything is under **Follower Help Up** in the SKSE Menu Framework window:
 
 | Page | What's there |
 |---|---|
-| Settings | *Fall instead of dying*, *Helping hand*, the glow, and how far each follower will run to help |
-| Balance | health, stamina, timings |
-| Animations | on or off, and the key |
-| Compatibility | the defeat mods you have, and what to set in them |
+| Settings | the difficulty, *Fall instead of dying*, *Helping hand* and its key, how far each follower will run to help, the animations and the glow |
+| Status | whether the animations can play, the defeat mods you have, and what to set in them |
+
+Pick **Easy**, **Normal** or **Hard**, or open *Fine-tune the numbers* and set each one yourself: health,
+stamina, timings.
 
 Updating the mod keeps your settings.
 

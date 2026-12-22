@@ -24,7 +24,7 @@ namespace fhu::game
 void InstallPlayerDown();
 
 // A death-alternative mod this mod supports, whether it is in this load
-// order, and what to set in it (for the menu's Compatibility page).
+// order, and what to set in it (for the menu's Status page).
 struct DefeatMod
 {
     const char *name;

@@ -82,8 +82,16 @@ std::string RunDistanceLabel(float units)
 {
     if (!(units > 0.0f))
         return "Off";
+    return std::format("{} ({})", std::lround(units), RunDistanceMetres(units));
+}
+
+std::string RunDistanceMetres(float units)
+{
+    if (!(units > 0.0f))
+        return "Off";
     constexpr double kMetresPerUnit = 0.0143;
-    return std::format("{} ({} m)", std::lround(units), std::lround(units * kMetresPerUnit));
+    // A distance is never shown as none.
+    return std::format("{} m", (std::max)(1L, std::lround(units * kMetresPerUnit)));
 }
 
 std::string DistancesToJson(const Distances &distances)

@@ -148,6 +148,16 @@ TEST_CASE("the slider moves in steps of 64 units, from nothing to 3072", "[dista
     REQUIRE(RunDistanceStep(20.0f) == 1);
 }
 
+TEST_CASE("on the page a distance reads in metres alone, and as Off at nothing", "[distances]")
+{
+    REQUIRE(RunDistanceMetres(0.0f) == "Off");
+    REQUIRE(RunDistanceMetres(-5.0f) == "Off");
+    REQUIRE(RunDistanceMetres(1536.0f) == "22 m");
+    // The first stop is a distance, not nothing.
+    REQUIRE(RunDistanceMetres(64.0f) == "1 m");
+    REQUIRE(RunDistanceMetres(20.0f) == "1 m");
+}
+
 TEST_CASE("a distance reads in units and metres, and as Off at nothing", "[distances]")
 {
     REQUIRE(RunDistanceLabel(0.0f) == "Off");

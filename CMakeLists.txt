@@ -57,6 +57,7 @@ target_sources(
         src/core/OwnFall.cpp
         src/core/Partners.cpp
         src/core/PlayClock.cpp
+        src/core/Presets.cpp
         src/core/Rearm.cpp
         src/core/SaveData.cpp
         src/core/Settings.cpp
@@ -97,6 +98,7 @@ if(FHU_TESTS)
             tests/test_pair_refusals.cpp
             tests/test_partners.cpp
             tests/test_playclock.cpp
+            tests/test_presets.cpp
             tests/test_rearm.cpp
             tests/test_savedata.cpp
             tests/test_settings.cpp
@@ -154,6 +156,7 @@ if(FHU_PLUGIN)
             src/game/HelpUpRing.cpp
             src/game/Log.cpp
             src/game/Menu.cpp
+            src/game/MenuPaint.cpp
             src/game/Outcomes.cpp
             src/game/OwnFall.cpp
             src/game/OwnIds.cpp
