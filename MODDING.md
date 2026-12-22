@@ -28,7 +28,7 @@ All of it is in memory. Whatever a save could hold is taken off before every sav
 | Enemies of the fall | a target that is down, or none, is changed to the nearest of your side on their feet | while the player is down |
 | Player | essential | as long as *Fall instead of dying* is on |
 | Player | no-bleedout-recovery, saving switched off | while down by *Fall instead of dying* |
-| The game's bleedout camera | its heading, pitch and distance, from the mouse, the right stick and the wheel; brought in by a wall (`BleedoutCameraState::Update`, vtable slot 3, runs first; 1.6.1170 only, not beside a defeat mod); after such a camera, the game's pitch and distance put back as the next one begins | while down by *Fall instead of dying* |
+| The game's bleedout camera | its heading, pitch and distance, from the mouse, the right stick and the wheel; brought in by a wall (`BleedoutCameraState::Update`, vtable slot 3, runs first; only on the versions under [Game versions](#game-versions), not beside a defeat mod); after such a camera, the game's pitch and distance put back as the next one begins | while down by *Fall instead of dying* |
 
 Forms made at run time (a package, a shader) use the ids `FF3E0800` to `FF3E10FF`.
 
@@ -301,14 +301,17 @@ A DLL that plays this side, ours for testing, is in [testmod/TestTaker.cpp](test
 
 ## Game versions
 
-Read and played on **1.6.1170** only. The runner's combat style, the dropped events, the muted combat
-AI and the turned enemies are off on every other version. Other 1.6 versions run as 0.4.0 did, with two
-things of 0.4.1 on top: No AI Acquire on the fallen, and the cover on the way. On 1.5.97 and VR there is
-no run at all, only No AI Acquire. None of this was played there. The camera while down by *Fall instead of
-dying* is on 1.6.1170 only as well, and not at all beside a defeat mod. Every address is in
-`src/game/Addresses.h`, but for the camera's, in `src/game/DownCamera.cpp`: the update in slot 3 of
-`BleedoutCameraState`'s vtable, its first-frame byte at `+0xDE`, and `PlayerCamera::CheckCameraCollision`
-(Address Library id 50832).
+Read and played on **1.5.97**, **1.6.1170** and **1.7.104**, all from the same DLL. The runner's combat style,
+the dropped events, the muted combat AI, the turned enemies and the camera while down by *Fall instead of dying*
+are off on every other version. Other 1.6 versions run as 0.4.0 did, with two things of 0.4.1 on top: No AI
+Acquire on the fallen, and the cover on the way. On VR there is no run at all, only No AI Acquire. None of this
+was played there.
+
+On 1.5.97 and 1.7.104 Animation Injector 1.2.0 does not end its own pairs, so we send the pair's exit event to
+both actors.
+
+Every address is in `src/game/Addresses.h`. The camera while down also hooks slot 3 of `BleedoutCameraState`'s
+vtable (its update) and reads the first-frame byte at `+0xDE`, in `src/game/DownCamera.cpp`.
 
 ## Settings files
 

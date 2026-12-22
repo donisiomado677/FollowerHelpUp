@@ -12,14 +12,13 @@ No ESP, no scripts. Works with any follower framework. Safe to add or remove mid
 
 ## Requirements
 
-- Skyrim SE **1.6.1170** and [SKSE64](https://skse.silverlock.org/)
+- Skyrim SE/AE **1.5.97**, **1.6.1170** or **1.7.104**, and the matching [SKSE64](https://skse.silverlock.org/)
 - [Address Library for SKSE Plugins](https://www.nexusmods.com/skyrimspecialedition/mods/32444)
 - [SKSE Menu Framework](https://www.nexusmods.com/skyrimspecialedition/mods/120352)
 - Optional, for the animations: [Animation Injector](https://www.nexusmods.com/skyrimspecialedition/mods/197945)
   (tested with 1.1.7 and 1.2.0). No Nemesis or Pandora run needed.
 
-Made and tested on 1.6.1170. Other versions aren't supported yet: on 1.5.97 and VR, followers only
-help someone they're already standing next to.
+One download for all three versions. Other versions aren't tested, and VR isn't supported.
 
 ## How it plays
 
@@ -31,10 +30,11 @@ help someone they're already standing next to.
 - **Look around while you're down.** Turn the camera with the mouse or right stick and zoom with the
   mouse wheel.
 - **You can return the favor.** Stand next to a downed follower until the ring fills, then press the key
-  that appears over them. If it's greyed out, move around them a little.
+  that appears over them. If it's greyed out, move around them a little. If a follower is still on
+  the way, they leave it to you.
 - **Nobody gets up on their own.** A downed follower stays down until someone helps or heals them, or the
   fight is over. On Easy they get back up by themselves after a while, as in the base game.
-- **Hand-made animations.** Seven of them, from the front and from either side, for followers and for
+- **Animations.** Seven of them, from the front and from either side, for followers and for
   you. Neither of you can be hurt while one plays.
 - **Getting back up has a price.** You come back on low health, the helper spends stamina, and
   everyone can only be helped up so many times per fight: three on Normal, once on Hard, no limit on
@@ -50,6 +50,8 @@ Follower Help Up works on its own. If you already use a defeat mod, it works wit
 | Acheron / Acheron NG | turn off *Defeat Followers alongside Player*, set *Mid Combat Event Chance* to 0% |
 | Shadow of Skyrim | set *Bleedout Style* to Animation and *Bleedout Timer* to 20 s or more, leave *Allow Revive* on. You get back up without the animation with this one |
 | [Revenge and Respawn](https://www.nexusmods.com/skyrimspecialedition/mods/193087) 1.4 or later | nothing. If no one can help you up, it takes over instead of you dying |
+
+These were tested on 1.6.1170 only.
 
 With Death Alternative, Acheron or Shadow of Skyrim, *Fall instead of dying* is turned off for you.
 Using another defeat mod? Turn off *Fall instead of dying* in the menu. Followers will still help each
@@ -79,17 +81,18 @@ Updating the mod keeps your settings.
 - Death Alternative and Precision: if you shake while you're down, turn off *Apply Hit Impulse* in
   Precision.
 
-## What's new in 0.5.0
+## What's new in 0.6.0
 
-- *Fall instead of dying* is now on by default, in older saves too. You can switch it off in the menu.
-- While you're down, you can look around with the mouse or right stick and zoom with the mouse wheel.
-- The help-up animation now plays when Death Alternative or Acheron knocks you down.
-- Works with Revenge and Respawn 1.4 or later: if no one can help you up, it takes over instead of you
-  dying.
-- A simpler in-game menu.
-- With a long help-up time, the gold glow no longer fades before the ring fills.
-- For mod authors: defeat mods and injury or respawn mods can now connect to Follower Help Up. See
-  [MODDING.md](MODDING.md).
+- **Now works on Skyrim 1.5.97 and 1.7.104** as well as 1.6.1170.
+- **Easy, Normal and Hard**, in a redesigned menu. You can still set every number yourself.
+- **Three help-ups per fight on Normal**, instead of one. Hard gives you one, Easy has no limit.
+- **Downed followers stay down** until someone helps or heals them, or the fight ends. On Easy, or with
+  the setting off, they get up on their own after a while.
+- **You go first.** Stand next to a downed follower for a second and a follower still running to them
+  leaves it to you.
+- When the ring is full, the key to press takes its place.
+- The gold glow is now off by default, in older saves too. You can turn it back on in the menu.
+- Fixed: followers sometimes got up by themselves while a helper was still running to them.
 
 Older versions: [releases](https://github.com/donisiomado677/FollowerHelpUp/releases).
 
@@ -101,7 +104,7 @@ Open an [issue](https://github.com/donisiomado677/FollowerHelpUp/issues) or post
 ## Credits
 
 - [Animation Injector](https://www.nexusmods.com/skyrimspecialedition/mods/197945) by lSmoothl plays
-  the animations. I made them with Animation Tool - HKX Edit, also by lSmoothl.
+  the animations. They were made with Animation Tool - HKX Edit, also by lSmoothl.
 - JykeJ, author of [Revenge and Respawn](https://www.nexusmods.com/skyrimspecialedition/mods/193087),
   built the integration with it.
 - [Follower Tactics](https://github.com/Whocares66-Dev/SkyrimFollowerTactics): the idea was first tried
@@ -111,6 +114,6 @@ Open an [issue](https://github.com/donisiomado677/FollowerHelpUp/issues) or post
 - [CommonLibSSE-NG](https://github.com/alandtse/CommonLibSSE-NG), [SKSE](https://skse.silverlock.org/)
   and SKSE Menu Framework.
 
-None of the other mods' code is in this one. The code and these texts were written with the help of AI
-(Claude). License: GPL-3.0 (`LICENSE`); the notices for the libraries built into the DLL are in
+None of the other mods' code is in this one. The code, the animations and these texts were made with the
+help of AI (Claude). License: GPL-3.0 (`LICENSE`); the notices for the libraries built into the DLL are in
 `THIRD-PARTY-NOTICES.txt`.
