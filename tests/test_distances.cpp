@@ -234,14 +234,20 @@ TEST_CASE("the own fall's choice of a save before 0.5.0 is not kept: it was off 
     REQUIRE_FALSE(DistancesFromJson(R"({"followers":[],"fallInsteadOfDying":false})")->ownFall);
 }
 
-TEST_CASE("whether followers glow is kept in the same record, on unless switched off", "[distances]")
+TEST_CASE("whether followers glow is kept in the same record, off unless switched on", "[distances]")
 {
     Distances distances;
-    REQUIRE(distances.glow);
-    distances.glow = false;
-    REQUIRE_FALSE(DistancesFromJson(DistancesToJson(distances))->glow);
-    REQUIRE(DistancesFromJson(R"({"followers":[]})")->glow);
+    REQUIRE_FALSE(distances.glow);
+    distances.glow = true;
+    REQUIRE(DistancesFromJson(DistancesToJson(distances))->glow);
+    REQUIRE_FALSE(DistancesFromJson(R"({"followers":[]})")->glow);
     REQUIRE(WriteSave(distances, {}).size() == 1); // saved with no slider touched
     distances.Clear();
-    REQUIRE(distances.glow);
+    REQUIRE_FALSE(distances.glow);
+}
+
+TEST_CASE("the glow of a save before 0.6.0 is not kept: it was on by default then", "[distances]")
+{
+    REQUIRE_FALSE(DistancesFromJson(R"({"followers":[],"glow":true})")->glow);
+    REQUIRE_FALSE(DistancesFromJson(R"({"followers":[],"glow":false})")->glow);
 }

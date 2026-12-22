@@ -226,3 +226,36 @@ TEST_CASE("how fast a mod answered", "[hold]")
     StepAnswer(lost, {.holds = false}, 3.0f);
     REQUIRE(PaceOf(lost) == Pace::NotYet);
 }
+
+TEST_CASE("a fallen follower is kept down while there is a reason", "[hold]")
+{
+    REQUIRE(StaysKept({.hold = Hold::Engine, .helped = true}));
+    REQUIRE(StaysKept({.hold = Hold::Engine, .stays = true}));
+    REQUIRE_FALSE(StaysKept({.hold = Hold::Engine}));
+    // On their feet, dead or gone: no reason counts.
+    REQUIRE_FALSE(StaysKept({.hold = Hold::None, .helped = true, .stays = true}));
+    REQUIRE_FALSE(StaysKept({.gone = true, .hold = Hold::Engine, .helped = true, .stays = true}));
+}
+
+TEST_CASE("a mod that took over the one we keep down does not lose the flag", "[hold]")
+{
+    // Nobody helps and the fight is over: the mod has them still.
+    REQUIRE(StaysKept({.hold = Hold::Partner}));
+    REQUIRE_FALSE(StaysKept({.gone = true, .hold = Hold::Partner}));
+    // Acheron sets the same flag on whoever it defeats.
+    REQUIRE(StaysKept({.hold = Hold::Acheron}));
+    REQUIRE(ByAMod(Hold::Partner));
+    REQUIRE(ByAMod(Hold::Acheron));
+    REQUIRE_FALSE(ByAMod(Hold::Engine));
+    REQUIRE_FALSE(ByAMod(Hold::None));
+}
+
+TEST_CASE("the flag taken off by something else", "[hold]")
+{
+    REQUIRE(PutsFlagBack(Hold::Engine, false));
+    REQUIRE_FALSE(PutsFlagBack(Hold::Partner, false)); // the mod stands them up
+    REQUIRE(PutsFlagBack(Hold::Partner, true));        // that was us, for a save
+    REQUIRE_FALSE(PutsFlagBack(Hold::Acheron, false));
+    REQUIRE(PutsFlagBack(Hold::Acheron, true));
+    REQUIRE_FALSE(PutsFlagBack(Hold::None, true));
+}

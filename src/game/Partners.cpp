@@ -1,5 +1,6 @@
 #include "game/Partners.h"
 
+#include "game/HelpUp.h"
 #include "game/Log.h"
 #include "game/Outcomes.h"
 #include "game/OwnFall.h"
@@ -99,6 +100,10 @@ class PartnerEvents final : public RE::BSTEventSink<SKSE::ModCallbackEvent>
         if (!actor->IsPlayerRef())
         {
             HearFollowerTake(id, mod);
+            // After the take is noted: the look clears in that order. Not from
+            // under a mod that has them down by its own word.
+            if (!PartnerHolds(actor))
+                LetKeptGo(id, true);
             return;
         }
         if (HearDefeatTaken(mod))
@@ -151,7 +156,10 @@ class PartnerEvents final : public RE::BSTEventSink<SKSE::ModCallbackEvent>
             taken = up ? g_falls.Up(id, mod) : g_falls.Lost(id, mod);
         }
         if (taken)
+        {
             log::info("partner: {:08X} {}, says \"{}\"", id, up ? "is up" : "is lost to us", mod);
+            LetKeptGo(id, false);
+        }
         else
             log::debug("partner: \"{}\" says that {:08X} {}, but {} -- not taken", mod, id,
                       up ? "is up" : "is lost",

@@ -12,7 +12,8 @@ TEST_CASE("presets: Normal is the defaults")
     Settings changed;
     changed.holdSeconds = 9.0;
     changed.fallWaitSeconds = 60.0;
-    changed.oncePerFight = false;
+    changed.raisesPerFight = 0;
+    changed.stayDown = false;
     CHECK(WithDifficulty(changed, Difficulty::Normal) == Settings{});
     CHECK(DifficultyOf(Settings{}) == Difficulty::Normal);
 }
@@ -46,8 +47,12 @@ TEST_CASE("presets: Easy is easier than Normal in every number, and Hard harder"
     };
     harder(easy, normal);
     harder(normal, hard);
-    CHECK_FALSE(easy.oncePerFight);
-    CHECK(hard.oncePerFight);
+    CHECK(easy.raisesPerFight == 0); // no limit
+    CHECK(normal.raisesPerFight == 3);
+    CHECK(hard.raisesPerFight == 1);
+    CHECK_FALSE(easy.stayDown);
+    CHECK(normal.stayDown);
+    CHECK(hard.stayDown);
 }
 
 TEST_CASE("presets: the animations, the keys and the rest of the ini are left alone, and do not count")
@@ -83,7 +88,8 @@ TEST_CASE("presets: any one number of the player's own makes it none of ours")
     none([](Settings &s) { s.coverPercent += 1.0f; });
     none([](Settings &s) { s.retreatHealthPercent += 1.0f; });
     none([](Settings &s) { s.restSeconds += 0.5; });
-    none([](Settings &s) { s.oncePerFight = !s.oncePerFight; });
+    none([](Settings &s) { s.raisesPerFight += 1; });
+    none([](Settings &s) { s.stayDown = !s.stayDown; });
     none([](Settings &s) { s.fallWaitSeconds += 1.0; });
 }
 

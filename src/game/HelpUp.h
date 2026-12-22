@@ -54,10 +54,15 @@ void NoteFallFrame();
 // the state lock when there is either.
 void TickHelpUpFrame(float seconds);
 
-// Before a save: a fallen follower kept down for a helper (on the way or by
-// them) is let go, so that no save holds the flag; the next step keeps them
-// again.
+// Before a save: the fallen followers kept down (for a helper, or until the
+// fight is over) are let go, so that no save holds the flag; the next look
+// keeps them again, or the next frame, where a mod that speaks the API has them.
 void LetFallenStandBeforeSave();
+
+// A mod's word over the API ends our keeping of a follower at once: FHU_Take
+// (`taken`), FHU_Up, FHU_Lost. The no-recovery flag is one bit: what the mod
+// sets after its word is its own, and stays. Any thread, no lock held.
+void LetKeptGo(std::uint32_t targetId, bool taken);
 
 // Forget everything: a game loaded or begun. The handles mean nothing in it.
 void ResetHelpUps();

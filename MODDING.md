@@ -23,7 +23,7 @@ All of it is in memory. Whatever a save could hold is taken off before every sav
 | Helper | a combat area of priority 4, centred on the fallen (radius 100 on the way, 180 by them) | while helping |
 | Helper | a copy of their combat style with attack, block, dodge and circling at 0 (`ExtraCombatStyle` and the combat controller's pointer) | on the way |
 | Helper | animation events dropped: `staggerStart`, `recoilStart`, `recoilLargeStart`, `blockStart`, `bashStart`, `TKDodge*` | on the way |
-| Fallen follower | the no-bleedout-recovery flag, so that they do not stand up alone | while somebody is on the way to them or by them |
+| Fallen follower | the no-bleedout-recovery flag, so that they do not stand up alone | while somebody is on the way to them or by them; with *Downed followers stay down* (on by default) until they are up or the fight is over; never in a save |
 | Fallen | the record flag No AI Acquire: the engine takes the downed for a body, and enemies come to loot a weapon | while down |
 | Enemies of the fall | a target that is down, or none, is changed to the nearest of your side on their feet | while the player is down |
 | Player | essential | as long as *Fall instead of dying* is on |
@@ -123,6 +123,10 @@ The sender is always the fallen actor, and the string always your mod's name.
 - Check that the string is your name: another mod may be listening too. Compare without case.
 - Keep the fallen from being moved, and end a looping pose before `FHU_Up`, or it will cut the animation.
 - Several may be down at once, each with their own events.
+- **A follower may carry our no-recovery flag already** when you say `FHU_Down`: we put it on a follower who falls in
+  a fight. It is the same flag as your `SetNoBleedoutRecovery(true)`, so we leave it on while you have them. It comes
+  off as we send `FHU_Raise`, at your `FHU_Up` or `FHU_Lost`, or when your time runs out. If you still need it after
+  `FHU_Lost`, set it after you send that.
 
 ### Papyrus
 
@@ -214,7 +218,9 @@ a price for the player, a death, a respawn. The same SKSE mod events as above, t
 - **When.** Falls are seen at our looks, about two a second: `FHU_Fell` and `FHU_Rose` may come up to half a
   second after the fact, and the seconds in `FHU_Rose` count from the look that saw the fall. A fall shorter than
   the time between two looks may not be told at all.
-- Followers are not killed by us: with nobody to help them, the engine stands them up, as in the plain game.
+- Followers are not killed by us. With nobody to help them they stay down until the fight is over, and then the engine
+  stands them up. With *Downed followers stay down* off they may stand up in the fight, as in the plain game. So a
+  long `self` in a long fight is common: weigh the seconds with that in mind.
 - **An injury or a price needs nothing more.** Put it on at `FHU_Rose`, or whenever you like. How they stood and
   how long they lay are yours to weigh: an injury after a helper raised them is as much your call as one after
   they stood up alone.
@@ -229,7 +235,8 @@ death, a capture, its own way of standing them up. Not for an injury.
 lets go of them, no animation, and nobody runs to them until they are up or dead. Then they are yours. Their next fall is ours again, with its own
 `FHU_Fell`, even when they stood and fell again within the same half second. If you do
 nothing, the engine stands them up as in the plain game. We never make followers essential: if their own record
-does, see to it before you kill them.
+does, see to it before you kill them. Our no-recovery flag comes off as you send `FHU_Take`. To hold them down yourself,
+send `FHU_Take` first and call `SetNoBleedoutRecovery(true)` after it.
 
 **The player:** only after `FHU_Defeat`, and only if your mod ships a file:
 

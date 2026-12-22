@@ -84,10 +84,11 @@ void KeepBalance()
     ApplyBalance();
     const auto difficulty = DifficultyOf(b);
     log::info("menu: balance ({}) -- {:.1f} s by the fallen, {:.0f}% health, {:.0f}% stamina, cover {:.0f}%, too hurt "
-              "under {:.0f}%, rest {:.1f} s, {}, the fallen player waits {:.1f} s{}",
+              "under {:.0f}%, rest {:.1f} s, helped up {} time(s) a fight (0: no limit), nobody's help {}, the fallen "
+              "player waits {:.1f} s{}",
               difficulty ? NameOf(*difficulty) : "Custom", b.holdSeconds, b.raiseHealthPercent, b.staminaCostPercent,
               b.coverPercent, b.retreatHealthPercent, b.restSeconds,
-              b.oncePerFight ? "once a fight" : "as often as they fall", b.fallWaitSeconds, Kept(wrote));
+              b.raisesPerFight, b.stayDown ? "stays down" : "gets up alone", b.fallWaitSeconds, Kept(wrote));
 }
 
 // Whether the own fall can be had at all: with a defeat mod there it cannot,
@@ -106,6 +107,11 @@ std::string Seconds(double seconds)
 std::string Percent(float percent)
 {
     return fmt::format("{:.0f}%", percent);
+}
+
+std::string TimesPerFight(int times)
+{
+    return times <= 0 ? "No limit" : times == 1 ? "Once" : times == 2 ? "Twice" : fmt::format("{} times", times);
 }
 
 // The three difficulties, and under them what the one picked, or the
@@ -131,7 +137,7 @@ void DifficultyPart(Page &page)
         {Seconds(b.holdSeconds), "to help up"},
         {Percent(b.raiseHealthPercent), "health after"},
         {Percent(b.staminaCostPercent), "stamina cost"},
-        {b.oncePerFight ? "Once" : "No limit", b.oncePerFight ? "per fight" : "on help"},
+        {TimesPerFight(b.raisesPerFight), b.raisesPerFight > 0 ? "per fight" : "on help"},
     };
     if (OwnFallCanBe())
         figures.emplace_back(Seconds(b.fallWaitSeconds), "you wait for help");
@@ -270,7 +276,7 @@ void LookPart(Page &page)
     }
     bool &glow = CurrentDistances().glow;
     if (page.Switch(Page::Second(halves), "Help-up glow",
-                    "The helper and the one being helped glow gold while the ring fills.", glow))
+                    "The helper and the one being helped glow gold while the ring fills. Off by default.", glow))
     {
         SetGlowOn(glow);
         log::info("menu: help up glow: {}", glow ? "on" : "off");
@@ -341,9 +347,17 @@ void FineTunePart(Page &page)
         done |= SecondsSlider(page, left, "Time to wait for help",
                               "Fall instead of dying: how long you stay down before you die.", b.fallWaitSeconds, 5.0,
                               60.0, /*whole*/ true);
-    if (page.Switch(right, "Once per fight",
-                    "Each follower, and you, can be helped up once per fight. Off: every time they go down.",
-                    b.oncePerFight))
+    const auto times =
+        page.Slider(OwnFallCanBe() ? right : left, "Help-ups per fight",
+                    "How many times each follower, and you, can be helped up in one fight.", b.raisesPerFight, 0, 10,
+                    TimesPerFight(b.raisesPerFight));
+    if (times.moved)
+        g_balanceDirty = true;
+    done |= times.done;
+    if (page.Switch(OwnFallCanBe() ? left : right, "Downed followers stay down",
+                    "They stay down until someone helps or heals them, or the fight ends. Off: they get up on "
+                    "their own after a while.",
+                    b.stayDown))
     {
         g_balanceDirty = true;
         done = true;

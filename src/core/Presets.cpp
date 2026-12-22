@@ -15,7 +15,8 @@ Settings WithDifficulty(Settings settings, Difficulty difficulty)
         numbers.coverPercent = 75.0f;
         numbers.retreatHealthPercent = 10.0f;
         numbers.restSeconds = 3.0;
-        numbers.oncePerFight = false;
+        numbers.raisesPerFight = 0;
+        numbers.stayDown = false;
         numbers.fallWaitSeconds = 40.0;
         break;
     case Difficulty::Normal:
@@ -27,7 +28,8 @@ Settings WithDifficulty(Settings settings, Difficulty difficulty)
         numbers.coverPercent = 25.0f;
         numbers.retreatHealthPercent = 40.0f;
         numbers.restSeconds = 10.0;
-        numbers.oncePerFight = true;
+        numbers.raisesPerFight = 1;
+        numbers.stayDown = true;
         numbers.fallWaitSeconds = 12.0;
         break;
     }

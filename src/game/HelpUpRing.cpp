@@ -58,9 +58,15 @@ struct Ring
     // second before, and a raise looked like one that had not finished.
     bool finishing{false};
     float leaving{0.0f};
-    // The key in its middle, and how bright it is drawn now, 0 to 1.
+    // The ring fades out for the key or the animation, once drawn full, and
+    // how much of it is left to see.
+    bool makesWay{false};
+    float seen{1.0f};
+    // The key in its place, how much of it is to see and how bright it is
+    // drawn now, 0 to 1.
     RingKey key{RingKey::None};
     std::string_view keyName;
+    float keySeen{0.0f};
     float keyLit{0.0f};
 };
 
@@ -70,6 +76,8 @@ constexpr float kGrowsAlone = 0.6f;
 // The ring of one who stood: whole for this long, then gone over this long.
 constexpr float kStaysWhole = 0.45f;
 constexpr float kFadesOut = 0.3f;
+// The key comes up over this long, from when the ring is half gone.
+constexpr float kKeyComes = 0.15f;
 
 constexpr std::size_t kSlots = 8;
 std::mutex g_lock;
@@ -180,10 +188,13 @@ void __stdcall Render()
         float out = 1.0f;
         if (ring.finishing)
         {
-            // Closed quickly, whole for a moment, then gone.
+            // Closed quickly, whole for a moment, then gone. Made way for the
+            // key or the animation already: it goes as it was going.
             ring.drawn += (1.0f - ring.drawn) * (std::min)(1.0f, dt * 20.0f);
             ring.leaving += dt;
-            if (ring.leaving >= kStaysWhole + kFadesOut)
+            if (ring.makesWay)
+                ring.seen -= dt / kFadesOut;
+            if (ring.leaving >= kStaysWhole + kFadesOut || ring.seen <= 0.0f)
             {
                 ring = Ring{};
                 gone = true;
@@ -191,8 +202,16 @@ void __stdcall Render()
             }
             out = 1.0f - std::clamp((ring.leaving - kStaysWhole) / kFadesOut, 0.0f, 1.0f);
         }
+        else if (ring.makesWay)
+        {
+            // Closed quickly, and out of the way.
+            ring.drawn += (1.0f - ring.drawn) * (std::min)(1.0f, dt * 20.0f);
+            if (ring.drawn > 0.98f)
+                ring.seen = (std::max)(0.0f, ring.seen - dt / kFadesOut);
+        }
         else
         {
+            ring.seen = (std::min)(1.0f, ring.seen + dt / kFadesOut);
             // Growing by itself between two tellings; and never drawn going
             // back: a knock between them stops it where it is until what is
             // told catches up.
@@ -202,40 +221,53 @@ void __stdcall Render()
             if (told > ring.drawn)
                 ring.drawn += (told - ring.drawn) * (std::min)(1.0f, dt * 12.0f);
         }
+        const bool keyed = ring.key != RingKey::None && !ring.finishing && !ring.keyName.empty();
+        if (!keyed)
+            ring.keySeen = ring.keyLit = 0.0f;
+        else if (ring.seen <= 0.5f)
+            ring.keySeen = (std::min)(1.0f, ring.keySeen + dt / kKeyComes);
         if (!ring.onScreen)
             continue;
+        out *= ring.seen;
         // In over a fifth of a second, from a little smaller.
         const float in = std::clamp(ring.age / 0.2f, 0.0f, 1.0f);
         const float radius = 20.0f * scale * (0.7f + 0.3f * in);
         const float thick = 4.5f * scale;
         const Im::ImVec2 centre{ring.x * display.x, ring.y * display.y};
         const auto alpha = [in, out](float of) { return static_cast<int>(of * in * out); };
-        Draw::AddCircle(draw, centre, radius, IM_COL32(0, 0, 0, alpha(120.0f)), 48, thick + 2.5f * scale);
-        Draw::AddCircle(draw, centre, radius, IM_COL32(255, 255, 255, alpha(70.0f)), 48, thick);
+        if (out > 0.0f)
+        {
+            Draw::AddCircle(draw, centre, radius, IM_COL32(0, 0, 0, alpha(120.0f)), 48, thick + 2.5f * scale);
+            Draw::AddCircle(draw, centre, radius, IM_COL32(255, 255, 255, alpha(70.0f)), 48, thick);
+        }
         const float fill = std::clamp(ring.drawn, 0.0f, 1.0f);
-        if (fill > 0.005f)
+        if (out > 0.0f && fill > 0.005f)
         {
             const float from = -std::numbers::pi_v<float> / 2.0f;
             Draw::PathArcTo(draw, centre, radius, from, from + 2.0f * std::numbers::pi_v<float> * fill, 48);
             Draw::PathStroke(draw, IM_COL32(240, 214, 150, alpha(235.0f)), 0, thick);
         }
-        if (ring.key == RingKey::None || ring.finishing || ring.keyName.empty())
+        if (!keyed || ring.keySeen <= 0.0f)
             continue;
-        // The key: white on a dark disc when it will do, grey until then.
+        // The key: white on a dark plate when it will do, grey until then.
+        // Round for a letter, wider for a longer name.
         ring.keyLit += ((ring.key == RingKey::Bright ? 1.0f : 0.0f) - ring.keyLit) * (std::min)(1.0f, dt * 12.0f);
         const float lit = ring.keyLit;
-        Draw::AddCircleFilled(draw, centre, radius - thick * 0.5f, IM_COL32(0, 0, 0, alpha(70.0f + 90.0f * lit)), 48);
+        const auto keyAlpha = [&ring](float of) { return static_cast<int>(of * ring.keySeen); };
         const std::string text{ring.keyName};
         const float own = Im::GetFontSize();
         const Im::ImVec2 size = Im::CalcTextSize(text.c_str());
         if (own <= 0.0f || size.x <= 0.0f)
             continue;
-        // As large as a letter sits well, a long name smaller; never too small to read.
-        const float fit = (std::min)(24.0f * scale / own, 1.6f * radius / size.x);
-        const float by = (std::max)(fit, 12.0f * scale / own);
+        const float by = (text.size() > 2 ? 17.0f : 24.0f) * scale / own;
+        const float high = 17.0f * scale;
+        const float wide = (std::max)(high, size.x * by * 0.5f + 9.0f * scale);
+        Draw::AddRectFilled(draw, Im::ImVec2{centre.x - wide, centre.y - high},
+                            Im::ImVec2{centre.x + wide, centre.y + high},
+                            IM_COL32(0, 0, 0, keyAlpha(90.0f + 90.0f * lit)), high, 0);
         const Im::ImVec2 at{centre.x - size.x * by * 0.5f, centre.y - size.y * by * 0.5f};
         const int shade = static_cast<int>(170.0f + 85.0f * lit);
-        Draw::AddText(draw, Im::GetFont(), own * by, at, IM_COL32(shade, shade, shade, alpha(110.0f + 145.0f * lit)),
+        Draw::AddText(draw, Im::GetFont(), own * by, at, IM_COL32(shade, shade, shade, keyAlpha(110.0f + 145.0f * lit)),
                       text.c_str());
     }
     if (gone)
@@ -275,7 +307,17 @@ void KeyInHelpUpRing(std::uint32_t targetId, RingKey shown, std::string_view key
         {
             ring.key = shown;
             ring.keyName = key;
+            if (shown != RingKey::None)
+                ring.makesWay = true;
         }
+}
+
+void HelpUpRingMakesWay(std::uint32_t targetId, bool way)
+{
+    std::lock_guard lock(g_lock);
+    for (Ring &ring : g_rings)
+        if (ring.targetId == targetId && targetId != 0 && !ring.finishing)
+            ring.makesWay = way;
 }
 
 void ProjectHelpUpRings()
@@ -335,6 +377,7 @@ void EmptyHelpUpRing(std::uint32_t targetId)
             ring.rate = 0.0f;
             ring.since = 0.0f;
             ring.drawn = 0.0f;
+            ring.makesWay = false;
         }
 }
 

@@ -28,6 +28,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <limits>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <vector>
@@ -42,7 +43,6 @@ namespace
 // changes them (ApplyBalance) -- then only once no help up is under way, so
 // that one help up runs on one set of numbers.
 HelpUpStyle g_style = HelpUpStyle{}.Clamped();
-bool g_oncePerFight = true;
 bool g_balancePending = false;
 
 void TakeBalance()
@@ -51,13 +51,15 @@ void TakeBalance()
     g_style = StyleOf(settings);
     SetPairsWanted(settings.animations);
     SetHelpKeys(settings.helpKey, settings.helpButton);
-    g_oncePerFight = settings.oncePerFight;
     g_balancePending = false;
     log::info("balance: {:.1f} s by the fallen, raised to {:.0f}% health, costs {:.0f}% stamina, cover {:.0f}%, "
-              "lets go under {:.0f}% health, rests {:.1f} s, {}; the fallen player waits {:.0f} s; animations {}",
+              "lets go under {:.0f}% health, rests {:.1f} s, {}; a follower nobody helps {}; the fallen player waits "
+              "{:.0f} s; animations {}",
               g_style.holdSeconds, g_style.raiseHealth * 100.0f, g_style.staminaCost * 100.0f, g_style.shield * 100.0f,
               g_style.bailHealth * 100.0f, g_style.restSeconds,
-              g_oncePerFight ? "once a fight" : "as often as they fall", settings.fallWaitSeconds,
+              settings.raisesPerFight > 0 ? fmt::format("{} time(s) a fight", settings.raisesPerFight)
+                                          : std::string{"as often as they fall"},
+              settings.stayDown ? "stays down for the fight" : "gets up alone", settings.fallWaitSeconds,
               settings.animations ? "on" : "off");
 }
 
@@ -90,11 +92,6 @@ struct Attempt
     // The gold on each of them while the moment by them adds up (game/Glow.h).
     HoldGlow helperGlow;
     HoldGlow targetGlow;
-    // The fallen follower is kept from standing up by themself while this
-    // helper is on the way to them or by them (KeepDown): the flag is ours,
-    // and of all the attempts for one fallen at most one answers for it.
-    bool keepsDown = false;
-    bool flagLost = false; // taken off by something else once, for the log
     // The ring full, the animation of the raise (game/HelpUpPair.h), from the
     // search for a side to the end of the clip: stepped each frame, and the
     // rule's own steps wait meanwhile. `raised`: the fallen was raised in it,
@@ -131,19 +128,44 @@ struct Rest
 };
 std::vector<Rest> g_rests;
 
-// Those raised this fight, and since when they have been out of it (-1
-// while in it).
+// Those raised this fight, how often, and since when they have been out of it
+// (-1 while in it). Counted with no limit set too: one set in the middle of a
+// fight holds for the whole of it.
 struct Raised
 {
     std::uint32_t targetId = 0;
+    int times = 0;
     double outSince = -1.0;
 };
 std::vector<Raised> g_raised;
 
+// The fallen followers on whom the engine's no-recovery flag is ours (HoldDown).
+struct KeptDown
+{
+    std::uint32_t id = 0;
+    RE::ActorHandle handle;
+    bool lost = false; // taken off by something else once, for the log
+    bool offForSave = false; // a mod has them too: back on once the save is made
+};
+// Over the list and our writing of the flag: a mod's word lets go of one on
+// its own thread (LetKeptGo). Nothing of the game's is called under it.
+std::mutex g_keptLock;
+std::vector<KeptDown> g_keptDown;
+// Let go by a mod's FHU_Take that the looks have not come to yet: not to be
+// held again meanwhile. g_keptLock too.
+std::vector<std::uint32_t> g_letGo;
+// Of them, those who stay down until the fight is over, helper or none (the
+// [Balance] StayDown), as the last look had it.
+std::vector<std::uint32_t> g_stayDown;
+// When the last look saw the fight on, by those still on their feet. A blink
+// out of it does not let the fallen up.
+double g_foughtAt = -1000.0;
+constexpr double kStayDownGrace = 2.0;
+
 // Those raised or healed up and not yet seen on their feet since: nobody
-// goes to them meanwhile, once a fight or not, for kRaiseSettleSeconds at
+// goes to them meanwhile, limit or none, for kRaiseSettleSeconds at
 // most. A defeat mod keeps the player "down" a moment after the raise; with
-// once a fight off a second helper began and the raise was paid twice
+// no limit a second helper began and the raise was paid twice
 // (review of rc1, harness S6). Forgotten the first look they are not down:
 // a new fall after that is helped as any (a flat 5 s cost deaths in the
 // harness fuzz with followers who die).
@@ -195,6 +217,15 @@ struct DownSince
     std::vector<std::uint32_t> failures;
 };
 std::vector<DownSince> g_downSince;
+
+// The fallen the player stands within reach of, and since when, by the mod's
+// clock: how long before a follower running to them makes way (core/Choose.h).
+struct BesideSince
+{
+    std::uint32_t id{0};
+    double since{0.0};
+};
+std::vector<BesideSince> g_besideSince;
 
 // The player's fall, as its fight went: the party who were in the fight at
 // some look of it, and every foe seen fighting the party at those looks.
@@ -347,9 +378,25 @@ void RestUntil(std::uint32_t helperId, double until)
     g_rests.push_back({helperId, until});
 }
 
+int TimesRaised(std::uint32_t targetId)
+{
+    const auto found = std::ranges::find(g_raised, targetId, &Raised::targetId);
+    return found == g_raised.end() ? 0 : found->times;
+}
+
+void CountRaise(std::uint32_t targetId)
+{
+    auto found = std::ranges::find(g_raised, targetId, &Raised::targetId);
+    if (found == g_raised.end())
+        found = g_raised.insert(g_raised.end(), {targetId});
+    ++found->times;
+    found->outSince = -1.0;
+}
+
+// As the settings are now: a limit changed in the menu holds at once.
 bool RaisedThisFight(std::uint32_t targetId)
 {
-    return std::ranges::any_of(g_raised, [targetId](const Raised &r) { return r.targetId == targetId; });
+    return HelpedEnough(TimesRaised(targetId), CurrentSettings().raisesPerFight);
 }
 
 // A fallen follower stands up by themself once the engine has healed them
@@ -359,63 +406,159 @@ bool RaisedThisFight(std::uint32_t targetId)
 // moment a helper sets out to them (the user, 2026-12-22: one put down by a
 // light blow was up in a second, and the run was for nothing) the engine's
 // recovery is off (the actor's own flag, what a quest's SetNoBleedoutRecovery
-// sets), and on again the moment the attempt ends, however it ends, and
-// before every save: nothing of it is kept. Not the player (game/OwnFall.h
-// has theirs, a defeat mod its own), and not one who carries the flag
-// already: that is someone else's, left as it is.
+// sets), and on again the moment the attempt ends, however it ends -- unless
+// they stay down for the fight (KeepDownForTheFight) -- and before every save:
+// nothing of it is kept. Not the player (game/OwnFall.h has theirs, a defeat
+// mod its own), and not one who carries the flag already: that is someone
+// else's, left as it is.
 std::string NameOrId(RE::Actor *actor, std::uint32_t id);
 
-// Ours off, whichever attempt for them answers for it: before a raise, which
-// would take it for another mod's (HeldDownByOther), and before a save.
-void LetUp(std::uint32_t targetId, RE::Actor *target)
+// The flag is the fallen's, one for them however many reasons there are for
+// it. Every way it is ours is in g_keptDown.
+template <class Why>
+void HoldDown(RE::Actor *target, const Why &why)
 {
-    for (Attempt &attempt : g_attempts)
+    if (!target || target->IsPlayerRef())
+        return;
+    const std::uint32_t id = target->GetFormID();
+    const auto handle = target->GetHandle();
+    // Nor one held by a mod that speaks the API: it keeps them down itself.
+    if (HoldOf(target) == Hold::Partner)
+        return;
     {
-        if (attempt.targetId != targetId || !attempt.keepsDown)
+        const std::scoped_lock lock(g_keptLock);
+        auto &flags = target->GetActorRuntimeData().boolFlags;
+        if (std::ranges::find(g_keptDown, id, &KeptDown::id) != g_keptDown.end() ||
+            std::ranges::find(g_letGo, id) != g_letGo.end() ||
+            flags.all(RE::Actor::BOOL_FLAGS::kNoBleedoutRecovery))
+            return;
+        flags.set(RE::Actor::BOOL_FLAGS::kNoBleedoutRecovery);
+        g_keptDown.push_back({id, handle});
+    }
+    log::info("help: {} is kept down {}", NameAndId(target), why());
+}
+
+// Ours off, whatever it was for. By the handle taken as it was set: they may
+// have left the party or the loaded world since. True if it was ours.
+bool TakeOff(std::uint32_t targetId)
+{
+    RE::ActorHandle handle;
+    {
+        const std::scoped_lock lock(g_keptLock);
+        const auto kept = std::ranges::find(g_keptDown, targetId, &KeptDown::id);
+        if (kept == g_keptDown.end())
+            return false;
+        handle = kept->handle;
+    }
+    const auto target = handle.get();
+    const std::scoped_lock lock(g_keptLock);
+    // Let go by a mod's word in between: what is on them now is its own.
+    const auto kept = std::ranges::find(g_keptDown, targetId, &KeptDown::id);
+    if (kept == g_keptDown.end())
+        return false;
+    if (target)
+        target->GetActorRuntimeData().boolFlags.reset(RE::Actor::BOOL_FLAGS::kNoBleedoutRecovery);
+    g_keptDown.erase(kept);
+    return true;
+}
+
+// The same at the end of an attempt, or with no more reason for it. Not while a
+// mod has them down: it may count on the flag, until it lets go of them. Before
+// a raise it is TakeOff, whoever has them: the raise would take ours for another
+// mod's (HeldDownByOther), and a mod asked to stand them up may give the health
+// before its word.
+bool LetUp(std::uint32_t targetId)
+{
+    return !ByAMod(HoldOf(RE::TESForm::LookupByID<RE::Actor>(targetId))) && TakeOff(targetId);
+}
+
+// A copy, to look at them one by one with no lock held.
+std::vector<KeptDown> KeptNow()
+{
+    const std::scoped_lock lock(g_keptLock);
+    return g_keptDown;
+}
+
+void KeepDown(const Attempt &attempt, RE::Actor *target, bool keep)
+{
+    if (keep)
+    {
+        HoldDown(target, [&attempt] {
+            return fmt::format("while {} is {}", NameOrId(attempt.helper.get().get(), attempt.helperId),
+                               attempt.state.walking ? "on the way" : "by them");
+        });
+        return;
+    }
+    // Somebody else is still helping them, or they stay down for the fight:
+    // no moment in between for the engine to stand them up.
+    const bool others = std::ranges::any_of(g_attempts, [&](const Attempt &a) {
+        return &a != &attempt && a.targetId == attempt.targetId && !a.over && !a.raised;
+    });
+    if (target && BleedingOut(target) &&
+        (others || std::ranges::find(g_stayDown, attempt.targetId) != g_stayDown.end()))
+        return;
+    LetUp(attempt.targetId);
+}
+
+// Each look: whoever of `fallen` stays down until the fight is over is held,
+// helper or none (the user, 2026-12-22). Only the engine's own bleedout: a
+// defeat mod has rules of its own. The fight as those on their feet have it --
+// the fallen's own combat flag must not keep them down by itself.
+void KeepDownForTheFight(const std::vector<RE::Actor *> &fallen, bool fighting, double now)
+{
+    if (fighting)
+        g_foughtAt = now;
+    g_stayDown.clear();
+    if (!CurrentSettings().stayDown || now - g_foughtAt >= kStayDownGrace)
+        return;
+    for (RE::Actor *one : fallen)
+    {
+        if (one->IsPlayerRef() || HoldOf(one) != Hold::Engine)
             continue;
-        attempt.keepsDown = false;
-        if (target)
-            target->GetActorRuntimeData().boolFlags.reset(RE::Actor::BOOL_FLAGS::kNoBleedoutRecovery);
+        // Healed: let up. With the flag on the engine gives them nothing back
+        // by itself, and lying there they have less than 1 (282 of 284 raises
+        // in our logs); off, it stands them up at its next restoring.
+        if (ReadStat(one, RE::ActorValue::kHealth).current >= 1.0f)
+            continue;
+        g_stayDown.push_back(one->GetFormID());
+        HoldDown(one, [] { return "until they are helped up or the fight is over"; });
     }
 }
 
-void KeepDown(Attempt &attempt, RE::Actor *target, bool keep)
+// Each look, last: nobody carries the flag without a reason for it. They
+// stand (a heal does that with the flag on), are dead, gone from the party or
+// from the loaded world, taken by another mod, the fight is over, or the menu
+// says otherwise now.
+void LetUpWhoNeedNotStay()
 {
-    if (keep == attempt.keepsDown)
-        return;
-    if (!target || target->IsPlayerRef())
+    std::vector<std::pair<std::uint32_t, const char *>> go;
+    for (const KeptDown &kept : KeptNow())
     {
-        attempt.keepsDown = false;
-        return;
+        const auto target = kept.handle.get();
+        KeptSeen seen;
+        seen.gone = !target || target->IsDead();
+        seen.hold = HoldOf(target.get());
+        seen.helped = std::ranges::any_of(
+            g_attempts, [&](const Attempt &a) { return a.targetId == kept.id && !a.over && !a.raised; });
+        seen.stays = std::ranges::find(g_stayDown, kept.id) != g_stayDown.end();
+        if (!StaysKept(seen))
+            go.emplace_back(kept.id, seen.gone || seen.hold == Hold::None
+                                         ? "up, dead or gone"
+                                         : "healed, or the fight is over, or they are not with the party");
     }
-    auto &flags = target->GetActorRuntimeData().boolFlags;
-    if (keep)
+    for (const auto &[id, why] : go)
     {
-        // Nor one held by a mod that speaks the API: it keeps them down itself.
-        if (flags.all(RE::Actor::BOOL_FLAGS::kNoBleedoutRecovery) || HoldOf(target) == Hold::Partner)
-            return;
-        flags.set(RE::Actor::BOOL_FLAGS::kNoBleedoutRecovery);
-        attempt.keepsDown = true;
-        log::info("help: {} is kept down while {} is {}", NameAndId(target),
-                  NameOrId(attempt.helper.get().get(), attempt.helperId),
-                  attempt.state.walking ? "on the way" : "by them");
+        // A mod may have said "down" since they were looked at: then the next look tells.
+        if (LetUp(id))
+            log::info("help: {} is kept down no more: {}", NameOrId(RE::TESForm::LookupByID<RE::Actor>(id), id), why);
     }
-    else
-    {
-        // Somebody else is still helping them: theirs to answer for from here,
-        // with no moment in between for the engine to stand them up.
-        const auto other = std::ranges::find_if(g_attempts, [&](const Attempt &a) {
-            return &a != &attempt && a.targetId == attempt.targetId && !a.over && !a.raised;
-        });
-        if (other != g_attempts.end() && BleedingOut(target))
-        {
-            attempt.keepsDown = false;
-            other->keepsDown = true;
-            return;
-        }
-        flags.reset(RE::Actor::BOOL_FLAGS::kNoBleedoutRecovery);
-        attempt.keepsDown = false;
-    }
+}
+
+void LetAllUp()
+{
+    g_stayDown.clear();
+    for (const KeptDown &kept : KeptNow())
+        TakeOff(kept.id);
 }
 
 // The look of it: one ring over the fallen, filling while anyone holds by
@@ -804,8 +947,7 @@ void Conclude(Attempt &attempt, RE::Actor *helper, RE::Actor *target, HelpUpEnd 
             for (Attempt &other : g_attempts)
                 if (&other != &attempt && other.targetId == attempt.targetId && !other.over)
                     EndAlongside(other, now);
-            if (g_oncePerFight)
-                g_raised.push_back({attempt.targetId, -1.0});
+            CountRaise(attempt.targetId);
             NoteStoodUp(attempt.targetId, now);
             NoteRose(attempt.targetId, RoseHow::Helper);
             if (helper)
@@ -814,7 +956,7 @@ void Conclude(Attempt &attempt, RE::Actor *helper, RE::Actor *target, HelpUpEnd 
         }
         else
         {
-            // Still down: not their one raise of this fight, and the helper
+            // Still down: not counted as one of their raises, and the helper
             // fights on a while before trying again, as after any attempt
             // that came to nothing.
             failed = true;
@@ -840,7 +982,7 @@ void RaiseNow(Attempt &attempt, double now)
 {
     const auto helper = attempt.helper.get();
     const auto target = attempt.target.get();
-    LetUp(attempt.targetId, target.get());
+    TakeOff(attempt.targetId);
     KeepHoldGlow(attempt.helperGlow, helper.get(), false, now);
     KeepHoldGlow(attempt.targetGlow, target.get(), false, now);
     if (helper)
@@ -1008,7 +1150,7 @@ bool Step(Attempt &attempt, double now)
     // On the way or by them: they stay down until the ring is whole. Let go
     // before the raise, which is the engine's to act on, and at any other end.
     if (end == HelpUpEnd::Raised)
-        LetUp(attempt.targetId, target);
+        TakeOff(attempt.targetId);
     else
         KeepDown(attempt, target, end == HelpUpEnd::None && seen.targetDown);
     if (end == HelpUpEnd::None)
@@ -1266,6 +1408,81 @@ void CallOffForThePlayer(double now, const std::vector<RE::Actor *> &down, const
     Report(*attempt, *helper, target.get(), HelpUpEnd::CalledAway, now, Paid{});
 }
 
+// The fallen followers whose only helper is a follower on the way still.
+bool OnlyRunTo(std::uint32_t targetId)
+{
+    const auto theirs = [targetId](const Attempt &a) { return a.targetId == targetId && !a.over; };
+    return std::ranges::any_of(g_attempts, theirs) && std::ranges::none_of(g_attempts, [&](const Attempt &a) {
+               return theirs(a) && (!a.state.walking || a.pair || a.helperId == 0x14);
+           });
+}
+
+// Whom of `down` the player stands by, and since when. Whether one of them
+// has a follower running to them and the player has stood there long enough
+// to go before that one, could they help (LetThePlayerGoFirst asks that).
+bool TimePlayerBeside(double now, const std::vector<RE::Actor *> &down)
+{
+    auto *player = RE::PlayerCharacter::GetSingleton();
+    std::vector<BesideSince> beside;
+    bool any = false;
+    if (player && !Down(player))
+        for (RE::Actor *one : down)
+        {
+            if (one->IsPlayerRef() || !(DistanceBetween(player, one) <= g_style.reach))
+                continue;
+            const std::uint32_t id = one->GetFormID();
+            const auto before = std::ranges::find(g_besideSince, id, &BesideSince::id);
+            beside.push_back({id, before == g_besideSince.end() ? now : before->since});
+            any = any || (now - beside.back().since + 1e-9 >= kTakeOverSeconds && OnlyRunTo(id));
+        }
+    g_besideSince = std::move(beside);
+    return any;
+}
+
+// The player before a follower still running (the user, 2026-12-22): one
+// stuck on the way kept the place, and the player beside the fallen was
+// offered nothing. The runner fights on, with no rest and no failure; the
+// player gone again (kWalkAwaySeconds), followers run as before.
+void LetThePlayerGoFirst(double now, const std::vector<RE::Actor *> &down, const std::vector<RE::Actor *> &able,
+                         const std::vector<HelperSeen> &helpers)
+{
+    const auto at = std::ranges::find_if(able, [](RE::Actor *a) { return a->IsPlayerRef(); });
+    if (at == able.end())
+        return;
+    HelperSeen player = helpers[static_cast<std::size_t>(at - able.begin())];
+    player.busy = IsHelpingUp(player.id); // one just begun counts
+    std::vector<RunToSeen> runs;
+    for (std::size_t i = 0; i < down.size(); ++i)
+    {
+        const std::uint32_t id = down[i]->GetFormID();
+        const auto beside = std::ranges::find(g_besideSince, id, &BesideSince::id);
+        if (beside != g_besideSince.end() && OnlyRunTo(id))
+            runs.push_back({id, WhyNoHelp(player, i, id, g_style.reach), now - beside->since, player.distanceTo[i]});
+    }
+    const ActorId fallen = PlayerTakesOver(runs);
+    if (fallen == 0)
+        return;
+    const auto target = std::ranges::find_if(down, [fallen](RE::Actor *a) { return a->GetFormID() == fallen; });
+    // The player's first: the fallen is not left without a helper in between.
+    if (!Begin(*at, *target, std::ranges::find(runs, fallen, &RunToSeen::fallen)->distance, now, /*counted*/ false))
+        return;
+    for (Attempt &attempt : g_attempts)
+    {
+        if (attempt.over || attempt.targetId != fallen || attempt.helperId == player.id)
+            continue;
+        const auto runner = attempt.helper.get();
+        attempt.over = true;
+        KeepDown(attempt, *target, false);
+        KeepHoldGlow(attempt.helperGlow, runner.get(), false, now);
+        if (runner)
+            ReleaseDraw(runner.get());
+        ReleaseRunnerStyle(runner.get());
+        EndRunClear(attempt.helperId);
+        EndRun(runner.get(), attempt.helperId, ToString(HelpUpEnd::MadeWay), now);
+        Conclude(attempt, runner.get(), *target, HelpUpEnd::MadeWay, now, /*failed*/ false);
+    }
+}
+
 // Who is down and who could help, as core asks for them, and the pairs it
 // answers with begun. Whether anyone of the party is down at all.
 bool ChooseAndBegin(double now, const std::vector<RE::Actor *> &followers)
@@ -1343,11 +1560,15 @@ bool ChooseAndBegin(double now, const std::vector<RE::Actor *> &followers)
             std::ranges::find(g_unhelped, fallen[i].id, &Unhelped::targetId) == g_unhelped.end())
         {
             g_unhelped.push_back({fallen[i].id, "once"});
-            log::info("help: nobody runs to {}: already helped up once this fight", NameAndId(down[i]));
+            log::info("help: nobody runs to {}: already helped up {} time(s) this fight, the most there is",
+                      NameAndId(down[i]), TimesRaised(fallen[i].id));
         }
 
+    const bool playerMayGoFirst = TimePlayerBeside(now, down);
+
     // Nobody to help: the usual tick ends here, before anything is read.
-    if (std::ranges::none_of(fallen,
+    if (!playerMayGoFirst &&
+        std::ranges::none_of(fallen,
                              [](const FallenSeen &f) { return !f.raisedThisFight && !f.justRaised && !f.beingHelped; }))
         return !down.empty();
 
@@ -1403,6 +1624,8 @@ bool ChooseAndBegin(double now, const std::vector<RE::Actor *> &followers)
             Begin(*helper, *target, pair.distance, now);
     }
     CallOffForThePlayer(now, down, fallen, able, helpers);
+    if (playerMayGoFirst)
+        LetThePlayerGoFirst(now, down, able, helpers);
 
     // Whoever is down and has nobody coming: why, for each follower who
     // might have. Said when it changes -- the reasons, not the numbers, which
@@ -1520,32 +1743,29 @@ int FallFoesLeft()
 bool TickHelpUps(double now, const std::vector<RE::Actor *> &followers)
 {
     g_now = now;
+    // Before the takes are read: one let go after this waits for the next look.
+    {
+        const std::scoped_lock lock(g_keptLock);
+        g_letGo.clear();
+    }
     // Falls a mod took since the last look (the API's case B): our help lets
     // go of them at once, and nobody goes to them until they are up or dead.
     for (const TakenFall &taken : TakeFollowers())
     {
         const std::string why = fmt::format("taken by \"{}\"", taken.mod);
+        std::erase(g_stayDown, taken.id); // the flag went with its word (LetKeptGo)
         EndHelpUpsFor(taken.id, why.c_str());
         LetFallenGo(taken.id, why.c_str());
     }
-    // A raise that its mod never answered is not their one of this fight.
+    // A raise that its mod never answered is not counted.
     for (const std::uint32_t id : StepPartners(now, BeingHelped))
-        std::erase_if(g_raised, [id](const Raised &r) { return r.targetId == id; });
+        if (const auto raised = std::ranges::find(g_raised, id, &Raised::targetId); raised != g_raised.end())
+            raised->times = (std::max)(0, raised->times - 1);
     if (g_balancePending && g_attempts.empty())
-    {
         TakeBalance();
-        // Switched off while a help up was under way: a raise that ended in
-        // the wait went on the list by the old setting. Forgotten now.
-        if (!g_oncePerFight && !g_raised.empty())
-        {
-            log::info("balance: once a fight is off -- {} raised this fight may be helped up again",
-                      g_raised.size());
-            g_raised.clear();
-        }
-    }
     std::erase_if(g_rests, [now](const Rest &r) { return now >= r.until; });
     std::erase_if(g_justUp, [now](const JustUp &j) { return now - j.at >= kRaiseSettleSeconds; });
-    // Once a fight: forgotten when the whole party has been out of it a while.
+    // The raises of a fight: forgotten when the whole party has been out of it a while.
     // Not the one raised alone: Acheron calms whoever it defeats, the player
     // too, and their raise was forgotten mid-fight (seen 2026-12-12).
     // The party's own combat flags do not tell it alone: a helper under a run
@@ -1573,6 +1793,10 @@ bool TickHelpUps(double now, const std::vector<RE::Actor *> &followers)
     for (RE::Actor *a : fallenNow)
         KeepFallen(a);
     LetRaisedGo(fallenNow);
+    KeepDownForTheFight(fallenNow,
+                        (player && player->IsInCombat()) || FoesFightParty() ||
+                            std::ranges::any_of(followers, [](RE::Actor *a) { return !Down(a) && a->IsInCombat(); }),
+                        now);
     if (isOurFall)
         TurnFoes(player, FallFoeHandles(), followers);
     g_fightOn = partyFighting;
@@ -1670,6 +1894,7 @@ bool TickHelpUps(double now, const std::vector<RE::Actor *> &followers)
                           paid.health, ReadStat(player, RE::ActorValue::kHealth).current, paid.threshold);
         }
     }
+    LetUpWhoNeedNotStay();
     SweepRunOrders(player, now);
     // Who fell and who rose, told to the mods of consequences (case B).
     LookOutcomes(player, followers, now);
@@ -1677,8 +1902,8 @@ bool TickHelpUps(double now, const std::vector<RE::Actor *> &followers)
     TellPartners([](std::uint32_t id) {
         return HelperBy(id) ? HelpState::By : BeingHelped(id) ? HelpState::OnTheWay : HelpState::Nobody;
     });
-    return anyoneDown || AnyPartnerFall() || !g_attempts.empty() || !g_rests.empty() || !g_raised.empty() || RunOrderCount() > 0 ||
-           KeepingFallen() || OutcomesPending();
+    return anyoneDown || AnyPartnerFall() || !g_attempts.empty() || !g_rests.empty() || !g_raised.empty() ||
+           !KeptNow().empty() || RunOrderCount() > 0 || KeepingFallen() || OutcomesPending();
 }
 
 void EndAllHelpUps(const char *why)
@@ -1710,6 +1935,7 @@ void EndAllHelpUps(const char *why)
         log::info("help: {} attempt(s) let go: {}", g_attempts.size(), why);
     EndAllRunClear();
     LetFallenGo(why);
+    LetAllUp();
     g_attempts.clear();
     g_rests.clear();
 }
@@ -1765,14 +1991,8 @@ void EndHelpUpsFor(std::uint32_t targetId, const char *why)
 
 void ApplyBalance()
 {
-    // "Once a fight" switched off: those already raised in this fight may
-    // be helped up again at once, not only from the next fight on. Nothing
-    // of a help up under way rests on this list, so it waits for no one.
-    if (!CurrentSettings().oncePerFight && !g_raised.empty())
-    {
-        log::info("balance: once a fight is off -- {} raised this fight may be helped up again", g_raised.size());
-        g_raised.clear();
-    }
+    // How often a fight, and whether the fallen stay down, are read from the
+    // settings themselves: nothing of a help up under way rests on them.
     SetHelpKeys(CurrentSettings().helpKey, CurrentSettings().helpButton);
     if (g_attempts.empty())
         TakeBalance();
@@ -1786,9 +2006,9 @@ void ApplyBalance()
 namespace
 {
 
-// The player at a full ring: the key in it, bright where pressing it will do,
-// and what the press does. With no key set, standing at a side for a second
-// does it.
+// The player at a full ring: the key in its place, bright where pressing it
+// will do, and what the press does. With no key set, standing at a side for a
+// second does it.
 constexpr float kStandFor = 1.0f;
 constexpr float kStandingBelow = 30.0f; // units a second
 void AskThePlayer(Attempt &attempt, RE::Actor *player, RE::Actor *target, float seconds, bool &wantsKey)
@@ -1853,7 +2073,35 @@ void TickHelpUpFrame(float seconds)
 {
     // What a defeat mod answers to a raise, with an attempt left or not.
     WatchRaiseAnswers();
-    // The list is this thread's alone: read without the lock.
+    // Something of the game's took the flag off (seen in play with the probe):
+    // put back the same frame, or they would stand up by themself.
+    for (const KeptDown &seen : KeptNow())
+    {
+        const auto target = seen.handle.get();
+        // One off for a save is looked at even if the flag is back: the mod put it there, and the save is over.
+        if (!target ||
+            (!seen.offForSave &&
+             target->GetActorRuntimeData().boolFlags.all(RE::Actor::BOOL_FLAGS::kNoBleedoutRecovery)) ||
+            !PutsFlagBack(HoldOf(target.get()), seen.offForSave))
+            continue;
+        bool say = false;
+        {
+            const std::scoped_lock lock(g_keptLock);
+            const auto kept = std::ranges::find(g_keptDown, seen.id, &KeptDown::id);
+            if (kept == g_keptDown.end())
+                continue;
+            if (auto &flags = target->GetActorRuntimeData().boolFlags;
+                !flags.all(RE::Actor::BOOL_FLAGS::kNoBleedoutRecovery))
+            {
+                flags.set(RE::Actor::BOOL_FLAGS::kNoBleedoutRecovery);
+                say = !kept->lost && !kept->offForSave;
+                kept->lost = kept->lost || say;
+            }
+            kept->offForSave = false;
+        }
+        if (say)
+            log::info("help: {} was let up by something else; kept down again", NameAndId(target.get()));
+    }
     static bool wanted = false;
     if (g_attempts.empty())
     {
@@ -1871,17 +2119,6 @@ void TickHelpUpFrame(float seconds)
             continue;
         const auto helper = attempt.helper.get();
         const auto target = attempt.target.get();
-        // Something of the game's took the flag off (seen in play with the
-        // probe): put back the same frame, or they would stand up by themself.
-        if (attempt.keepsDown && target)
-            if (auto &flags = target->GetActorRuntimeData().boolFlags;
-                !flags.all(RE::Actor::BOOL_FLAGS::kNoBleedoutRecovery))
-            {
-                flags.set(RE::Actor::BOOL_FLAGS::kNoBleedoutRecovery);
-                if (!attempt.flagLost)
-                    log::info("help: {} was let up by something else; kept down again", NameAndId(target.get()));
-                attempt.flagLost = true;
-            }
         if (!attempt.pair)
         {
             if (RingFull(attempt.state) && helper && target && helper->IsPlayerRef() && !Down(helper.get()) &&
@@ -1892,6 +2129,7 @@ void TickHelpUpFrame(float seconds)
                 attempt.heading.reset();
                 attempt.stoodFor = 0.0f;
                 KeyInHelpUpRing(attempt.targetId, RingKey::None);
+                HelpUpRingMakesWay(attempt.targetId, false);
             }
             continue;
         }
@@ -1902,8 +2140,16 @@ void TickHelpUpFrame(float seconds)
         const PairStep step =
             StepPair(*attempt.pair, seconds, !helper || Down(helper.get()), Knocked(helper.get()), raise);
         if (step == PairStep::Going)
+        {
+            // A side is found and the helper goes to it: the ring has said
+            // what it had to. While one is looked for it stays, whole.
+            if (attempt.pair->stage != PairRun::Stage::Seek)
+                HelpUpRingMakesWay(attempt.targetId, true);
             continue;
+        }
         attempt.pair.reset();
+        if (step == PairStep::Lost && !attempt.raised)
+            HelpUpRingMakesWay(attempt.targetId, false);
         // Nothing will play: plainly, as without the animation.
         if (step == PairStep::NoPlay && !attempt.raised)
             raise();
@@ -1938,8 +2184,33 @@ void NoteFallFrame()
 
 void LetFallenStandBeforeSave()
 {
-    for (const Attempt &attempt : g_attempts)
-        LetUp(attempt.targetId, attempt.target.get().get());
+    g_stayDown.clear();
+    for (const KeptDown &kept : KeptNow())
+    {
+        const auto target = kept.handle.get();
+        if (!target || !ByAMod(HoldOf(target.get())))
+        {
+            TakeOff(kept.id);
+            continue;
+        }
+        const std::scoped_lock lock(g_keptLock);
+        if (const auto still = std::ranges::find(g_keptDown, kept.id, &KeptDown::id); still != g_keptDown.end())
+        {
+            target->GetActorRuntimeData().boolFlags.reset(RE::Actor::BOOL_FLAGS::kNoBleedoutRecovery);
+            still->offForSave = true;
+        }
+    }
+}
+
+void LetKeptGo(std::uint32_t targetId, bool taken)
+{
+    if (taken)
+    {
+        const std::scoped_lock lock(g_keptLock);
+        g_letGo.push_back(targetId);
+    }
+    if (TakeOff(targetId))
+        log::info("help: {:08X} is kept down no more: a mod's word", targetId);
 }
 
 void ResetHelpUps()
@@ -1950,10 +2221,18 @@ void ResetHelpUps()
     g_attempts.clear();
     g_rests.clear();
     g_raised.clear();
+    {
+        const std::scoped_lock lock(g_keptLock);
+        g_keptDown.clear();
+        g_letGo.clear();
+    }
+    g_stayDown.clear();
+    g_foughtAt = -1000.0;
     g_justUp.clear();
     TakeBalance();
     g_unhelped.clear();
     g_downSince.clear();
+    g_besideSince.clear();
     g_fallFighters.clear();
     g_fallFoes.clear();
     ForgetRunnerStyles();

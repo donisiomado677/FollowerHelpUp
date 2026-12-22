@@ -51,6 +51,24 @@ struct HoldSeen
 // is some mod's we do not know.
 [[nodiscard]] bool PairSuits(Hold hold, bool player, bool ownFall) noexcept;
 
+// The no-recovery flag we put on a fallen follower. It is one bit, with no name
+// on it: a mod that has them down after us (the API's "down", Acheron) may count
+// on it for its own hold, so from then on it stays until that mod lets go of
+// them, or is asked to raise them.
+[[nodiscard]] bool ByAMod(Hold hold) noexcept;
+struct KeptSeen
+{
+    bool gone{false};   // dead, or not to be found
+    Hold hold{Hold::None};
+    bool helped{false}; // a helper on the way or by them
+    bool stays{false};  // down until the fight is over
+};
+[[nodiscard]] bool StaysKept(const KeptSeen &seen) noexcept;
+
+// Whether the flag, found off, is put back. In the engine's bleedout always; a
+// mod's own business while it has them -- but what we took off for a save.
+[[nodiscard]] bool PutsFlagBack(Hold hold, bool offForSave) noexcept;
+
 // A mod asked to stand them up, until it has.
 struct RaiseAnswer
 {

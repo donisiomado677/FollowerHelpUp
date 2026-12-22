@@ -30,11 +30,15 @@ help someone they're already standing next to.
   reaches you in time, you die for real. You can't save while you're down.
 - **Look around while you're down.** Turn the camera with the mouse or right stick and zoom with the
   mouse wheel.
-- **You can return the favor.** Stand next to a downed follower until the ring fills to pull them up.
+- **You can return the favor.** Stand next to a downed follower until the ring fills, then press the key
+  that appears over them. If it's greyed out, move around them a little.
+- **Nobody gets up on their own.** A downed follower stays down until someone helps or heals them, or the
+  fight is over. On Easy they get back up by themselves after a while, as in the base game.
 - **Hand-made animations.** Seven of them, from the front and from either side, for followers and for
   you. Neither of you can be hurt while one plays.
-- **Getting back up has a price.** You come back on low health, the helper spends stamina, and by
-  default everyone can be helped up once per fight. All of it can be tuned in the menu.
+- **Getting back up has a price.** You come back on low health, the helper spends stamina, and
+  everyone can only be helped up so many times per fight: three on Normal, once on Hard, no limit on
+  Easy. All of it can be tuned in the menu.
 
 ## Defeat mods
 
@@ -61,7 +65,7 @@ Everything is under **Follower Help Up** in the SKSE Menu Framework window:
 | Status | whether the animations can play, the defeat mods you have, and what to set in them |
 
 Pick **Easy**, **Normal** or **Hard**, or open *Fine-tune the numbers* and set each one yourself: health,
-stamina, timings.
+stamina, timings, help-ups per fight.
 
 Updating the mod keeps your settings.
 

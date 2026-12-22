@@ -47,6 +47,23 @@ bool PairSuits(Hold hold, bool player, bool ownFall) noexcept
     return AnswersRaise(hold) || (hold == Hold::Engine && (!player || ownFall));
 }
 
+bool ByAMod(Hold hold) noexcept
+{
+    return hold != Hold::None && hold != Hold::Engine;
+}
+
+bool StaysKept(const KeptSeen &seen) noexcept
+{
+    if (seen.gone || seen.hold == Hold::None)
+        return false;
+    return ByAMod(seen.hold) || seen.helped || seen.stays;
+}
+
+bool PutsFlagBack(Hold hold, bool offForSave) noexcept
+{
+    return hold == Hold::Engine || (ByAMod(hold) && offForSave);
+}
+
 void StepAnswer(RaiseAnswer &answer, const AnswerSeen &seen, float seconds) noexcept
 {
     answer.clock += seconds;

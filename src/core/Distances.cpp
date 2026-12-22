@@ -55,7 +55,7 @@ void Distances::Clear()
     helpPlayer = true;
     playerHelps = true;
     ownFall = true;
-    glow = true;
+    glow = false;
 }
 
 bool IsNearPlayer(float distance) noexcept
@@ -101,7 +101,7 @@ std::string DistancesToJson(const Distances &distances)
         followers.push_back({{"key", entry.key}, {"name", entry.name}, {"runDistance", entry.runDistance}});
     const nlohmann::json root = {{"followers", std::move(followers)}, {"helpPlayer", distances.helpPlayer},
                                 {"playerHelps", distances.playerHelps}, {"fallInsteadOfDying", distances.ownFall},
-                                {"glow", distances.glow}};
+                                {"helpGlow", distances.glow}};
     // A name that is not UTF-8 (a mod's follower, a code page) is written
     // with its bad bytes replaced rather than thrown over: this runs while
     // the game saves.
@@ -123,7 +123,9 @@ std::optional<Distances> DistancesFromJson(std::string_view json)
     // there was no choice of the player's (tests/test_distances.cpp).
     if (const auto own = root.find("fallInsteadOfDying"); own != root.end() && own->is_boolean())
         distances.ownFall = own->get<bool>();
-    if (const auto glow = root.find("glow"); glow != root.end() && glow->is_boolean())
+    // Not "glow", the key until 0.6.0: on by default then, so an "on" there was
+    // no choice of the player's (tests/test_distances.cpp).
+    if (const auto glow = root.find("helpGlow"); glow != root.end() && glow->is_boolean())
         distances.glow = glow->get<bool>();
     const auto followers = root.find("followers");
     if (followers == root.end())

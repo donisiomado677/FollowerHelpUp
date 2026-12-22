@@ -51,8 +51,8 @@ class Distances
     // off (off by default until 0.5.0).
     bool ownFall{true};
     // Whether helper and fallen glow gold while a help up holds (game/Glow.h).
-    // The menu's switch; on unless switched off.
-    bool glow{true};
+    // The menu's switch; off unless switched on (on by default until 0.6.0).
+    bool glow{false};
 
   private:
     std::vector<FollowerDistance> entries_;
